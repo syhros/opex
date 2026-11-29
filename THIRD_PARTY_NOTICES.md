@@ -29,7 +29,7 @@ to opex. Each package that includes them also includes their licence text.
 - **sharp / libvips** (server image resizing): Apache-2.0 and LGPL-3.0-or-later, as prebuilt shared
   libraries loaded at runtime.
 
-## npm packages in production builds (225)
+## npm packages in production builds (227)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -58,6 +58,7 @@ to opex. Each package that includes them also includes their licence text.
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 |
 | @img/sharp-win32-x64 | 0.33.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | @isaacs/cliui | 9.0.0 | BlueOak-1.0.0 |
+| @koromix/koffi-win32-x64 | 3.3.8 | MIT |
 | @lukeed/ms | 2.0.2 | MIT |
 | @node-rs/argon2 | 2.2.2 | MIT |
 | @node-rs/argon2-win32-x64-msvc | 2.2.2 | MIT |
@@ -179,6 +180,7 @@ to opex. Each package that includes them also includes their licence text.
 | jassub | 2.5.38 | LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0 |
 | json-schema-ref-resolver | 3.0.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
+| koffi | 3.3.8 | MIT |
 | lfa-ponyfill | 1.1.1 | MIT |
 | light-my-request | 6.8.1 | BSD-3-Clause |
 | lru-cache | 11.5.3 | BlueOak-1.0.0 |

@@ -59,9 +59,19 @@ to opex. Each package that includes them also includes their licence text.
 ${rows.map((r) => `| ${r.name} | ${r.version} | ${NOT_SHIPPED[r.name] ? `${r.licence} (${NOT_SHIPPED[r.name]})` : r.licence} |`).join('\n')}
 `;
 
+// Prebuilt binaries come as one package per platform (@img/sharp-win32-x64, …), and pnpm only
+// installs this machine's. The file is written on Windows, where the installer is built, so a
+// check on another platform (CI runs on Linux) compares everything except those packages.
+const PLATFORM = /^\| \S*(^|[-/])(win32|linux|linuxmusl|darwin|freebsd|android)([-/ ])/;
+const comparable = (md) =>
+  md
+    .split('\n')
+    .filter((l) => !PLATFORM.test(l) && !l.startsWith('## npm packages in production builds'))
+    .join('\n');
+
 if (process.argv.includes('--check')) {
   const current = fs.existsSync('THIRD_PARTY_NOTICES.md') ? fs.readFileSync('THIRD_PARTY_NOTICES.md', 'utf8').replace(/\r\n/g, '\n') : '';
-  if (current !== out) {
+  if (comparable(current) !== comparable(out)) {
     console.error('THIRD_PARTY_NOTICES.md is out of date: run node tools/release/third-party-notices.mjs');
     process.exit(1);
   }
