@@ -26,7 +26,6 @@ CMD ["pnpm", "--filter", "@opex/tools", "mock-tmdb"]
 
 # ── Runtime: node + jellyfin-ffmpeg (NVENC/NVDEC, tonemap_cuda, tonemapx) ───
 FROM node:22-bookworm-slim AS runtime
-ARG TARGETARCH=amd64
 ARG OPEX_VERSION=dev
 LABEL org.opencontainers.image.title="opex" \
       org.opencontainers.image.description="Home film and TV streaming server" \
@@ -37,7 +36,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg tini \
  && install -d -m 0755 /etc/apt/keyrings \
  && curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key | gpg --dearmor -o /etc/apt/keyrings/jellyfin.gpg \
- && echo "deb [arch=${TARGETARCH} signed-by=/etc/apt/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends jellyfin-ffmpeg8 \
  && apt-get purge -y gnupg && apt-get autoremove -y \
