@@ -1,0 +1,31 @@
+{
+  "name": "@opex/desktop",
+  "productName": "opex",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "opex for Windows: opex Server in the tray, and the opex Player (the web UI with mpv playback)",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup && electron . --dev",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "dist": "tsup && node scripts/check-vendor.mjs && electron-builder --win --publish never && node scripts/build-installer.mjs",
+    "fetch-vendor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-vendor.ps1",
+    "prepare-server": "node scripts/prepare-server.mjs",
+    "server": "tsup && electron . --server"
+  },
+  "devDependencies": {
+    "@opex/shared": "workspace:*",
+    "@types/node": "^22.10.2",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "tsup": "^8.3.5",
+    "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "koffi": "^3.3.8"
+  }
+}

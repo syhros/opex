@@ -1,0 +1,40 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.log
+.env
+.env.local
+data/
+fixtures/media/
+fixtures/tmdb-images/
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/
+e2e/lighthouse/*.html
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+# Never commit real media
+*.mkv
+*.mp4
+*.m4v
+*.avi
+*.m4s
+*.sup
+
+e2e/stream-check*/
+e2e/stream-check*.log
+e2e/test-results/
+e2e/lighthouse/report.*
+
+# machine-local compose additions (real media paths)
+docker-compose.override.yml
+
+# Local agent and review workspaces, unreleased tools
+.claude/
+ui-review/
+tools/playlist-maker/
+
+# Release build output (tools/release/linux-tarball.sh)
+/release/

@@ -1,0 +1,428 @@
+import fs from 'node:fs';
+import {
+  artworkSelectSchema,
+  itemSubtitleRequestSchema,
+  itemPatchSchema,
+  matchSchema,
+  type ArtworkOption,
+  type AttentionItem,
+  type MatchCandidate,
+} from '@opex/shared';
+import { and, asc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { HttpError, requireAdmin, requireUser, type AuthUser } from '../auth/auth';
+import type { Ctx } from '../context';
+import { images, itemImages, items, libraries, mediaFiles, type Item } from '../db/schema';
+import { summariesFor } from '../library/summaries';
+import { canAccessLibrary } from '../dto/queries';
+import { getTrickplayInfo, trickplaySheetPath } from '../library/trickplay';
+import { enqueueArtwork, ensureImageLocal, imageRefOf, storeUploadedArtwork, upsertImage } from '../metadata/artwork';
+import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates, type ItemHints } from '../metadata/matcher';
+import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
+import { itemSubtitles } from '../metadata/subtitleFinder';
+import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
+import { reindexItems } from '../services/search-index';
+
+const idParam = z.object({ id: z.coerce.number().int().positive() });
+
+function loadItem(ctx: Ctx, id: number): Item {
+  const row = ctx.db.select().from(items).where(eq(items.id, id)).get();
+  if (!row) throw new HttpError(404, 'not_found', 'Item not found');
+  return row;
+}
+
+const COLUMN = { poster: 'posterId', backdrop: 'backdropId', logo: 'logoId' } as const;
+const PREVIEW_SIZE = { poster: 'w342', backdrop: 'w780', logo: 'w500' } as const;
+
+export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
+  const admin = {
+    preHandler: async (req: FastifyRequest) => {
+      requireAdmin(req);
+    },
+  };
+
+  app.get('/items/:id/match/search', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const q = z
+      .object({ q: z.string().trim().max(200).optional(), year: z.coerce.number().int().min(1870).max(2100).optional() })
+      .parse(req.query);
+    const root = rootItemOf(ctx, loadItem(ctx, id));
+    const hints = (root.hints ?? {}) as ItemHints;
+    const query = q.q || root.title || hints.title || '';
+    if (!query) return [] as MatchCandidate[];
+    try {
+      return await searchCandidates(ctx, root.kind === 'movie' ? 'movie' : 'show', query, q.year ?? (q.q ? undefined : root.year));
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+  });
+
+  app.post('/items/:id/match', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const body = matchSchema.parse(req.body);
+    const root = rootItemOf(ctx, loadItem(ctx, id));
+    if (!getTmdb(ctx).hasKey()) throw new HttpError(400, 'tmdb_key', 'Add a TMDB API key in Settings first');
+    let res;
+    try {
+      res = await matchItem(ctx, root.id, { mode: 'manual', tmdbId: body.tmdbId, lock: body.lock });
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+    const itemId = res?.itemId ?? root.id;
+    return { ok: true, itemId, item: summariesFor(ctx, req.user!.id, [itemId]).get(itemId) ?? null };
+  });
+
+  app.post('/items/:id/refresh', admin, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const root = rootItemOf(ctx, loadItem(ctx, id));
+    const jobId = ctx.library.refreshItem(root.id, 'refresh');
+    return reply.status(202).send({ ok: true, jobId });
+  });
+
+  app.post('/libraries/:id/refresh', admin, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const lib = ctx.db.select({ id: libraries.id }).from(libraries).where(eq(libraries.id, id)).get();
+    if (!lib) throw new HttpError(404, 'not_found', 'Library not found');
+    const queued = ctx.library.refreshLibrary(id);
+    return reply.status(202).send({ ok: true, queued });
+  });
+
+  app.patch('/items/:id', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const body = itemPatchSchema.parse(req.body);
+    const item = loadItem(ctx, id);
+    const hints = { ...((item.hints ?? {}) as ItemHints) };
+    const edited = new Set(hints.userEdited ?? []);
+    const patch: Partial<Item> = {};
+    if (body.title !== undefined) {
+      patch.title = body.title;
+      edited.add('title');
+      if (body.sortTitle === undefined) patch.sortTitle = body.title.replace(/^(the|a|an)\s+/i, '') || body.title;
+    }
+    if (body.sortTitle !== undefined) {
+      patch.sortTitle = body.sortTitle || patch.title || item.title;
+      edited.add('sortTitle');
+    }
+    if (body.year !== undefined) {
+      patch.year = body.year;
+      edited.add('year');
+    }
+    if (body.overview !== undefined) {
+      patch.overview = body.overview;
+      edited.add('overview');
+    }
+    if (body.tagline !== undefined) {
+      patch.tagline = body.tagline;
+      edited.add('tagline');
+    }
+    if (body.lock === true) patch.matchState = 'locked';
+    else if (body.lock === false && item.matchState === 'locked') patch.matchState = item.tmdbId ? 'matched' : 'unmatched';
+    hints.userEdited = [...edited];
+    ctx.db
+      .update(items)
+      .set({ ...patch, hints, updatedAt: new Date().toISOString() })
+      .where(eq(items.id, id))
+      .run();
+    reindexItems(ctx, [id]);
+    ctx.events.broadcast({ type: 'item-changed', itemId: id });
+    return summariesFor(ctx, req.user!.id, [id]).get(id) ?? null;
+  });
+
+  app.get('/items/:id/artwork', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { type } = z.object({ type: z.enum(['poster', 'backdrop', 'logo']).default('poster') }).parse(req.query);
+    const item = loadItem(ctx, id);
+    const tmdb = getTmdb(ctx);
+    let imgs;
+    try {
+      imgs = await artworkOptions(ctx, item);
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+    const list: TmdbImage[] =
+      type === 'poster' ? (imgs.posters ?? []) : type === 'backdrop' ? (imgs.backdrops ?? imgs.stills ?? []) : (imgs.logos ?? []);
+    const currentId = item[COLUMN[type]];
+    const current = currentId ? ctx.db.select({ sourcePath: images.sourcePath }).from(images).where(eq(images.id, currentId)).get() : undefined;
+    const out: ArtworkOption[] = list.slice(0, 60).map((i) => ({
+      sourcePath: i.file_path,
+      url: tmdb.imageUrl(i.file_path, PREVIEW_SIZE[type]),
+      width: i.width ?? null,
+      height: i.height ?? null,
+      language: i.iso_639_1 ?? null,
+      selected: current?.sourcePath === i.file_path,
+    }));
+    // The current image when it isn't one of TMDB's (an upload, a local file, another title's art).
+    if (currentId && current && !out.some((o) => o.selected)) {
+      const row = ctx.db.select().from(images).where(eq(images.id, currentId)).get();
+      out.unshift({
+        sourcePath: current.sourcePath,
+        url: `/img/${currentId}?w=${type === 'poster' ? 342 : 780}`,
+        width: row?.width ?? null,
+        height: row?.height ?? null,
+        language: null,
+        selected: true,
+      });
+    }
+    return out;
+  });
+
+  /** Upload a poster, backdrop or logo for any item (kept over TMDB's on refresh). */
+  app.post('/items/:id/artwork/upload', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { type } = z.object({ type: z.enum(['poster', 'backdrop', 'logo']) }).parse(req.query);
+    const item = loadItem(ctx, id);
+    if (!req.isMultipart()) throw new HttpError(400, 'expected_multipart', 'Upload the image as multipart/form-data');
+    const file = await req.file();
+    const buf = file ? await file.toBuffer() : null;
+    if (!buf?.length) throw new HttpError(400, 'no_file', 'No image uploaded');
+    const img = await storeUploadedArtwork(ctx, type, buf);
+    const hints = { ...((item.hints ?? {}) as ItemHints) };
+    hints.userArtwork = { ...(hints.userArtwork ?? {}), [type]: img.sourcePath };
+    ctx.db
+      .update(items)
+      .set({ [COLUMN[type]]: img.id, hints, updatedAt: new Date().toISOString() })
+      .where(eq(items.id, id))
+      .run();
+    ctx.db.insert(itemImages).values({ itemId: id, imageId: img.id }).onConflictDoNothing().run();
+    ctx.events.broadcast({ type: 'item-changed', itemId: id });
+    return { ok: true, image: imageRefOf(img) };
+  });
+
+  app.put('/items/:id/artwork', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const body = artworkSelectSchema.parse(req.body);
+    if (!/^\/[\w.-]+\.(jpe?g|png|svg|webp)$/i.test(body.sourcePath)) throw new HttpError(400, 'invalid_path', 'Not a TMDB image path');
+    const item = loadItem(ctx, id);
+    const imageId = upsertImage(ctx, { type: body.type, sourcePath: body.sourcePath });
+    const hints = { ...((item.hints ?? {}) as ItemHints) };
+    hints.userArtwork = { ...(hints.userArtwork ?? {}), [body.type]: body.sourcePath };
+    ctx.db
+      .update(items)
+      .set({ [COLUMN[body.type]]: imageId, hints, updatedAt: new Date().toISOString() })
+      .where(eq(items.id, id))
+      .run();
+    ctx.db.insert(itemImages).values({ itemId: id, imageId }).onConflictDoNothing().run();
+    let row = null;
+    try {
+      row = await ensureImageLocal(ctx, imageId);
+    } catch (err) {
+      ctx.log.warn({ err: (err as Error).message, imageId }, 'artwork download failed; queued for retry');
+      enqueueArtwork(ctx, [imageId], `pick:${imageId}`);
+    }
+    ctx.events.broadcast({ type: 'item-changed', itemId: id });
+    return { ok: true, image: imageRefOf(row ?? ctx.db.select().from(images).where(eq(images.id, imageId)).get()) };
+  });
+
+  /**
+   * OpenSubtitles for one item: films/episodes download now (most downloaded first);
+   * shows/seasons queue a download per episode file.
+   */
+  /** Subtitles each file of a title has (a show's or season's: every episode's), by language and format. */
+  app.get('/items/:id/subtitles', async (req) => {
+    requireUser(req);
+    const { id } = idParam.parse(req.params);
+    const item = loadItem(ctx, id);
+    return itemSubtitles(ctx, item.id, item.kind);
+  });
+
+  /** What OpenSubtitles has for a film or episode (searching is free; nothing downloads). */
+  app.get('/items/:id/subtitles/search', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const q = z.object({ language: z.string().regex(/^[a-zA-Z]{2}(-[a-zA-Z]{2})?$/).optional(), fileId: z.coerce.number().int().positive().optional() }).parse(req.query);
+    if (!osCredentials(ctx).apiKey) throw new HttpError(409, 'no_opensubtitles_key', 'Set an OpenSubtitles API key in Admin → Settings first');
+    const item = loadItem(ctx, id);
+    if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Search a film or an episode');
+    const file = ctx.db
+      .select({ id: mediaFiles.id })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.itemId, item.id), isNull(mediaFiles.missingSince), ...(q.fileId ? [eq(mediaFiles.id, q.fileId)] : [])))
+      .orderBy(asc(mediaFiles.id))
+      .get();
+    if (!file) throw new HttpError(404, 'no_file', 'No file for this title');
+    const language = (q.language ?? languagesSetting(ctx)[0] ?? 'en').toLowerCase();
+    try {
+      const have = downloadedSubtitles(ctx, [file.id]).get(file.id)?.ids;
+      const results = (await searchMatches(ctx, file.id, language)).slice(0, 40).map((m) => ({ ...m, downloaded: !!have?.has(m.subtitleId) }));
+      // What's already downloaded goes first, so the panel shows what the file has.
+      return { language, results: results.sort((a, b) => Number(b.downloaded) - Number(a.downloaded)) };
+    } catch (err) {
+      const status = err instanceof OpenSubtitlesError && err.status >= 400 && err.status < 500 ? 400 : 502;
+      throw new HttpError(status, 'opensubtitles_failed', err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  app.post('/items/:id/subtitles', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const body = itemSubtitleRequestSchema.parse(req.body ?? {});
+    if (!osCredentials(ctx).apiKey) throw new HttpError(409, 'no_opensubtitles_key', 'Set an OpenSubtitles API key in Admin → Settings first');
+    const item = loadItem(ctx, id);
+    const lang = (body.language ?? languagesSetting(ctx)[0] ?? 'en').toLowerCase();
+    if (item.kind === 'show' || item.kind === 'season') {
+      const rows = ctx.db.$client
+        .prepare(`SELECT f.id FROM media_files f JOIN items e ON e.id = f.item_id WHERE e.kind = 'episode' AND ${item.kind === 'show' ? 'e.show_id' : 'e.parent_id'} = ? AND f.missing_since IS NULL`)
+        .all(item.id) as { id: number }[];
+      for (const r of rows) ctx.jobs.enqueue('subtitles', { fileId: r.id, language: lang }, { dedupeKey: `subs:${r.id}:${lang}`, priority: 1 });
+      return { queued: rows.length, results: [] };
+    }
+    const files = ctx.db
+      .select({ id: mediaFiles.id })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.itemId, item.id), isNull(mediaFiles.missingSince), ...(body.fileId ? [eq(mediaFiles.id, body.fileId)] : [])))
+      .orderBy(asc(mediaFiles.id))
+      .all();
+    // A picked result belongs to one file: the first (or the one named).
+    const targets = body.pick ? files.slice(0, 1) : files;
+    const results: { fileId: number; state: string; until?: string }[] = [];
+    for (const f of targets) {
+      try {
+        const r = await fetchSubtitle(ctx, f.id, lang, { force: body.replace, pick: body.pick });
+        results.push({ fileId: f.id, state: r.state, ...(r.state === 'deferred' ? { until: r.until.toISOString() } : {}) });
+      } catch (err) {
+        throw new HttpError(502, 'opensubtitles_failed', err instanceof Error ? err.message : String(err));
+      }
+    }
+    return { queued: 0, results };
+  });
+
+  const buildAttention = (user: AuthUser): AttentionItem[] => {
+    type Row = { itemId: number; reason: AttentionItem['reason']; detail: string; path: string | null };
+    const rows: Row[] = [];
+    const firstPath = (itemId: number, kind: Item['kind']): string | null => {
+      if (kind === 'movie' || kind === 'episode') {
+        return ctx.db.select({ path: mediaFiles.path }).from(mediaFiles).where(eq(mediaFiles.itemId, itemId)).orderBy(asc(mediaFiles.id)).get()?.path ?? null;
+      }
+      const ep = ctx.db
+        .select({ path: mediaFiles.path })
+        .from(mediaFiles)
+        .innerJoin(items, eq(items.id, mediaFiles.itemId))
+        .where(kind === 'show' ? eq(items.showId, itemId) : eq(items.parentId, itemId))
+        .orderBy(asc(mediaFiles.id))
+        .get();
+      return ep?.path ?? null;
+    };
+
+    const unmatched = ctx.db
+      .select()
+      .from(items)
+      .where(and(eq(items.matchState, 'unmatched'), inArray(items.kind, ['movie', 'show', 'episode'])))
+      .orderBy(asc(items.sortTitle))
+      .limit(500)
+      .all();
+    const unmatchedShows = new Set(unmatched.filter((i) => i.kind === 'show').map((i) => i.id));
+    for (const it of unmatched) {
+      if (it.kind === 'episode' && it.showId && unmatchedShows.has(it.showId)) continue; // the show row covers it
+      rows.push({
+        itemId: it.id,
+        reason: 'unmatched',
+        detail:
+          it.kind === 'episode'
+            ? `S${String(it.seasonNumber ?? 0).padStart(2, '0')}E${String(it.episodeNumber ?? 0).padStart(2, '0')} wasn't found on TMDB`
+            : `No confident TMDB match for "${it.title}"${it.year ? ` (${it.year})` : ''}`,
+        path: firstPath(it.id, it.kind),
+      });
+    }
+
+    const missing = ctx.db
+      .select({ id: mediaFiles.id, itemId: mediaFiles.itemId, path: mediaFiles.path, since: mediaFiles.missingSince })
+      .from(mediaFiles)
+      .where(and(isNotNull(mediaFiles.missingSince), isNotNull(mediaFiles.itemId)))
+      .limit(500)
+      .all();
+    for (const f of missing) {
+      rows.push({ itemId: f.itemId!, reason: 'missing_file', detail: `File missing since ${f.since!.slice(0, 10)}`, path: f.path });
+    }
+
+    const failed = ctx.db
+      .select({ itemId: mediaFiles.itemId, path: mediaFiles.path, error: mediaFiles.probeError })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.probeState, 'failed'), isNotNull(mediaFiles.itemId)))
+      .limit(500)
+      .all();
+    for (const f of failed) {
+      rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: f.error ? `ffprobe failed: ${f.error}` : 'ffprobe failed', path: f.path });
+    }
+
+    const low = ctx.db
+      .select()
+      .from(items)
+      .where(and(eq(items.matchState, 'matched'), inArray(items.kind, ['movie', 'show']), lt(items.matchConfidence, LOW_CONFIDENCE)))
+      .orderBy(asc(items.matchConfidence))
+      .limit(200)
+      .all();
+    for (const it of low) {
+      rows.push({
+        itemId: it.id,
+        reason: 'low_confidence',
+        detail: `Matched with ${Math.round((it.matchConfidence ?? 0) * 100)}% confidence`,
+        path: firstPath(it.id, it.kind),
+      });
+    }
+
+    const summaries = summariesFor(ctx, user.id, rows.map((r) => r.itemId));
+    const out: AttentionItem[] = [];
+    for (const r of rows) {
+      const item = summaries.get(r.itemId);
+      if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path });
+    }
+    return out;
+  };
+
+  // Ignored ("dismissed") issues stay hidden until something about them changes (another
+  // reason or file), so a refresh or rescan doesn't bring them back.
+  const DISMISSED = 'attention_dismissed';
+  const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item.id}:${a.path ?? ''}`;
+  const dismissed = () => new Set(ctx.settings.getValue<string[]>(DISMISSED) ?? []);
+
+  app.get('/admin/attention', admin, async (req) => {
+    const hidden = dismissed();
+    return buildAttention(requireUser(req)).filter((a) => !hidden.has(attentionKey(a)));
+  });
+
+  app.get('/admin/attention/dismissed', admin, async () => ({ count: dismissed().size }));
+
+  /** Hide the given issues (or, with no keys, everything listed now) from Needs attention. */
+  app.post('/admin/attention/dismiss', admin, async (req) => {
+    const body = z.object({ keys: z.array(z.string().max(2000)).max(5000).optional() }).parse(req.body ?? {});
+    const current = buildAttention(requireUser(req)).map(attentionKey);
+    const keys = body.keys ? body.keys.filter((k) => current.includes(k)) : current;
+    // Only issues that still exist are kept, so the list can't grow without bound.
+    const next = [...new Set([...dismissed(), ...keys])].filter((k) => current.includes(k));
+    ctx.settings.setValue(DISMISSED, next);
+    return { dismissed: keys.length };
+  });
+
+  /** Check again: a quick (incremental) scan of every library. Returns the scan statuses. */
+  app.post('/admin/attention/refresh', admin, async () => {
+    ctx.library.scanAll('incremental');
+    return ctx.library.scanStatus();
+  });
+
+  app.delete('/admin/attention/dismissed', admin, async () => {
+    ctx.settings.setValue(DISMISSED, []);
+    return { ok: true };
+  });
+
+  // ── Trickplay ──────────────────────────────────────────────────────────
+
+  app.get('/files/:id/trickplay', async (req) => {
+    requireUser(req);
+    const { id } = idParam.parse(req.params);
+    const info = getTrickplayInfo(ctx, id);
+    if (!info) throw new HttpError(404, 'not_found', 'No trickplay thumbnails for this file');
+    return info;
+  });
+
+  app.get('/files/:id/trickplay/:sheet', async (req, reply) => {
+    const user = requireUser(req);
+    const { id, sheet } = z.object({ id: z.coerce.number().int().positive(), sheet: z.string().regex(/^\d{1,5}\.jpg$/) }).parse(req.params);
+    const file = ctx.db.select({ libraryId: mediaFiles.libraryId }).from(mediaFiles).where(eq(mediaFiles.id, id)).get();
+    if (!file || !canAccessLibrary(ctx, user.id, file.libraryId)) throw new HttpError(404, 'not_found', 'Sprite sheet not found');
+    const p = trickplaySheetPath(ctx, id, Number.parseInt(sheet, 10));
+    if (!p) throw new HttpError(404, 'not_found', 'Sprite sheet not found');
+    reply.header('Content-Type', 'image/jpeg');
+    reply.header('Cache-Control', 'private, max-age=86400');
+    return reply.send(fs.createReadStream(p));
+  });
+
+}

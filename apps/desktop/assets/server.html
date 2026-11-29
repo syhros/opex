@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'" />
+    <title>opex Server</title>
+    <style>
+      :root { color-scheme: dark; --accent: #2ec4b6; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: #111; color: #eee; font: 14px/1.45 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; }
+      main { max-width: 32rem; margin: 0 auto; padding: 1.5rem; }
+      h1 { font-size: 1.4rem; margin: 0 0 .25rem; display: flex; align-items: center; gap: .6rem; }
+      h1 img { width: 1.75rem; height: 1.75rem; border-radius: .45rem; }
+      p { color: #bbb; margin: .4rem 0; }
+      .status { margin: 1rem 0; padding: .8rem 1rem; border-radius: .6rem; background: #1c1c1c; border: 1px solid #2a2a2a; }
+      .status code { color: #fff; }
+      form { display: grid; gap: .9rem; margin-top: 1rem; }
+      label { display: grid; gap: .3rem; color: #ccc; }
+      label.check { grid-template-columns: auto 1fr; align-items: start; gap: .6rem; }
+      label.check small, .hint { display: block; color: #888; font-size: .85rem; }
+      input[type='number'], input[type='text'] { padding: .5rem .7rem; border-radius: .45rem; border: 1px solid #333; background: #1a1a1a; color: #fff; font: inherit; }
+      input[type='number'] { width: 8rem; }
+      input[type='text'] { width: 100%; font-family: Consolas, monospace; font-size: .9rem; }
+      input[type='checkbox'] { accent-color: var(--accent); width: 1rem; height: 1rem; margin-top: .2rem; }
+      .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+      .folder { display: flex; gap: .5rem; }
+      button { padding: .5rem 1rem; border-radius: 999px; border: 1px solid #333; background: #222; color: #fff; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #041311; }
+      .found { color: var(--accent); font-size: .85rem; }
+      .choice { display: grid; gap: .5rem; margin-top: .3rem; }
+      input[type='radio'] { accent-color: var(--accent); width: 1rem; height: 1rem; margin-top: .2rem; }
+      .err { color: #ff8a80; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1><img src="icon.png" alt="" /> <span id="title">opex Server</span></h1>
+      <p id="intro" hidden>opex Server keeps your films and TV available to your browser, phone and other devices, and starts with Windows. Check these, then start it. You can change them later from the tray icon.</p>
+      <div class="status" id="status" role="status"></div>
+      <form id="form">
+        <label>Port
+          <input type="number" id="port" min="1024" max="65535" required />
+          <span class="hint">The address will be http://localhost:<span id="portEcho">6739</span>. Change it only if another program uses that port.</span>
+        </label>
+        <label>Data folder
+          <span class="folder">
+            <input type="text" id="dataDir" spellcheck="false" />
+            <button type="button" id="pick">Browse…</button>
+          </span>
+          <span class="hint">Where your library database, artwork and thumbnails are kept (several GB for a big library). Your films and shows stay where they are.</span>
+          <span class="found" id="found" hidden>This folder already has an opex library: it will be used, with everything in it.</span>
+          <span class="choice" id="moveChoice" hidden>
+            <label class="check"><input type="radio" name="move" id="moveYes" checked /> <span>Move my library there<small>Everything in the current folder moves, then the old folder is removed. opex stops while it copies.</small></span></label>
+            <label class="check"><input type="radio" name="move" id="moveNo" /> <span>Start a new, empty library there<small>The current folder stays as it is.</small></span></label>
+          </span>
+        </label>
+        <label class="check"><input type="checkbox" id="allowNetwork" /> <span>Allow other devices on my network<small>Phones, TVs and other PCs at home can connect. Leave off to allow only this PC (for example with Tailscale in front).</small></span></label>
+        <label class="check"><input type="checkbox" id="startAtLogin" /> <span>Start with Windows<small>Runs quietly in the tray when you sign in.</small></span></label>
+        <div class="row">
+          <button class="primary" type="submit" id="save">Save</button>
+          <button type="button" id="openData">Open data folder</button>
+          <span id="saved" class="hint" role="status"></span>
+        </div>
+      </form>
+      <p class="hint" id="data"></p>
+    </main>
+    <script src="server.js"></script>
+  </body>
+</html>

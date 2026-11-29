@@ -1,0 +1,486 @@
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
+import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Film, Home, SlidersHorizontal, Tv, Users, X } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { cn } from '@/lib/cn';
+import { useDocumentTitle, useIsDesktop } from '@/lib/hooks';
+import { useContinue, useLibraries, useLibraryItems, type LibraryParams } from '@/queries/items';
+import type { LibrarySearch } from '@/router';
+import { LandscapeCard, PosterCard, PosterSkeleton } from '@/components/media/Cards';
+import { Row, RowItem } from '@/components/media/Row';
+import { Button } from '@/components/ui/Button';
+import { Chip, Select } from '@/components/ui/Controls';
+import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, DropdownRadioItem, DropdownSeparator, DropdownTrigger } from '@/components/ui/Menu';
+import { usePrefs } from '@/queries/auth';
+import { useFriendServers } from '@/queries/friends';
+import { pickLibrary, readLastLibrary, rememberLibrary } from '@/lib/lastLibrary';
+import { Sheet } from '@/components/ui/Sheet';
+import { EmptyState, ErrorState } from '@/components/ui/States';
+import { ScopedNavigate, useScopedNavigate, useServerScope } from '@/components/ScopedLink';
+
+const SORT_LABELS: Record<NonNullable<LibrarySearch['sort']>, string> = {
+  title: 'Title',
+  year: 'Year',
+  added: 'Date added',
+  rating: 'Rating',
+  runtime: 'Runtime',
+  lastWatched: 'Last watched',
+};
+const DEFAULT_ORDER: Record<NonNullable<LibrarySearch['sort']>, 'asc' | 'desc'> = {
+  title: 'asc',
+  year: 'desc',
+  added: 'desc',
+  rating: 'desc',
+  runtime: 'desc',
+  lastWatched: 'desc',
+};
+
+const GAP_X = 12;
+const TEXT_H = 46;
+const GAP_Y = 20;
+
+export function LibraryIndexPage() {
+  const libs = useLibraries();
+  const target = pickLibrary(libs.data, readLastLibrary());
+  if (target) return <ScopedNavigate to="/library/$id" params={{ id: String(target.id) }} replace />;
+  return (
+    <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
+      <h1 className="text-2xl font-bold">Library</h1>
+      {libs.isError ? <ErrorState error={libs.error} onRetry={() => void libs.refetch()} /> : null}
+      {libs.data?.length === 0 ? (
+        <EmptyState icon={<Film />} title="No libraries yet">
+          An admin can add film and TV folders in Admin › Libraries.
+        </EmptyState>
+      ) : null}
+    </div>
+  );
+}
+
+export function LibraryPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  const libraryId = Number(id);
+  const search = useSearch({ strict: false }) as LibrarySearch;
+  const navigate = useScopedNavigate();
+  const libs = useLibraries();
+  const library = libs.data?.find((l) => l.id === libraryId);
+  // Friends' libraries sit in the same switcher, under each friend's name.
+  const scope = useServerScope();
+  const friends = useFriendServers();
+  const friendLibs = (friends.data ?? []).filter((f) => f.id !== scope).flatMap((f) => f.libraries);
+  const rawNavigate = useNavigate();
+  const switchTo = (v: string) => {
+    const [server, lib] = v.split(':');
+    if (server === 'local') {
+      if (lib === 'home') void rawNavigate({ to: '/' });
+      else void rawNavigate({ to: '/library/$id', params: { id: lib! } });
+    } else void rawNavigate({ to: '/s/$serverId/library/$id', params: { serverId: server!, id: lib! } });
+  };
+  useDocumentTitle(library?.name ?? 'Library');
+  useEffect(() => {
+    if (library) rememberLibrary(library.id);
+  }, [library]);
+  const isDesktop = useIsDesktop();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const sort = search.sort ?? 'title';
+  const order = search.order ?? DEFAULT_ORDER[sort];
+  const params: LibraryParams = useMemo(
+    () => ({
+      sort,
+      order,
+      genre: search.genre,
+      decade: search.decade,
+      watched: search.watched,
+      resolution: search.resolution,
+      hdr: search.hdr,
+      channels: search.channels,
+    }),
+    [sort, order, search.genre, search.decade, search.watched, search.resolution, search.hdr, search.channels],
+  );
+  // Joined libraries: friends' titles of the same kind in this server's own grid.
+  const prefs = usePrefs();
+  const joined = scope === null && prefs.joinedLibraries && friendLibs.some((l) => l.type === library?.type);
+  const q = useLibraryItems(libraryId, params, 120, joined);
+  const first = q.data?.pages[0];
+  const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const total = first?.total ?? items.length;
+
+  const setSearch = useCallback(
+    (patch: Partial<LibrarySearch>) =>
+      void navigate({ to: '/library/$id', params: { id }, search: { ...search, ...patch }, replace: true }),
+    [navigate, id, search],
+  );
+  const activeFilters = [search.genre, search.decade, search.watched && search.watched !== 'all' ? search.watched : undefined, search.resolution, search.hdr, search.channels].filter(
+    (v) => v !== undefined,
+  ).length;
+
+  // ── grid geometry ──
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const measure = () => {
+      setWidth(el.clientWidth);
+      setScrollMargin(el.getBoundingClientRect().top + window.scrollY);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [filtersOpen, isDesktop]);
+
+  const minCard = width >= 1024 ? 168 : width >= 600 ? 140 : 100;
+  const cols = Math.max(3, Math.floor((width + GAP_X) / (minCard + GAP_X)));
+  const cardW = width > 0 ? (width - GAP_X * (cols - 1)) / cols : 120;
+  const rowH = Math.round(cardW * 1.5 + TEXT_H + GAP_Y);
+  const rowCount = Math.ceil(total / cols);
+
+  const virtualizer = useWindowVirtualizer({
+    count: rowCount,
+    estimateSize: () => rowH,
+    overscan: 3,
+    scrollMargin,
+    // Keep jumped-to rows clear of the fixed desktop top nav / the iOS status bar.
+    scrollPaddingStart: isDesktop ? 80 : 24,
+  });
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowH, cols, virtualizer]);
+
+  const virtualRows = virtualizer.getVirtualItems();
+  const lastRow = virtualRows[virtualRows.length - 1];
+  useEffect(() => {
+    if (!lastRow) return;
+    const needed = (lastRow.index + 1) * cols + cols * 2;
+    if (needed > items.length && q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage();
+  }, [lastRow, cols, items.length, q]);
+
+  // ── A–Z jump ──
+  const letters = first?.letters ?? {};
+  const letterKeys = Object.keys(letters);
+  const jumpTo = async (letter: string) => {
+    const idx = letters[letter];
+    if (idx == null) return;
+    let loaded = items.length;
+    let hasNext = q.hasNextPage;
+    while (loaded <= idx && hasNext) {
+      const res = await q.fetchNextPage();
+      loaded = res.data?.pages.reduce((n, p) => n + p.items.length, 0) ?? loaded;
+      hasNext = res.hasNextPage;
+    }
+    virtualizer.scrollToIndex(Math.floor(idx / cols), { align: 'start' });
+  };
+
+  const filterControls = (
+    <FilterControls
+      search={search}
+      genres={first?.genres ?? []}
+      decades={first?.decades ?? []}
+      onChange={setSearch}
+    />
+  );
+
+  return (
+    <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto flex min-w-0 items-center text-2xl font-bold lg:text-3xl">
+          {(libs.data && libs.data.length > 1) || friendLibs.length || scope !== null ? (
+            <DropdownMenu>
+              <DropdownTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="library-switcher"
+                  aria-label={`${library?.name ?? 'Library'}, switch library`}
+                  className="-ml-1 flex min-w-0 items-center gap-1 rounded-md px-1 hover:bg-bg-3/60 data-[state=open]:bg-bg-3/60"
+                >
+                  <span className="truncate">{library?.name ?? 'Library'}</span>
+                  <ChevronDown className="size-5 shrink-0 text-fg-2" aria-hidden />
+                </button>
+              </DropdownTrigger>
+              <DropdownContent align="start">
+                <DropdownRadioGroup value={`${scope ?? 'local'}:${libraryId}`} onValueChange={switchTo}>
+                  {scope !== null ? <DropdownLabel>{friends.data?.find((f) => f.id === scope)?.name ?? 'Friend’s server'}</DropdownLabel> : null}
+                  {(libs.data ?? []).map((l) => (
+                    <DropdownRadioItem key={l.id} value={`${scope ?? 'local'}:${l.id}`}>
+                      <span className="flex items-center gap-3">
+                        {l.type === 'shows' ? <Tv className="size-4 text-fg-2" aria-hidden /> : <Film className="size-4 text-fg-2" aria-hidden />}
+                        {l.name}
+                      </span>
+                    </DropdownRadioItem>
+                  ))}
+                  {friendLibs.length ? <DropdownSeparator /> : null}
+                  {(friends.data ?? [])
+                    .filter((f) => f.id !== scope && f.libraries.length)
+                    .map((f) => (
+                      <Fragment key={f.id}>
+                        <DropdownLabel>
+                          <span className="flex items-center gap-1.5">
+                            <Users className="size-3.5" aria-hidden />
+                            {f.name}
+                          </span>
+                        </DropdownLabel>
+                        {f.libraries.map((l) => (
+                          <DropdownRadioItem key={`${f.id}:${l.id}`} value={`${f.id}:${l.id}`}>
+                            <span className="flex items-center gap-3">
+                              {l.type === 'shows' ? <Tv className="size-4 text-fg-2" aria-hidden /> : <Film className="size-4 text-fg-2" aria-hidden />}
+                              {l.name}
+                            </span>
+                          </DropdownRadioItem>
+                        ))}
+                      </Fragment>
+                    ))}
+                  {scope !== null ? (
+                    <>
+                      <DropdownSeparator />
+                      <DropdownRadioItem value="local:home">
+                        <span className="flex items-center gap-3">
+                          <Home className="size-4 text-fg-2" aria-hidden />
+                          Your libraries
+                        </span>
+                      </DropdownRadioItem>
+                    </>
+                  ) : null}
+                </DropdownRadioGroup>
+              </DropdownContent>
+            </DropdownMenu>
+          ) : (
+            <span className="truncate">{library?.name ?? 'Library'}</span>
+          )}
+          {first ? <span className="ml-2 shrink-0 text-sm font-normal text-fg-2 tabular">{total.toLocaleString()}</span> : null}
+        </h1>
+        <label className="sr-only" htmlFor="lib-sort">
+          Sort by
+        </label>
+        <Select
+          id="lib-sort"
+          data-testid="sort-select"
+          value={sort}
+          onChange={(e) => {
+            const s = e.target.value as NonNullable<LibrarySearch['sort']>;
+            setSearch({ sort: s, order: undefined });
+          }}
+          className="h-10 w-auto min-w-[9.5rem] text-sm"
+        >
+          {Object.entries(SORT_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </Select>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-10"
+          aria-label={order === 'asc' ? 'Ascending order' : 'Descending order'}
+          onClick={() => setSearch({ order: order === 'asc' ? 'desc' : 'asc' })}
+          icon={order === 'asc' ? <ArrowDownAZ className="size-4" /> : <ArrowUpAZ className="size-4" />}
+        >
+          <span className="max-sm:sr-only">{order === 'asc' ? 'Asc' : 'Desc'}</span>
+        </Button>
+        <Button
+          data-testid="filter-button"
+          size="sm"
+          className="h-10"
+          variant={activeFilters ? 'primary' : 'secondary'}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((o) => !o)}
+          icon={<SlidersHorizontal className="size-4" />}
+        >
+          Filters{activeFilters ? ` · ${activeFilters}` : ''}
+        </Button>
+      </div>
+
+      {isDesktop && filtersOpen ? <div className="mb-5 rounded-lg border border-line-2 bg-bg-1 p-4">{filterControls}</div> : null}
+      {!isDesktop ? (
+        <Sheet open={filtersOpen} onOpenChange={setFiltersOpen} title="Filters" side="bottom" footer={<Button variant="primary" className="w-full" onClick={() => setFiltersOpen(false)}>Show {total.toLocaleString()} titles</Button>}>
+          {filterControls}
+        </Sheet>
+      ) : null}
+
+      {activeFilters > 0 ? (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Chip
+            onClick={() => setSearch({ genre: undefined, decade: undefined, watched: undefined, resolution: undefined, hdr: undefined, channels: undefined })}
+          >
+            <X className="size-3.5" /> Clear filters
+          </Chip>
+        </div>
+      ) : null}
+
+      {activeFilters === 0 ? <LibraryContinueRow libraryId={libraryId} /> : null}
+
+      {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
+      {first && total === 0 ? (
+        <EmptyState icon={<Film />} title={activeFilters ? 'No matches' : 'Nothing here yet'}>
+          {activeFilters ? 'Try removing a filter.' : 'Items appear here as the library scan finds them.'}
+        </EmptyState>
+      ) : null}
+
+      <div className="relative flex gap-4">
+        <div ref={gridRef} data-testid="library-grid" className="min-w-0 flex-1" aria-busy={q.isPending}>
+          {q.isPending ? (
+            <div className="grid gap-x-3 gap-y-5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+              {Array.from({ length: cols * 3 }, (_, i) => (
+                <PosterSkeleton key={i} />
+              ))}
+            </div>
+          ) : (
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+              {virtualRows.map((row) => (
+                <div
+                  key={row.key}
+                  className="absolute inset-x-0 grid gap-x-3"
+                  style={{
+                    top: 0,
+                    transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
+                    height: rowH - GAP_Y,
+                    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: cols }, (_, c) => {
+                    const i = row.index * cols + c;
+                    if (i >= total) return <div key={c} />;
+                    const item = items[i];
+                    return item ? <PosterCard key={`${item.remote?.serverId ?? 'l'}:${item.id}`} item={item} /> : <PosterSkeleton key={`s${i}`} />;
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        {sort === 'title' && letterKeys.length > 1 ? (
+          <nav aria-label="Jump to letter" className="sticky top-[calc(var(--topnav-h)+1rem)] hidden h-max flex-col items-center gap-px self-start lg:flex">
+            {letterKeys.map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => void jumpTo(l)}
+                className="grid size-6 place-items-center rounded-xs text-2xs font-semibold text-fg-2 hover:bg-bg-3 hover:text-fg-0"
+                aria-label={`Jump to ${l}`}
+              >
+                {l}
+              </button>
+            ))}
+          </nav>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function FilterControls({
+  search,
+  genres,
+  decades,
+  onChange,
+}: {
+  search: LibrarySearch;
+  genres: string[];
+  decades: number[];
+  onChange: (p: Partial<LibrarySearch>) => void;
+}) {
+  const group = 'flex flex-col gap-2';
+  const label = 'text-xs font-semibold uppercase tracking-wide text-fg-2';
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className={group}>
+        <span className={label}>Watched</span>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['all', 'All'],
+              ['unwatched', 'Unwatched'],
+              ['inprogress', 'In progress'],
+              ['watched', 'Watched'],
+            ] as const
+          ).map(([v, l]) => (
+            <Chip key={v} active={(search.watched ?? 'all') === v} onClick={() => onChange({ watched: v === 'all' ? undefined : v })}>
+              {l}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      <div className={group}>
+        <label className={label} htmlFor="f-genre">
+          Genre
+        </label>
+        <Select id="f-genre" value={search.genre ?? ''} onChange={(e) => onChange({ genre: e.target.value || undefined })} className="h-10 text-sm">
+          <option value="">Any genre</option>
+          {genres.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className={group}>
+        <label className={label} htmlFor="f-decade">
+          Decade
+        </label>
+        <Select id="f-decade" value={search.decade ?? ''} onChange={(e) => onChange({ decade: e.target.value ? Number(e.target.value) : undefined })} className="h-10 text-sm">
+          <option value="">Any decade</option>
+          {decades.map((d) => (
+            <option key={d} value={d}>
+              {d}s
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className={group}>
+        <span className={label}>Resolution</span>
+        <div className="flex flex-wrap gap-2">
+          {(['4K', '1080p', '720p', 'SD'] as const).map((r) => (
+            <Chip key={r} active={search.resolution === r} onClick={() => onChange({ resolution: search.resolution === r ? undefined : r })}>
+              {r}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      <div className={group}>
+        <span className={label}>Dynamic range</span>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['hdr', 'HDR'],
+              ['sdr', 'SDR'],
+            ] as const
+          ).map(([v, l]) => (
+            <Chip key={v} active={search.hdr === v} onClick={() => onChange({ hdr: search.hdr === v ? undefined : v })}>
+              {l}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      <div className={group}>
+        <span className={label}>Audio</span>
+        <div className="flex flex-wrap gap-2">
+          {(['stereo', '5.1', '7.1'] as const).map((c) => (
+            <Chip key={c} active={search.channels === c} onClick={() => onChange({ channels: search.channels === c ? undefined : c })} className={cn(c === 'stereo' && 'capitalize')}>
+              {c}
+            </Chip>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** This library's part of Continue Watching, above the full grid. */
+function LibraryContinueRow({ libraryId }: { libraryId: number }) {
+  const q = useContinue();
+  const items = (q.data ?? []).filter((i) => i.libraryId === libraryId);
+  if (!items.length) return null;
+  return (
+    <div className="bleed-x mb-8">
+      <Row title="Continue Watching" testId="library-row-continue" layout="landscape">
+        {items.map((item, i) => (
+          <RowItem key={item.id} layout="landscape">
+            <LandscapeCard item={item} play splash priority={i < 2} />
+          </RowItem>
+        ))}
+      </Row>
+    </div>
+  );
+}

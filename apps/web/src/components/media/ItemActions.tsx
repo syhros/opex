@@ -1,0 +1,155 @@
+/**
+ * Item quick actions, shared by card context menus (right-click / long-press) and desktop
+ * hover overlays: play, watchlist, add to playlist, mark watched, go to show, remove from row.
+ */
+import { Bookmark, BookmarkCheck, Check, CircleCheck, ListPlus, Play, Trash2, Tv } from 'lucide-react';
+import type { ItemSummary } from '@opex/shared';
+import type { ReactNode } from 'react';
+import { useToggleWatchlist } from '@/queries/lists';
+import { useSetWatched } from '@/queries/items';
+import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger } from '@/components/ui/Menu';
+import { toast } from '@/lib/toast';
+import { openAddToPlaylist } from './addToPlaylist';
+import { useScopedNavigate } from '@/components/ScopedLink';
+import { currentScope } from '@/lib/serverScope';
+
+/** Watchlist and playlists are this server's own: not offered on a friend's server's pages. */
+export function canWatchlist(item: ItemSummary) {
+  return (item.kind === 'movie' || item.kind === 'show') && currentScope() === null;
+}
+
+export function useItemActions(item: ItemSummary) {
+  const navigate = useScopedNavigate();
+  const watchlist = useToggleWatchlist();
+  const watched = useSetWatched();
+  return {
+    play: () => void navigate({ to: '/watch/$itemId', params: { itemId: String(item.id) } }),
+    toggleWatchlist: () => {
+      const add = !item.inWatchlist;
+      watchlist.mutate(
+        { itemId: item.id, add },
+        {
+          onError: () => toast({ title: 'Couldn’t update your watchlist', variant: 'error' }),
+        },
+      );
+      toast({ title: add ? 'Added to Watchlist' : 'Removed from Watchlist', description: item.title });
+    },
+    addToPlaylist: () => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind }),
+    toggleWatched: () => {
+      const next = !item.state?.watched;
+      watched.mutate(
+        { itemId: item.id, watched: next },
+        { onError: () => toast({ title: 'Couldn’t update watched state', variant: 'error' }) },
+      );
+    },
+    goToShow: item.showId
+      ? () => void navigate({ to: '/show/$id', params: { id: String(item.showId) }, search: { season: item.seasonNumber ?? undefined } })
+      : null,
+  };
+}
+
+/** Wraps a card with a context menu (right-click on desktop, long-press on touch). */
+export function ItemContextMenu({
+  item,
+  children,
+  onRemoveFromRow,
+  removeLabel = 'Remove from Continue Watching',
+}: {
+  item: ItemSummary;
+  children: ReactNode;
+  onRemoveFromRow?: () => void;
+  removeLabel?: string;
+}) {
+  const a = useItemActions(item);
+  const watched = !!item.state?.watched;
+  return (
+    <ContextMenu>
+      <ContextTrigger asChild>{children}</ContextTrigger>
+      <ContextContent>
+        <ContextLabel>{item.kind === 'episode' && item.showTitle ? `${item.showTitle} · ${item.title}` : item.title}</ContextLabel>
+        <ContextItem icon={<Play />} onSelect={a.play}>
+          Play
+        </ContextItem>
+        {a.goToShow ? (
+          <ContextItem icon={<Tv />} onSelect={a.goToShow}>
+            Go to show
+          </ContextItem>
+        ) : null}
+        {canWatchlist(item) ? (
+          <ContextItem icon={item.inWatchlist ? <BookmarkCheck /> : <Bookmark />} onSelect={a.toggleWatchlist}>
+            {item.inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
+          </ContextItem>
+        ) : null}
+        {currentScope() === null ? (
+          <ContextItem icon={<ListPlus />} onSelect={a.addToPlaylist}>
+            Add to playlist…
+          </ContextItem>
+        ) : null}
+        <ContextItem icon={watched ? <CircleCheck /> : <Check />} onSelect={a.toggleWatched}>
+          {watched ? 'Mark as unwatched' : 'Mark as watched'}
+        </ContextItem>
+        {onRemoveFromRow ? (
+          <>
+            <ContextSeparator />
+            <ContextItem icon={<Trash2 />} danger onSelect={onRemoveFromRow}>
+              {removeLabel}
+            </ContextItem>
+          </>
+        ) : null}
+      </ContextContent>
+    </ContextMenu>
+  );
+}
+
+/**
+ * Desktop hover/focus quick actions overlay (hidden on touch: tailwind hover variants need (hover:hover)).
+ * Only the buttons take clicks; the gradient behind them lets clicks through to the card.
+ */
+export function QuickActions({ item }: { item: ItemSummary }) {
+  const a = useItemActions(item);
+  const watched = !!item.state?.watched;
+  const btn =
+    'pointer-events-none grid size-9 place-items-center rounded-pill glass border border-line-2 text-fg-0 hover:bg-accent hover:text-accent-fg transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto [&_svg]:size-4';
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent p-2 pt-8 opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-within:opacity-100 max-lg:hidden">
+      <button type="button" className={btn} aria-label={`Play ${item.title}`} title="Play" onClick={stop(a.play)}>
+        <Play className="fill-current" />
+      </button>
+      {canWatchlist(item) ? (
+        <button
+          type="button"
+          className={btn}
+          aria-label={item.inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
+          aria-pressed={item.inWatchlist}
+          title={item.inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
+          onClick={stop(a.toggleWatchlist)}
+        >
+          {item.inWatchlist ? <BookmarkCheck className="fill-current" /> : <Bookmark />}
+        </button>
+      ) : null}
+      {currentScope() === null ? (
+        <button type="button" className={btn} aria-label="Add to playlist" title="Add to playlist" onClick={stop(a.addToPlaylist)}>
+          <ListPlus />
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={btn}
+        aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+        aria-pressed={watched}
+        title={watched ? 'Mark as unwatched' : 'Mark as watched'}
+        onClick={stop(a.toggleWatched)}
+      >
+        {watched ? <CircleCheck /> : <Check />}
+      </button>
+    </div>
+  );
+}
+
+function stop(fn: () => void) {
+  return (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  };
+}

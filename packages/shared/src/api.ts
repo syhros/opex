@@ -1,0 +1,1099 @@
+/**
+ * The HTTP contract between apps/server and apps/web.
+ * Request bodies have zod schemas (validated on the server); responses are
+ * plain TS interfaces. All routes are under /api and use cookie auth.
+ */
+import { z } from 'zod';
+import { capabilityProfileSchema } from './capabilities';
+import type { Chapter, HdrFormat, StreamType } from './media';
+import type { Decision, PlayMode, Reason } from './playback/decide';
+import { qualityIdSchema } from './quality';
+import { serverSettingsSchema, userPrefsSchema, type ServerSettings, type UserPrefs } from './prefs';
+
+// ── Common ───────────────────────────────────────────────────────────────
+
+export type ItemKind = 'movie' | 'show' | 'season' | 'episode';
+export type LibraryType = 'movies' | 'shows';
+export type MatchState = 'pending' | 'matched' | 'unmatched' | 'locked';
+
+export interface ApiError {
+  error: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  nextCursor: string | null;
+}
+
+/** A locally cached image. URL: imageUrl(ref.id, width). */
+export interface ImageRef {
+  id: number;
+  blurhash: string | null;
+  width: number | null;
+  height: number | null;
+}
+
+/** Build a resized artwork URL. Server serves webp (or avif with format). */
+export function imageUrl(id: number, width: number, format: 'webp' | 'avif' | 'jpeg' = 'webp'): string {
+  return `/img/${id}?w=${width}&f=${format}`;
+}
+export const IMAGE_WIDTHS = [160, 240, 320, 480, 640, 960, 1280, 1920] as const;
+export function imageSrcSet(id: number, widths: readonly number[] = IMAGE_WIDTHS, format: 'webp' | 'avif' = 'webp'): string {
+  return widths.map((w) => `${imageUrl(id, w, format)} ${w}w`).join(', ');
+}
+
+export interface UserItemState {
+  positionS: number;
+  durationS: number;
+  /** 0..1 */
+  progress: number;
+  watched: boolean;
+  lastPlayedAt: string | null;
+}
+
+/** Card-level item (posters, rows, grids, search results). */
+export interface ItemSummary {
+  id: number;
+  kind: ItemKind;
+  libraryId: number;
+  title: string;
+  year: number | null;
+  sortTitle: string;
+  poster: ImageRef | null;
+  backdrop: ImageRef | null;
+  /** Episode still (16:9). */
+  still: ImageRef | null;
+  logo: ImageRef | null;
+  runtimeMin: number | null;
+  rating: number | null;
+  certification: string | null;
+  genres: string[];
+  overview: string | null;
+  addedAt: string;
+  /** Added in the last 14 days. */
+  isNew: boolean;
+  inWatchlist: boolean;
+  state: UserItemState | null;
+  /** Shows: number of unwatched episodes. Seasons too. */
+  unwatchedCount: number | null;
+  episodeCount: number | null;
+  /** Shows: seasons with episodes in the library (Specials not counted). */
+  seasonCount?: number | null;
+  tmdbId?: number | null;
+  /** Joined libraries: the title comes from a linked friend's server (and plays from there). */
+  remote?: { serverId: number; serverName: string } | null;
+  // Episode / season context
+  showId: number | null;
+  showTitle: string | null;
+  seasonNumber: number | null;
+  episodeNumber: number | null;
+  episodeEnd: number | null;
+  airDate: string | null;
+  /** e.g. "4K", "1080p" from the best file. */
+  resolution: string | null;
+  hdr: string | null;
+  /**
+   * Home "Recently Added Episodes" only: the card is the show's newest episode and
+   * this is how many of the show's episodes were added in the 14 days before it.
+   */
+  newEpisodeCount?: number;
+  /** Home hero only: the short tagline, shown when the overview is too long for the space. */
+  tagline?: string | null;
+}
+
+export interface PersonCredit {
+  personId: number;
+  name: string;
+  character: string | null;
+  job: string | null;
+  profile: ImageRef | null;
+}
+
+export interface StreamInfo {
+  id: number;
+  index: number;
+  type: StreamType;
+  codec: string;
+  /** Human codec name. */
+  codecName: string;
+  profile: string | null;
+  bitDepth: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  hdr: HdrFormat | null;
+  channels: number | null;
+  channelLayout: string | null;
+  language: string | null;
+  languageName: string;
+  title: string | null;
+  isDefault: boolean;
+  isForced: boolean;
+  isSdh: boolean;
+  external: boolean;
+  bitrate: number | null;
+  /** Display label, e.g. "English (SDH) · SRT" */
+  label: string;
+}
+
+export interface MediaFileInfo {
+  id: number;
+  path: string;
+  size: number;
+  container: string;
+  durationS: number;
+  bitrate: number | null;
+  streams: StreamInfo[];
+  chapters: Chapter[];
+  missing: boolean;
+}
+
+export interface TechBadges {
+  resolution: string | null;
+  hdr: string | null;
+  audio: string | null;
+  atmos: boolean;
+  cc: boolean;
+  sdh: boolean;
+}
+
+export interface SeasonSummary {
+  id: number;
+  seasonNumber: number;
+  title: string;
+  poster: ImageRef | null;
+  episodeCount: number;
+  unwatchedCount: number;
+  airYear: number | null;
+}
+
+export interface ItemDetail extends ItemSummary {
+  originalTitle: string | null;
+  tagline: string | null;
+  releaseDate: string | null;
+  studios: string[];
+  cast: PersonCredit[];
+  crew: PersonCredit[];
+  tmdbId: number | null;
+  imdbId: string | null;
+  matchState: MatchState;
+  files: MediaFileInfo[];
+  badges: TechBadges;
+  /** Shows only. */
+  seasons: SeasonSummary[];
+  /** Show/season: the episode Play/Resume should start. Movie/episode: itself. */
+  playTarget: ItemSummary | null;
+  /** Episodes: previous/next in order. */
+  previousEpisode: ItemSummary | null;
+  nextEpisode: ItemSummary | null;
+}
+
+export interface PersonSummary {
+  id: number;
+  name: string;
+  profile: ImageRef | null;
+  knownFor: string | null;
+}
+
+export interface PersonDetail extends PersonSummary {
+  biography: string | null;
+  birthday: string | null;
+  placeOfBirth: string | null;
+  items: (ItemSummary & { character: string | null; job: string | null })[];
+}
+
+// ── Setup & auth ─────────────────────────────────────────────────────────
+
+export interface SetupStatus {
+  /** True once an admin exists AND the wizard was completed. */
+  complete: boolean;
+  hasAdmin: boolean;
+  hasTmdbKey: boolean;
+  libraryCount: number;
+  step: 'admin' | 'tmdb' | 'libraries' | 'transcoding' | 'scan' | 'done';
+}
+
+export const setupAdminSchema = z.object({
+  username: z.string().trim().min(2).max(64),
+  password: z.string().min(8).max(256),
+});
+// ── User accounts (admin) ────────────────────────────────────────────────
+
+/** null = every library; otherwise the ids of the libraries the user may see. */
+export const libraryAccessSchema = z.array(z.number().int().positive()).max(500).nullable();
+
+export const createUserSchema = z.object({
+  username: z.string().trim().min(2).max(64),
+  password: z.string().min(8).max(256),
+  isAdmin: z.boolean().default(false),
+  libraryIds: libraryAccessSchema.default(null),
+});
+export type CreateUserInput = z.infer<typeof createUserSchema>;
+
+export const updateUserSchema = z
+  .object({
+    username: z.string().trim().min(2).max(64),
+    /** A new password; the user's other sign-ins end. */
+    password: z.string().min(8).max(256),
+    isAdmin: z.boolean(),
+    libraryIds: libraryAccessSchema,
+  })
+  .partial();
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  isAdmin: boolean;
+  /** null = every library (always null for admins). */
+  libraryIds: number[] | null;
+  createdAt: string;
+  /** Most recent activity on any of the user's sign-ins, or null if never signed in. */
+  lastSeenAt: string | null;
+}
+
+// ── Linked servers (sharing with friends) ────────────────────────────────
+
+/** Make an invite for a friend's server: which libraries they get, and names. */
+export const createInviteSchema = z.object({
+  /** What you call the friend, e.g. "Sam". */
+  name: z.string().trim().min(1).max(64),
+  /** How your server introduces itself to them, e.g. "Alex's opex". */
+  sharerName: z.string().trim().min(1).max(64),
+  libraryIds: z.array(z.number().int().positive()).min(1).max(500),
+  /** The address the friend's server will use; defaults to this server's sharing address. */
+  url: z.string().trim().url().max(500).optional(),
+});
+export type CreateInviteInput = z.infer<typeof createInviteSchema>;
+
+export interface CreatedInvite {
+  id: number;
+  /** Paste this into the friend's opex: `opex:<url>#<code>`. Shown once. */
+  invite: string;
+  expiresAt: string;
+}
+
+export interface PendingInvite {
+  id: number;
+  name: string;
+  libraryIds: number[];
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface SharedLink {
+  id: number;
+  name: string;
+  remoteName: string | null;
+  libraryIds: number[];
+  createdAt: string;
+  lastSeenAt: string | null;
+  /** People on the friend's server who have watched through this link. */
+  people: { displayName: string; lastSeenAt: string | null }[];
+}
+
+export interface SharingOverview {
+  invites: PendingInvite[];
+  links: SharedLink[];
+}
+
+export const updateLinkSchema = z
+  .object({ name: z.string().trim().min(1).max(64), libraryIds: z.array(z.number().int().positive()).min(1).max(500) })
+  .partial();
+
+/** Server-to-server: the friend's server redeems an invite code. */
+export const acceptInviteSchema = z.object({
+  code: z.string().min(16).max(128),
+  /** The accepting server's name for itself. */
+  name: z.string().trim().min(1).max(64),
+});
+
+export interface AcceptInviteResponse {
+  token: string;
+  name: string;
+  libraries: { id: number; name: string; type: 'movies' | 'shows' }[];
+}
+
+export const addRemoteServerSchema = z.object({
+  invite: z.string().trim().min(10).max(700),
+  /** How this server introduces itself to the friend's (defaults to the admin's name). */
+  name: z.string().trim().min(1).max(64).optional(),
+});
+
+export interface RemoteServerInfo {
+  id: number;
+  name: string;
+  url: string;
+  libraries: { id: number; name: string; type: 'movies' | 'shows' }[];
+  createdAt: string;
+  lastSeenAt: string | null;
+  lastError: string | null;
+}
+
+/**
+ * Parse `opex:<url>#<code>` (or `<url>#<code>`) into its parts; null if it isn't one. A router
+ * share adds `~<fingerprint>`: the SHA-256 of its self-signed certificate, which the friend's
+ * server then pins.
+ */
+export function parseInvite(text: string): { url: string; code: string; fingerprint: string | null } | null {
+  const t = text.trim().replace(/^opex:/i, '');
+  const hash = t.lastIndexOf('#');
+  if (hash < 0) return null;
+  const url = t.slice(0, hash).replace(/\/+$/, '');
+  const [code = '', fingerprint = null] = t.slice(hash + 1).split('~');
+  if (!/^https?:\/\/[^\s/]+/i.test(url) || !/^[A-Za-z0-9_-]{16,128}$/.test(code)) return null;
+  if (fingerprint !== null && !/^[A-Za-z0-9_-]{43}$/.test(fingerprint)) return null;
+  return { url, code, fingerprint };
+}
+
+// ── How friends reach this server (the sharing port) ─────────────────────
+
+export type SharingMode = 'off' | 'tailscale' | 'router';
+
+export interface SharingSetupStatus {
+  mode: SharingMode;
+  /** The sharing port on this machine (only friend requests with a valid token are answered). */
+  port: number;
+  listening: boolean;
+  /** The address invites use, once the chosen method is working. */
+  publicUrl: string | null;
+  /** Router mode: the certificate fingerprint friends pin (added to invites). */
+  fingerprint: string | null;
+  error: string | null;
+  /** Offer the one-time "set up sharing with Tailscale for you" suggestion. */
+  suggestTailscale: boolean;
+  tailscale: {
+    installed: boolean;
+    running: boolean;
+    dnsName: string | null;
+    httpsEnabled: boolean;
+    funnelOn: boolean;
+    funnelPointsElsewhere: boolean;
+    /** Tailscale wants Funnel approved in the browser (first time on a tailnet). */
+    approveUrl: string | null;
+    /** For setups opex can't drive (Docker, another machine): run this on the host. */
+    manualCommand: string;
+  };
+  router: {
+    externalPort: number;
+    duckDomain: string | null;
+    hasDuckToken: boolean;
+    gatewayFound: boolean | null;
+    publicAddress: string | null;
+    /** The router has no public address: port forwarding can't work there. */
+    cgnat: boolean;
+  };
+}
+
+export const sharingSetupSchema = z.object({
+  mode: z.enum(['off', 'tailscale', 'router']),
+  externalPort: z.number().int().min(1024).max(65535).optional(),
+  duckDomain: z.string().trim().max(63).optional(),
+  duckToken: z.string().trim().max(100).optional(),
+  dismissSuggestion: z.boolean().optional(),
+});
+export type SharingSetupInput = z.infer<typeof sharingSetupSchema>;
+
+/** Reaching your own opex from anywhere: Tailscale serve, private to your tailnet. */
+export interface RemoteAccessStatus {
+  installed: boolean;
+  running: boolean;
+  dnsName: string | null;
+  on: boolean;
+  /** https://<this machine>.ts.net when on. */
+  url: string | null;
+  /** Port 443 of your Tailscale address already points at something else. */
+  elsewhere: string | null;
+  error: string | null;
+}
+
+export const remoteAccessSchema = z.object({ enabled: z.boolean(), replace: z.boolean().optional() });
+
+export interface SpeedTestResult {
+  /** Download speed from the friend's server to this one, in megabits per second. */
+  mbps: number;
+  /** Round trip for a small request, in milliseconds. */
+  latencyMs: number;
+  bytes: number;
+  seconds: number;
+}
+
+export const setupTmdbSchema = z.object({
+  apiKey: z.string().trim().max(512),
+  /** Skip validation against TMDB (offline setups). */
+  skipValidation: z.boolean().optional(),
+});
+export const loginSchema = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().min(1).max(256),
+});
+
+export interface Me {
+  id: number;
+  username: string;
+  isAdmin: boolean;
+  prefs: UserPrefs;
+}
+
+// ── Libraries ────────────────────────────────────────────────────────────
+
+export const libraryInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  type: z.enum(['movies', 'shows']),
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(20),
+});
+export type LibraryInput = z.infer<typeof libraryInputSchema>;
+
+export interface Library {
+  id: number;
+  name: string;
+  type: LibraryType;
+  paths: string[];
+  itemCount: number;
+  lastScannedAt: string | null;
+  scan: ScanStatus | null;
+}
+
+/** Moving the cache folder (Admin → Settings → Storage). */
+export interface CacheMoveStatus {
+  state: 'idle' | 'moving' | 'done' | 'error';
+  copiedBytes: number;
+  totalBytes: number;
+  message: string | null;
+  /** Where it's going (null = the default folders). */
+  target: string | null;
+}
+
+/** GET /api/admin/storage */
+export interface StorageInfo {
+  /** Database, artwork and subtitles. Moved from the opex Server settings (needs a restart). */
+  dataDir: string;
+  /** Resized images, transcodes, and the timeline thumbnails when moved. */
+  cacheDir: string;
+  /** Timeline thumbnails (in the data folder until the cache is moved). */
+  trickplayDir: string;
+  customCache: boolean;
+  defaultCacheDir: string;
+  dataFreeBytes: number | null;
+  cacheFreeBytes: number | null;
+  /** Run by the opex Server tray app, whose settings move the data folder. */
+  managedByTray: boolean;
+  move: CacheMoveStatus;
+}
+
+export interface ScanStatus {
+  libraryId: number;
+  state: 'queued' | 'scanning' | 'probing' | 'matching' | 'idle' | 'error';
+  mode: 'full' | 'incremental';
+  /** 0..1 or null when unknown */
+  progress: number | null;
+  filesSeen: number;
+  filesTotal: number | null;
+  message: string | null;
+  startedAt: string | null;
+}
+
+export const scanRequestSchema = z.object({ mode: z.enum(['full', 'incremental']).default('incremental') });
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+}
+export interface FsBrowseResponse {
+  path: string | null;
+  parent: string | null;
+  entries: FsEntry[];
+  roots: string[];
+}
+
+// ── Browse ───────────────────────────────────────────────────────────────
+
+export const librarySortSchema = z.enum(['title', 'year', 'added', 'rating', 'runtime', 'lastWatched']);
+export const libraryItemsQuerySchema = z.object({
+  sort: librarySortSchema.default('title'),
+  order: z.enum(['asc', 'desc']).default('asc'),
+  genre: z.string().max(64).optional(),
+  decade: z.coerce.number().int().min(1900).max(2100).optional(),
+  watched: z.enum(['all', 'watched', 'unwatched', 'inprogress']).default('all'),
+  resolution: z.enum(['4K', '1080p', '720p', 'SD']).optional(),
+  hdr: z.enum(['any', 'hdr', 'sdr']).optional(),
+  channels: z.enum(['stereo', '5.1', '7.1']).optional(),
+  letter: z.string().max(1).optional(),
+  cursor: z.string().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+export type LibraryItemsQuery = z.infer<typeof libraryItemsQuerySchema>;
+
+export interface LibraryItemsResponse extends Paginated<ItemSummary> {
+  /** Facets for filter UI. */
+  genres: string[];
+  decades: number[];
+  /** First index of each letter in the current sort (title sort only). */
+  letters: Record<string, number>;
+}
+
+export type HomeRowKind =
+  | 'continue'
+  | 'recent-movies'
+  | 'recent-episodes'
+  | 'watchlist'
+  | 'playlists'
+  | 'because'
+  | 'gems';
+
+export interface HomeRow {
+  id: string;
+  kind: HomeRowKind;
+  title: string;
+  layout: 'landscape' | 'poster';
+  items: ItemSummary[];
+  playlists?: PlaylistSummary[];
+  /** Optional link target for "See all". */
+  href?: string;
+}
+
+export interface HomeResponse {
+  hero: ItemSummary[];
+  rows: HomeRow[];
+}
+
+// ── Search ───────────────────────────────────────────────────────────────
+
+export const searchQuerySchema = z.object({
+  q: z.string().trim().max(200),
+  type: z.enum(['all', 'films', 'tv', 'episodes', 'people']).default('all'),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+export interface SearchResponse {
+  query: string;
+  films: ItemSummary[];
+  shows: ItemSummary[];
+  episodes: ItemSummary[];
+  people: PersonSummary[];
+  counts: { films: number; shows: number; episodes: number; people: number };
+}
+
+/**
+ * Recent searches. GET /api/search/recent → RecentSearch[] (newest first, max 10).
+ * POST /api/search/recent body: recentSearchSchema (→ the updated list).
+ * DELETE /api/search/recent?q= removes one; without q clears all.
+ */
+export const recentSearchSchema = z.object({ query: z.string().trim().min(1).max(200) });
+export interface RecentSearch {
+  query: string;
+  searchedAt: string;
+}
+
+// ── Watch state ──────────────────────────────────────────────────────────
+
+export const progressSchema = z.object({
+  itemId: z.number().int().positive(),
+  positionS: z.number().min(0),
+  durationS: z.number().min(0),
+  state: z.enum(['playing', 'paused', 'stopped', 'seeking']),
+  sessionId: z.string().max(64).optional(),
+  /** Client device id so the sender can ignore its own echo. */
+  deviceId: z.string().max(64).optional(),
+  /** True when the player hit the credits chapter. */
+  creditsReached: z.boolean().optional(),
+  /** Played from this playlist: the progress is the playlist's, not the title's. */
+  playlistId: z.number().int().positive().optional(),
+});
+export type ProgressInput = z.infer<typeof progressSchema>;
+
+export const watchedSchema = z.object({ watched: z.boolean() });
+
+// ── Watchlist ────────────────────────────────────────────────────────────
+
+export const watchlistQuerySchema = z.object({
+  filter: z.enum(['all', 'films', 'tv', 'notstarted', 'inprogress']).default('all'),
+  sort: z.enum(['added', 'title', 'release']).default('added'),
+});
+export interface WatchlistEntry {
+  item: ItemSummary;
+  addedAt: string;
+  /** Shows fully watched / films watched are flagged, not dropped. */
+  finished: boolean;
+}
+
+// ── Playlists ────────────────────────────────────────────────────────────
+
+export const playlistInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(2000).optional().nullable(),
+});
+export const playlistAddSchema = z.object({
+  itemIds: z.array(z.number().int().positive()).min(1).max(500),
+  /** Seasons/shows: keep as a single collapsed block. */
+  collapsed: z.boolean().optional(),
+});
+export const playlistReorderSchema = z.object({
+  /** Entry ids in their new order (must be the full set). */
+  entryIds: z.array(z.number().int().positive()).min(1),
+});
+export const playlistRemoveSchema = z.object({ entryIds: z.array(z.number().int().positive()).min(1) });
+export const playlistEntryPatchSchema = z.object({ collapsed: z.boolean() });
+export const playlistResumeSchema = z.object({
+  entryId: z.number().int().positive(),
+  itemId: z.number().int().positive(),
+});
+
+export interface PlaylistCover {
+  custom: ImageRef | null;
+  /** Up to 4 posters for an auto mosaic. */
+  mosaic: ImageRef[];
+}
+
+/** A playlist's own progress for one film/episode (separate from the title's watch state). */
+export interface PlaylistItemProgress {
+  positionS: number;
+  durationS: number | null;
+  watched: boolean;
+}
+
+export interface PlaylistSummary {
+  id: number;
+  name: string;
+  description: string | null;
+  itemCount: number;
+  /** Films/episodes marked watched in this playlist. */
+  watchedCount: number;
+  totalRuntimeS: number;
+  remainingS: number;
+  cover: PlaylistCover;
+  /** Uploaded/picked logo, shown over the background like a title's. */
+  logo: ImageRef | null;
+  /** Where Resume goes: the item, its playlist position, and whether it's part-watched. */
+  next: { entryId: number; item: ItemSummary; positionS: number; durationS: number; started: boolean } | null;
+  /** Background for wide cards and the playlist header: the custom one, else the next item's. */
+  hero: ImageRef | null;
+  /** Logo for wide cards: the custom one, else (with no custom background) the next item's title logo. */
+  heroLogo: ImageRef | null;
+  updatedAt: string;
+}
+
+export interface PlaylistEntryDto {
+  id: number;
+  position: number;
+  collapsed: boolean;
+  item: ItemSummary;
+  /** For season/show entries: their episodes in order. */
+  episodes: ItemSummary[];
+  runtimeS: number;
+  remainingS: number;
+}
+
+export interface PlaylistDetail extends PlaylistSummary {
+  entries: PlaylistEntryDto[];
+  resume: { entryId: number; itemId: number } | null;
+  /** This playlist's progress by item id (films and episodes it has been played or marked). */
+  progress: Record<number, PlaylistItemProgress>;
+}
+
+export interface QueueItem {
+  entryId: number;
+  item: ItemSummary;
+}
+export interface PlaylistQueue {
+  playlistId: number;
+  name: string;
+  items: QueueItem[];
+  /** Index into items to resume from. */
+  resumeIndex: number;
+  /** This playlist's progress by item id. */
+  progress: Record<number, PlaylistItemProgress>;
+}
+
+/** Mark films/episodes watched or not in a playlist (whole entries and/or single episodes). */
+export const playlistWatchedSchema = z.object({
+  entryIds: z.array(z.number().int().positive()).max(5000).default([]),
+  itemIds: z.array(z.number().int().positive()).max(5000).default([]),
+  watched: z.boolean(),
+});
+
+/** Background/logo from TMDB artwork (a file path from the images listing). */
+export const playlistArtSchema = z.object({
+  slot: z.enum(['hero', 'logo']),
+  tmdbPath: z.string().regex(/^\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|svg|webp)$/),
+});
+
+export interface TmdbArtwork {
+  posters: { path: string; url: string; width: number; height: number; language: string | null }[];
+  backdrops: { path: string; url: string; width: number; height: number; language: string | null }[];
+  logos: { path: string; url: string; width: number; height: number; language: string | null }[];
+}
+
+// ── Metadata admin ───────────────────────────────────────────────────────
+
+export interface MatchCandidate {
+  tmdbId: number;
+  kind: 'movie' | 'show';
+  title: string;
+  year: number | null;
+  overview: string | null;
+  posterUrl: string | null;
+  score: number;
+}
+export const matchSchema = z.object({ tmdbId: z.number().int().positive(), lock: z.boolean().default(true) });
+export const itemPatchSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  sortTitle: z.string().trim().max(300).optional(),
+  year: z.number().int().min(1870).max(2100).nullable().optional(),
+  overview: z.string().max(10000).nullable().optional(),
+  tagline: z.string().max(1000).nullable().optional(),
+  lock: z.boolean().optional(),
+});
+export interface ArtworkOption {
+  sourcePath: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+  language: string | null;
+  selected: boolean;
+}
+export const artworkSelectSchema = z.object({
+  type: z.enum(['poster', 'backdrop', 'logo']),
+  sourcePath: z.string().max(512),
+});
+
+export interface AttentionItem {
+  item: ItemSummary;
+  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence';
+  detail: string;
+  path: string | null;
+}
+
+// ── Playback ─────────────────────────────────────────────────────────────
+
+export const createSessionSchema = z.object({
+  itemId: z.number().int().positive(),
+  fileId: z.number().int().positive().optional(),
+  profile: capabilityProfileSchema,
+  quality: qualityIdSchema.default('auto'),
+  /** Resolved bitrate when quality is auto (client measured). */
+  measuredBps: z.number().positive().optional(),
+  audioStreamId: z.number().int().positive().nullable().optional(),
+  /** null = off; undefined = use prefs (forced/always logic). */
+  subtitleStreamId: z.number().int().positive().nullable().optional(),
+  startS: z.number().min(0).optional(),
+  /** Replace an existing session (quality/audio switch). */
+  replaceSessionId: z.string().max(64).optional(),
+  deviceId: z.string().max(64).optional(),
+  /** Played from this playlist: resume from the playlist's own progress. */
+  playlistId: z.number().int().positive().optional(),
+});
+export type CreateSessionInput = z.infer<typeof createSessionSchema>;
+
+/** POST /api/playback/sessions/:sid/subtitle-sync: the delay that lines subtitles up with the speech. */
+export interface SubtitleSyncResult {
+  /** A shift stood out clearly enough to apply. */
+  matched: boolean;
+  /** Seconds to delay the subtitles by (negative: earlier). */
+  offsetS: number;
+  /** 0–1: how clearly that shift beat every other. */
+  confidence: number;
+  /** Why nothing matched. */
+  reason?: 'no_speech' | 'no_cues' | 'unclear';
+}
+
+export interface TrackOption {
+  streamId: number;
+  label: string;
+  language: string | null;
+  codec: string;
+  channels: number | null;
+  isDefault: boolean;
+  isForced: boolean;
+  isSdh: boolean;
+  external: boolean;
+  /** Subtitle: image-based (forces transcode when chosen). */
+  imageBased: boolean;
+  /** Stream index inside the media file (ffprobe order); null for an external file. Native players select tracks by it. */
+  streamIndex: number | null;
+}
+
+export interface SubtitleDelivery {
+  streamId: number;
+  label: string;
+  language: string;
+  /** VTT URL for direct play <track>, or null when delivered in HLS. */
+  vttUrl: string | null;
+  /** Original ASS/SSA script for styled rendering (JASSUB), else null. */
+  assUrl: string | null;
+  forced: boolean;
+  default: boolean;
+}
+
+export interface TrickplayInfo {
+  intervalS: number;
+  tileWidth: number;
+  tileHeight: number;
+  columns: number;
+  rows: number;
+  count: number;
+  /** Sprite sheet URL template with {index}. */
+  urlTemplate: string;
+}
+
+export interface PlaybackSession {
+  sessionId: string;
+  itemId: number;
+  fileId: number;
+  mode: PlayMode;
+  streamType: 'direct' | 'hls';
+  url: string;
+  durationS: number;
+  startS: number;
+  decision: Decision;
+  reasons: Reason[];
+  quality: z.infer<typeof qualityIdSchema>;
+  resolvedQuality: Exclude<z.infer<typeof qualityIdSchema>, 'auto'>;
+  audioTracks: TrackOption[];
+  subtitleTracks: TrackOption[];
+  selectedAudioId: number | null;
+  selectedSubtitleId: number | null;
+  subtitles: SubtitleDelivery[];
+  chapters: Chapter[];
+  trickplay: TrickplayInfo | null;
+  /** Where credits start (chapter-based), else null. */
+  creditsStartS: number | null;
+  /** Detected end credits and the scenes during/after them (films), for "Skip to scene". */
+  credits: { start: number; scenes: { start: number; end: number }[] } | null;
+  /** Black bars baked into the picture (fractions of the frame per side), for "Crop bars". */
+  pictureArea: { top: number; bottom: number; left: number; right: number } | null;
+  /** Opening titles to offer "Skip intro" for (chapters or audio fingerprints), else null. */
+  intro: { start: number; end: number } | null;
+  /** JSON list of font URLs embedded in the file (MKV attachments), for styled ASS. */
+  fontsUrl: string;
+  item: ItemSummary;
+  next: ItemSummary | null;
+}
+
+export interface StreamStats {
+  sessionId: string;
+  userId: number;
+  username: string;
+  item: ItemSummary;
+  mode: PlayMode;
+  summary: string;
+  reasons: Reason[];
+  hw: boolean;
+  hwFallback: string | null;
+  sourceVideo: string;
+  targetVideo: string;
+  sourceAudio: string;
+  targetAudio: string;
+  resolution: string;
+  bitrate: number | null;
+  positionS: number;
+  state: 'playing' | 'paused' | 'idle';
+  transcoding: boolean;
+  segmentsReady: number;
+  encodeFps: number | null;
+  speed: number | null;
+  startedAt: string;
+  client: string;
+}
+
+// ── Admin ────────────────────────────────────────────────────────────────
+
+export interface JobInfo {
+  id: number;
+  type: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  progress: number | null;
+  error: string | null;
+  label: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** One kind of background job in the queue (Admin → Dashboard → Jobs). */
+export interface JobTypeSummary {
+  type: string;
+  /** "Timeline thumbnails" */
+  label: string;
+  /** What this work is for, in a sentence. */
+  description: string;
+  queued: number;
+  running: number;
+  failed: number;
+  /** Queued jobs scheduled for later (a retry wait or a quota reset), not ready yet. */
+  later: number;
+  /** When the earliest queued job may start. */
+  nextRunAt: string | null;
+  /** How many of this type run at once. */
+  concurrency: number;
+  /** How long one took lately (seconds), for a time-left estimate. */
+  avgS: number | null;
+  /** Why none of these start now: someone is watching, or they wait for a set time. */
+  paused: 'watching' | 'scheduled' | null;
+}
+
+export interface HwInfo {
+  ffmpegPath: string;
+  ffmpegVersion: string | null;
+  gpu: string | null;
+  nvenc: { h264: boolean; hevc: boolean };
+  nvdec: { h264: boolean; hevc: boolean; av1: boolean; vp9: boolean };
+  toneMapCuda: boolean;
+  lastProbeAt: string | null;
+  error: string | null;
+}
+
+export interface BenchmarkResult {
+  encoder: string;
+  fps: number | null;
+  speed: number | null;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface DashboardResponse {
+  streams: StreamStats[];
+  jobs: { queued: number; running: number; failed: number; recent: JobInfo[]; types: JobTypeSummary[]; active: JobInfo[]; paused: boolean };
+  scans: ScanStatus[];
+  cache: { transcodeBytes: number; artworkBytes: number; trickplayBytes: number; subtitleBytes: number; limitBytes: number };
+  library: { movies: number; shows: number; episodes: number; files: number; unmatched: number };
+  hw: HwInfo;
+  version: string;
+  uptimeS: number;
+}
+
+export interface LogEntry {
+  time: string;
+  level: string;
+  msg: string;
+  context?: Record<string, unknown>;
+}
+
+export const settingsPatchSchema = serverSettingsSchema.partial().extend({
+  tmdbApiKey: z.string().max(512).optional(),
+  openSubtitlesApiKey: z.string().max(256).optional(),
+  openSubtitlesUsername: z.string().max(128).optional(),
+  openSubtitlesPassword: z.string().max(256).optional(),
+});
+export interface SettingsResponse extends ServerSettings {
+  tmdbApiKeySet: boolean;
+  openSubtitlesApiKeySet: boolean;
+  /** Signed-in account name (the password is never returned). */
+  openSubtitlesUsername: string | null;
+  openSubtitlesPasswordSet: boolean;
+}
+
+export const prefsPatchSchema = userPrefsSchema.partial();
+
+export { serverSettingsSchema, userPrefsSchema };
+
+// ── Discover (TMDB titles not necessarily in a library) ──────────────────
+
+export interface DiscoverResult {
+  kind: 'movie' | 'show';
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  /** TMDB poster file path (send back when adding to the watchlist). */
+  posterPath: string | null;
+  /** TMDB poster (w342), loaded from TMDB's image CDN. */
+  posterUrl: string | null;
+  rating: number | null;
+  /** The library item with this TMDB id, when you already have it. */
+  inLibraryItemId: number | null;
+  /** On your watchlist as a wanted title. */
+  wanted: boolean;
+}
+
+/** A film or show from TMDB that may not be in a library (the info page for wanted titles). */
+export interface TmdbTitle {
+  kind: 'movie' | 'show';
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  tagline: string | null;
+  genres: string[];
+  runtimeMin: number | null;
+  certification: string | null;
+  rating: number | null;
+  /** Shows: number of seasons. */
+  seasonCount: number | null;
+  /** Director (films) or creators (shows). */
+  credit: string | null;
+  posterPath: string | null;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  logoUrl: string | null;
+  cast: { tmdbId: number; name: string; character: string | null; profileUrl: string | null }[];
+  inLibraryItemId: number | null;
+  wanted: boolean;
+}
+
+export interface WantedEntry {
+  kind: 'movie' | 'show';
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  posterUrl: string | null;
+  addedAt: string;
+  inLibraryItemId: number | null;
+}
+
+export const wantedInputSchema = z.object({
+  kind: z.enum(['movie', 'show']),
+  tmdbId: z.number().int().positive(),
+  title: z.string().min(1).max(300),
+  year: z.number().int().min(1870).max(2100).nullable().optional(),
+  overview: z.string().max(4000).nullable().optional(),
+  /** TMDB file path, e.g. "/abc.jpg". */
+  posterPath: z
+    .string()
+    .regex(/^\/[A-Za-z0-9._-]+$/)
+    .nullable()
+    .optional(),
+});
+export type WantedInput = z.infer<typeof wantedInputSchema>;
+
+// ── Watch history import (e.g. from Plex) ────────────────────────────────
+
+const historyBase = {
+  title: z.string().max(500),
+  watched: z.boolean(),
+  positionS: z.number().min(0),
+  durationS: z.number().min(0).nullable().optional(),
+  lastViewedAt: z.string().max(40).nullable().optional(),
+};
+export const historyEntrySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('movie'), year: z.number().int().nullable().optional(), tmdbId: z.number().int().nullable().optional(), imdbId: z.string().max(20).nullable().optional(), ...historyBase }),
+  z.object({
+    kind: z.literal('episode'),
+    showTitle: z.string().max(500),
+    showYear: z.number().int().nullable().optional(),
+    showTmdbId: z.number().int().nullable().optional(),
+    showImdbId: z.string().max(20).nullable().optional(),
+    showTvdbId: z.number().int().nullable().optional(),
+    season: z.number().int().min(0),
+    episode: z.number().int().min(0),
+    ...historyBase,
+  }),
+]);
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+export const historyImportSchema = z.object({
+  source: z.string().max(40).optional(),
+  entries: z.array(historyEntrySchema).max(50_000),
+  /** Report what would change without writing. */
+  dryRun: z.boolean().optional(),
+});
+export interface HistoryImportResult {
+  matched: number;
+  applied: number;
+  /** opex already has a newer play of these. */
+  keptNewer: number;
+  unmatched: string[];
+}

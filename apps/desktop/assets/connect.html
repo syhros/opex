@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'" />
+    <title>opex</title>
+    <style>
+      :root { color-scheme: dark; --accent: #2ec4b6; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px/1.45 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; }
+      .drag { position: fixed; inset: 0 0 auto 0; height: 36px; -webkit-app-region: drag; }
+      main { max-width: 30rem; margin: 0 auto; padding: 4.5rem 1.5rem 2rem; }
+      body.settings main { padding-top: 1.5rem; }
+      body.settings .drag { display: none; }
+      h1 { font-size: 1.6rem; margin: 0 0 .25rem; display: flex; align-items: center; gap: .6rem; }
+      h1 img { width: 2rem; height: 2rem; border-radius: .5rem; }
+      p { color: #bbb; margin: .5rem 0; }
+      .status { margin: 1.25rem 0; padding: .9rem 1rem; border-radius: .6rem; background: #1c1c1c; border: 1px solid #2a2a2a; }
+      .status code { color: #fff; }
+      .spin { display: inline-block; width: .9rem; height: .9rem; border: 2px solid #555; border-top-color: var(--accent); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: .4rem; }
+      @keyframes s { to { transform: rotate(360deg); } }
+      form { display: grid; gap: .9rem; margin-top: 1.25rem; }
+      label { display: grid; gap: .3rem; color: #ccc; }
+      label.check { grid-template-columns: auto 1fr; align-items: start; gap: .6rem; }
+      label.check small { display: block; color: #888; }
+      input[type='text'] { width: 100%; padding: .55rem .7rem; border-radius: .45rem; border: 1px solid #333; background: #1a1a1a; color: #fff; font: inherit; }
+      input[type='checkbox'] { accent-color: var(--accent); width: 1rem; height: 1rem; margin-top: .2rem; }
+      .row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .5rem; }
+      button { padding: .55rem 1rem; border-radius: 999px; border: 1px solid #333; background: #222; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #041311; }
+      .hint { font-size: .85rem; color: #888; }
+      .err { color: #ff8a80; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="drag"></div>
+    <main>
+      <h1><img src="icon.png" alt="" /> opex</h1>
+      <div id="status" class="status" role="status"></div>
+      <div class="row" id="actions">
+        <button class="primary" id="retry" type="button">Try again</button>
+        <button id="toggle-settings" type="button">Settings</button>
+      </div>
+      <form id="settings" hidden>
+        <label>Server address
+          <input type="text" id="serverUrl" placeholder="http://127.0.0.1:6739" spellcheck="false" />
+          <span class="hint">This PC, another PC on your network, or your Tailscale address.</span>
+        </label>
+        <label class="check"><input type="checkbox" id="startServer" /> <span>Start opex Server on this PC<small>When the address is on this PC and nothing answers, start opex Server (it then keeps running in the tray).</small></span></label>
+        <label>mpv.exe
+          <input type="text" id="mpvPath" placeholder="Bundled copy or PATH" spellcheck="false" />
+          <span class="hint" id="mpvFound"></span>
+        </label>
+        <label class="check"><input type="checkbox" id="startAtLogin" /> <span>Start at login<small>Opens quietly in the tray.</small></span></label>
+        <label class="check"><input type="checkbox" id="closeToTray" /> <span>Closing the window keeps opex in the tray</span></label>
+        <label class="check"><input type="checkbox" id="audioPassthrough" /> <span>Audio passthrough<small>Send Dolby and DTS (incl. TrueHD / DTS-HD) untouched to an AV receiver.</small></span></label>
+        <div class="row">
+          <button class="primary" type="submit">Save</button>
+          <span id="saved" class="hint" role="status"></span>
+        </div>
+      </form>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

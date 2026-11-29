@@ -1,0 +1,366 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    background: var(--bg-0);
+    color: var(--fg-0);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    font-optical-sizing: auto;
+  }
+  /* Thin, quiet scrollbars everywhere (page, lists, panels) instead of the wide system ones. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-3) transparent;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--bg-0);
+    color: var(--fg-0);
+    font-size: var(--text-base);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  button,
+  [role='button'] {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  img {
+    -webkit-user-drag: none;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  /* Visible, consistent focus ring for keyboard users only */
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--fg-3);
+  }
+}
+
+@layer components {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Search fields draw their own clear button; hide WebKit's native one so there aren't two. */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    display: none;
+  }
+
+  /* Touch: suppress the iOS long-press callout on cards so Radix ContextMenu can take over */
+  .no-callout {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .skeleton {
+    background: linear-gradient(90deg, var(--bg-2) 0%, var(--bg-3) 50%, var(--bg-2) 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+    border-radius: var(--radius-sm);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+    }
+  }
+
+  .field {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: var(--radius-md);
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    transition: border-color var(--dur-fast) var(--ease-out);
+  }
+  .field:hover {
+    border-color: var(--line-3);
+  }
+  .field:focus-visible {
+    border-color: var(--accent);
+    outline: 1px solid var(--accent);
+  }
+  select.field {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239a9aa3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: saturate(160%) blur(20px);
+    backdrop-filter: saturate(160%) blur(20px);
+  }
+
+  /* Ultrawide: full-bleed 16:9 artwork on a detail page gets cropped to a thin strip and
+     blown up. Keep it close to 16:9 against the right edge of the screen, fading into the
+     page on the left where the title and synopsis sit. It is never narrower than 75% of the
+     screen, so a very wide screen crops it a little rather than leaving black beside it.
+     Home's hero (.hero-art-full) always fills the width instead. */
+  @media (min-width: 1280px) and (min-aspect-ratio: 2/1) {
+    .hero-art:not(.hero-art-full) {
+      left: auto !important;
+      right: 0 !important;
+      width: auto !important;
+      aspect-ratio: 16 / 9;
+      min-width: 75%;
+      max-width: 100%;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, rgb(0 0 0 / 0.55) 14%, #000 34%);
+      mask-image: linear-gradient(to right, transparent 0%, rgb(0 0 0 / 0.55) 14%, #000 34%);
+    }
+  }
+
+  /* The bottom of a detail page's artwork: a long, eased fade into the page, so the edge
+     of the picture never shows where the rows begin. */
+  .hero-fade {
+    background: linear-gradient(
+      to top,
+      var(--bg-0) 0%,
+      var(--bg-0) 6%,
+      color-mix(in srgb, var(--bg-0) 88%, transparent) 20%,
+      color-mix(in srgb, var(--bg-0) 66%, transparent) 38%,
+      color-mix(in srgb, var(--bg-0) 38%, transparent) 58%,
+      color-mix(in srgb, var(--bg-0) 14%, transparent) 78%,
+      transparent 100%
+    );
+  }
+
+  .hero-scrim {
+    background:
+      linear-gradient(to top, var(--bg-0) 0%, color-mix(in srgb, var(--bg-0) 70%, transparent) 30%, transparent 65%),
+      linear-gradient(to right, color-mix(in srgb, var(--bg-0) 75%, transparent) 0%, transparent 60%);
+  }
+
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+  .px-safe {
+    padding-left: max(var(--gutter, 1rem), var(--safe-left));
+    padding-right: max(var(--gutter, 1rem), var(--safe-right));
+  }
+
+  /* Page gutters: 16px phone, 24px tablet, 40px desktop */
+  .page-x {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+  @media (min-width: 640px) {
+    .page-x {
+      padding-left: max(1.5rem, var(--safe-left));
+      padding-right: max(1.5rem, var(--safe-right));
+    }
+  }
+  /* Desktop: 40px gutters, and past --content-max the content stays centred instead of
+     stretching across a wide screen (artwork behind it still fills the screen). */
+  @media (min-width: 1024px) {
+    .page-x {
+      padding-left: max(2.5rem, calc((100% - var(--content-max)) / 2));
+      padding-right: max(2.5rem, calc((100% - var(--content-max)) / 2));
+    }
+  }
+
+  /* The same gutters for a column that already has its own max width (Settings, Admin):
+     .page-x's centring padding is a share of the parent's width, so on a very wide screen
+     it would be wider than such a column and squeeze its content to nothing. */
+  .page-gutter {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+  @media (min-width: 640px) {
+    .page-gutter {
+      padding-left: max(1.5rem, var(--safe-left));
+      padding-right: max(1.5rem, var(--safe-right));
+    }
+  }
+  @media (min-width: 1024px) {
+    .page-gutter {
+      padding-left: 2.5rem;
+      padding-right: 2.5rem;
+    }
+  }
+
+  /* Full-bleed inside a .page-x container (rows bring their own .page-x). */
+  .bleed-x {
+    margin-left: calc(-1 * max(1rem, var(--safe-left)));
+    margin-right: calc(-1 * max(1rem, var(--safe-right)));
+  }
+  @media (min-width: 640px) {
+    .bleed-x {
+      margin-left: calc(-1 * max(1.5rem, var(--safe-left)));
+      margin-right: calc(-1 * max(1.5rem, var(--safe-right)));
+    }
+  }
+  @media (min-width: 1024px) {
+    .bleed-x {
+      margin-left: -2.5rem;
+      margin-right: -2.5rem;
+    }
+  }
+
+  .line-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .line-clamp-3 {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Reduced motion: stop transitions/animations everywhere */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Sheet "peek": while a subtitle size/height control is in use on a bottom sheet (phones,
+ * narrow windows), everything but that control goes invisible so the video shows through.
+ * visibility inherits but a descendant can opt back in, so only [data-peek-keep] stays.
+ */
+@media (max-width: 1023px) {
+  [data-peek='true'] {
+    visibility: hidden;
+    transition: none;
+  }
+  [data-peek='true'] [data-peek-keep] {
+    visibility: visible;
+  }
+  [data-peek-overlay='true'] {
+    opacity: 0;
+  }
+}
+/* ── opex desktop app (html.opex-desktop is set by its preload; no effect in a browser) ──
+   The window is frameless, so headers double as the drag region. Its minimise / maximise /
+   close buttons (drawn by the preload) stay hidden until the cursor nears the top of a wide
+   window; while they show (html.opex-captions), the top-right buttons marked
+   [data-caption-dodge] slide down out of their way, and back up when they hide. */
+html.opex-desktop [data-testid='topnav'],
+html.opex-desktop .opex-titlebar {
+  -webkit-app-region: drag;
+}
+html.opex-desktop [data-caption-dodge] {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+html.opex-desktop.opex-captions [data-caption-dodge] {
+  transform: translateY(1.5rem);
+}
+html.opex-desktop [data-testid='topnav'] :is(a, button, input, select, form, [role='button']),
+html.opex-desktop .opex-titlebar :is(a, button, input, select, [role='button']) {
+  -webkit-app-region: no-drag;
+}
+@media (max-width: 1023.98px) {
+  /* No top nav at this width: a slim title strip carries the drag region and caption buttons. */
+  html.opex-desktop body {
+    padding-top: 36px;
+  }
+  html.opex-desktop body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 36px;
+    z-index: 45;
+    background: var(--bg-0);
+    -webkit-app-region: drag;
+  }
+}
+/* Side panels reach the top of the window: keep their header (and Close) below the caption buttons. */
+html.opex-desktop [data-sheet-side='right'] {
+  padding-top: 36px;
+}
+@media (min-width: 1024px) {
+  html.opex-desktop [data-sheet-side='auto'] {
+    padding-top: 36px;
+  }
+}
+/* Native playback: mpv draws the picture in a window behind this one, so the player is see-through. */
+html.opex-native-video,
+html.opex-native-video body,
+html.opex-native-video .opex-player-root,
+html.opex-native-video #opex-video {
+  background: transparent !important;
+}
+/* Popped out (the pop-out player window has the picture): the page is solid again. */
+html.opex-native-video.opex-native-popped,
+html.opex-native-video.opex-native-popped body {
+  background: var(--bg-0) !important;
+}
+/* The desktop app's mini player: the page paints its own background with a rounded hole where
+   the mini player sits, and mpv's window (behind this one) fills the hole (lib/nativeMiniHole.ts). */
+html.opex-native-mini [data-app-content] {
+  min-height: 100dvh;
+  background: var(--bg-0);
+  -webkit-mask-image: linear-gradient(#000, #000), var(--mini-hole);
+  mask-image: linear-gradient(#000, #000), var(--mini-hole);
+  -webkit-mask-size: 100% 100%, var(--mini-w) var(--mini-h);
+  mask-size: 100% 100%, var(--mini-w) var(--mini-h);
+  -webkit-mask-position: 0 0, var(--mini-x) var(--mini-y);
+  mask-position: 0 0, var(--mini-x) var(--mini-y);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}

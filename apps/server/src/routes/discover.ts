@@ -1,0 +1,224 @@
+/**
+ * Discover: search TMDB for films and shows (in a library or not) and keep a watchlist of
+ * wanted titles that aren't in a library yet. When a wanted title turns up in a library
+ * (same TMDB id), entries link to it.
+ */
+import { wantedInputSchema, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type WantedEntry } from '@opex/shared';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { HttpError, requireUser } from '../auth/auth';
+import type { Ctx } from '../context';
+import { items, wanted } from '../db/schema';
+import { adoptWantedTitles } from '../services/watchlist';
+import { normalizeTitleKey } from '../library/parser';
+import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity } from '../metadata/matcher';
+import { getTmdb, tmdbHttpError, type TmdbCredits } from '../metadata/tmdb';
+import { allowedLibraryIds } from '../dto/queries';
+
+const yearOf = (d: string | null | undefined): number | null => {
+  const y = d ? Number(d.slice(0, 4)) : NaN;
+  return Number.isFinite(y) && y > 1800 ? y : null;
+};
+
+/** Library items by TMDB id per kind (top-level movies/shows only), in the user's libraries. */
+function libraryIds(ctx: Ctx, userId: number, kind: 'movie' | 'show', tmdbIds: number[]): Map<number, number> {
+  if (!tmdbIds.length) return new Map();
+  const allowed = allowedLibraryIds(ctx, userId);
+  const rows = ctx.db
+    .select({ id: items.id, tmdbId: items.tmdbId, libraryId: items.libraryId })
+    .from(items)
+    .where(and(eq(items.kind, kind), isNotNull(items.tmdbId), inArray(items.tmdbId, tmdbIds)))
+    .orderBy(items.id)
+    .all()
+    .filter((r) => allowed === null || allowed.includes(r.libraryId));
+  const out = new Map<number, number>();
+  for (const r of rows) if (r.tmdbId && !out.has(r.tmdbId)) out.set(r.tmdbId, r.id);
+  return out;
+}
+
+export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
+  app.get('/discover/search', async (req): Promise<DiscoverResult[]> => {
+    const user = requireUser(req);
+    const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query);
+    const tmdb = getTmdb(ctx);
+    if (!tmdb.hasKey()) throw new HttpError(409, 'no_tmdb_key', 'TMDB isn’t set up on this server');
+    let movies, shows;
+    try {
+      [movies, shows] = await Promise.all([tmdb.searchMovie(q), tmdb.searchTv(q)]);
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+    const poster = (p: string | null | undefined) => (p ? tmdb.imageUrl(p, 'w342') : null);
+    const list = [
+      ...movies.results.slice(0, 20).map((m) => ({
+        kind: 'movie' as const,
+        tmdbId: m.id,
+        title: m.title,
+        year: yearOf(m.release_date),
+        overview: m.overview || null,
+        posterPath: m.poster_path ?? null,
+        posterUrl: poster(m.poster_path),
+        rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
+        popularity: m.popularity ?? 0,
+      })),
+      ...shows.results.slice(0, 20).map((t) => ({
+        kind: 'show' as const,
+        tmdbId: t.id,
+        title: t.name,
+        year: yearOf(t.first_air_date),
+        overview: t.overview || null,
+        posterPath: t.poster_path ?? null,
+        posterUrl: poster(t.poster_path),
+        rating: t.vote_average ? Math.round(t.vote_average * 10) / 10 : null,
+        popularity: t.popularity ?? 0,
+      })),
+    ].sort((a, b) => b.popularity - a.popularity);
+    const inLib = {
+      movie: libraryIds(ctx, user.id, 'movie', list.filter((x) => x.kind === 'movie').map((x) => x.tmdbId)),
+      show: libraryIds(ctx, user.id, 'show', list.filter((x) => x.kind === 'show').map((x) => x.tmdbId)),
+    };
+    const mine = new Set(ctx.db.select({ kind: wanted.kind, tmdbId: wanted.tmdbId }).from(wanted).where(eq(wanted.userId, user.id)).all().map((w) => `${w.kind}:${w.tmdbId}`));
+    // TMDB also matches alternative titles and overviews ("Dune" → "Anatomy of a Fall"):
+    // keep titles that contain the search, unless that leaves almost nothing.
+    const key = normalizeTitleKey(q);
+    const relevant = list.filter((x) => normalizeTitleKey(x.title).includes(key) || titleSimilarity(q, x.title) >= 0.5);
+    const shown = (relevant.length >= 3 ? relevant : list.slice(0, 6)).slice(0, 12);
+    return shown.map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib[x.kind].get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
+  });
+
+  // Info page for a title that may not be in a library (watchlist "Not in library" cards).
+  app.get('/discover/title/:kind/:tmdbId', async (req): Promise<TmdbTitle> => {
+    const user = requireUser(req);
+    const p = z.object({ kind: z.enum(['movie', 'show']), tmdbId: z.coerce.number().int().positive() }).parse(req.params);
+    const tmdb = getTmdb(ctx);
+    if (!tmdb.hasKey()) throw new HttpError(409, 'no_tmdb_key', 'TMDB isn’t set up on this server');
+    const settings = ctx.settings.get();
+    const lang = settings.metadataLanguage;
+    const img = (path: string | null | undefined, size: string) => (path ? tmdb.imageUrl(path, size) : null);
+    const isWanted = !!ctx.db
+      .select({ id: wanted.tmdbId })
+      .from(wanted)
+      .where(and(eq(wanted.userId, user.id), eq(wanted.kind, p.kind), eq(wanted.tmdbId, p.tmdbId)))
+      .get();
+    const inLibraryItemId = libraryIds(ctx, user.id, p.kind, [p.tmdbId]).get(p.tmdbId) ?? null;
+    const castOf = (c: TmdbCredits | undefined) =>
+      (c?.cast ?? [])
+        .slice()
+        .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
+        .slice(0, 15)
+        .map((x) => ({ tmdbId: x.id, name: x.name, character: x.character || null, profileUrl: img(x.profile_path, 'w185') }));
+    try {
+      if (p.kind === 'movie') {
+        const m = await tmdb.movie(p.tmdbId);
+        return {
+          kind: 'movie',
+          tmdbId: m.id,
+          title: m.title,
+          year: yearOf(m.release_date),
+          overview: m.overview || null,
+          tagline: m.tagline || null,
+          genres: (m.genres ?? []).map((g) => g.name),
+          runtimeMin: m.runtime || null,
+          certification: certificationFromMovie(m, settings.metadataRegion),
+          rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
+          seasonCount: null,
+          credit: (m.credits?.crew ?? []).filter((c) => c.job === 'Director').map((c) => c.name).join(', ') || null,
+          posterPath: m.poster_path ?? null,
+          posterUrl: img(m.poster_path, 'w500'),
+          backdropUrl: img(m.backdrop_path ?? pickImage(m.images?.backdrops, lang)?.file_path, 'w1280'),
+          logoUrl: img(pickImage(m.images?.logos, lang)?.file_path, 'w500'),
+          cast: castOf(m.credits),
+          inLibraryItemId,
+          wanted: isWanted,
+        };
+      }
+      const t = await tmdb.tv(p.tmdbId);
+      return {
+        kind: 'show',
+        tmdbId: t.id,
+        title: t.name,
+        year: yearOf(t.first_air_date),
+        overview: t.overview || null,
+        tagline: t.tagline || null,
+        genres: (t.genres ?? []).map((g) => g.name),
+        runtimeMin: t.episode_run_time?.[0] ?? null,
+        certification: certificationFromTv(t, settings.metadataRegion),
+        rating: t.vote_average ? Math.round(t.vote_average * 10) / 10 : null,
+        seasonCount: (t.seasons ?? []).filter((s) => (s.season_number ?? 0) > 0).length || null,
+        credit: ((t as { created_by?: { name: string }[] }).created_by ?? []).map((c) => c.name).join(', ') || null,
+        posterPath: t.poster_path ?? null,
+        posterUrl: img(t.poster_path, 'w500'),
+        backdropUrl: img(t.backdrop_path ?? pickImage(t.images?.backdrops, lang)?.file_path, 'w1280'),
+        logoUrl: img(pickImage(t.images?.logos, lang)?.file_path, 'w500'),
+        cast: castOf(t.credits),
+        inLibraryItemId,
+        wanted: isWanted,
+      };
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+  });
+
+  // Backdrops and logos of any TMDB title (to dress a playlist).
+  app.get('/discover/artwork/:kind/:tmdbId', async (req): Promise<TmdbArtwork> => {
+    requireUser(req);
+    const p = z.object({ kind: z.enum(['movie', 'show']), tmdbId: z.coerce.number().int().positive() }).parse(req.params);
+    const tmdb = getTmdb(ctx);
+    if (!tmdb.hasKey()) throw new HttpError(409, 'no_tmdb_key', 'TMDB isn’t set up on this server');
+    let imgs;
+    try {
+      imgs = p.kind === 'movie' ? await tmdb.movieImages(p.tmdbId) : await tmdb.tvImages(p.tmdbId);
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
+    const map = (list: typeof imgs.backdrops, size: string) =>
+      (list ?? [])
+        .slice()
+        .sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0))
+        .slice(0, 30)
+        .map((i) => ({ path: i.file_path, url: tmdb.imageUrl(i.file_path, size), width: i.width ?? 0, height: i.height ?? 0, language: i.iso_639_1 ?? null }));
+    return { posters: map(imgs.posters, 'w342'), backdrops: map(imgs.backdrops, 'w780'), logos: map(imgs.logos, 'w500') };
+  });
+
+  app.get('/wanted', async (req): Promise<WantedEntry[]> => {
+    const user = requireUser(req);
+    adoptWantedTitles(ctx, { userId: user.id });
+    const rows = ctx.db.select().from(wanted).where(eq(wanted.userId, user.id)).all();
+    const tmdb = getTmdb(ctx);
+    const inLib = {
+      movie: libraryIds(ctx, user.id, 'movie', rows.filter((r) => r.kind === 'movie').map((r) => r.tmdbId)),
+      show: libraryIds(ctx, user.id, 'show', rows.filter((r) => r.kind === 'show').map((r) => r.tmdbId)),
+    };
+    return rows
+      .map((r) => ({
+        kind: r.kind,
+        tmdbId: r.tmdbId,
+        title: r.title,
+        year: r.year,
+        overview: r.overview,
+        posterUrl: r.posterPath ? tmdb.imageUrl(r.posterPath, 'w342') : null,
+        addedAt: r.addedAt,
+        inLibraryItemId: inLib[r.kind].get(r.tmdbId) ?? null,
+      }))
+      .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  });
+
+  app.put('/wanted', async (req) => {
+    const user = requireUser(req);
+    const b = wantedInputSchema.parse(req.body);
+    ctx.db
+      .insert(wanted)
+      .values({ userId: user.id, kind: b.kind, tmdbId: b.tmdbId, title: b.title, year: b.year ?? null, overview: b.overview ?? null, posterPath: b.posterPath ?? null })
+      .onConflictDoNothing()
+      .run();
+    return { kind: b.kind, tmdbId: b.tmdbId, wanted: true };
+  });
+
+  app.delete('/wanted/:kind/:tmdbId', async (req) => {
+    const user = requireUser(req);
+    const p = z.object({ kind: z.enum(['movie', 'show']), tmdbId: z.coerce.number().int().positive() }).parse(req.params);
+    ctx.db.delete(wanted).where(and(eq(wanted.userId, user.id), eq(wanted.kind, p.kind), eq(wanted.tmdbId, p.tmdbId))).run();
+    return { kind: p.kind, tmdbId: p.tmdbId, wanted: false };
+  });
+}

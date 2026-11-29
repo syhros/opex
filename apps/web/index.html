@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>opex · your films and TV</title>
+    <meta name="description" content="opex streams your own film and TV library from home: continue watching, watchlists, playlists and smart transcoding for any device." />
+    <meta name="theme-color" content="#0a0a0b" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="opex" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      html,body{background:#0a0a0b;color:#f4f4f5;margin:0}
+      html[data-theme=light],html[data-theme=light] body{background:#f6f6f4;color:#18181b}
+      #root{min-height:100dvh}
+    </style>
+    <script>
+      // Pre-paint: apply the stored theme and accent before the first frame (no flash).
+      (function () {
+        try {
+          var d = document.documentElement;
+          var t = localStorage.getItem('opex.theme') || 'dark';
+          if (t === 'system') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          d.setAttribute('data-theme', t);
+          localStorage.removeItem('opex.accent');
+          localStorage.removeItem('opex.accentFg');
+        } catch (e) {}
+      })();
+      // Start the first API calls with the HTML instead of after the JS bundle has run.
+      // crossorigin=use-credentials matches the client's fetch(…, { credentials: 'include' }).
+      (function () {
+        var urls = ['/api/setup/status', '/api/auth/me'];
+        urls.forEach(function (u) {
+          var l = document.createElement('link');
+          l.rel = 'preload';
+          l.as = 'fetch';
+          l.crossOrigin = 'use-credentials';
+          l.href = u;
+          document.head.appendChild(l);
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root">
+      <!-- Launch splash: painted from the HTML alone, replaced when React mounts. -->
+      <div style="min-height:100dvh;display:grid;place-items:center" aria-hidden="true">
+        <div style="display:flex;align-items:center;gap:10px;font:700 26px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:-0.02em">
+          <svg width="34" height="34" viewBox="0 0 512 512"><circle cx="256" cy="256" r="148" fill="none" stroke="#2EC4B6" stroke-width="52"/><path d="M232 196 L312 256 L232 316 Z" fill="#2EC4B6" stroke="#2EC4B6" stroke-width="18" stroke-linejoin="round"/></svg>
+          opex
+        </div>
+      </div>
+    </div>
+    <noscript>opex needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

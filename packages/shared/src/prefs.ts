@@ -1,0 +1,87 @@
+import { z } from 'zod';
+import { qualityIdSchema } from './quality';
+
+export const subtitleModeSchema = z.enum(['off', 'forced', 'always']);
+export type SubtitleMode = z.infer<typeof subtitleModeSchema>;
+
+export const subtitleStyleSchema = z.object({
+  size: z.enum(['small', 'medium', 'large', 'xlarge']).default('medium'),
+  /** 0..1 background opacity behind cues. */
+  background: z.number().min(0).max(1).default(0.5),
+  position: z.enum(['bottom', 'raised', 'top']).default('bottom'),
+  font: z.enum(['sans', 'serif', 'mono', 'rounded']).default('sans'),
+  color: z.enum(['white', 'yellow', 'cyan', 'green']).default('white'),
+  /** Text edge: auto = a shadow when the background is faint. */
+  edge: z.enum(['auto', 'none', 'shadow', 'outline', 'raised']).default('auto'),
+  bold: z.boolean().default(false),
+  /** Fine size: multiplier of the base size (overrides `size` once set). */
+  scale: z.number().min(0.5).max(3).optional(),
+  /** Fine height: distance of bottom subtitles from the bottom edge, % of the picture. */
+  lift: z.number().min(0).max(60).optional(),
+});
+
+export const userPrefsSchema = z.object({
+  /** ISO 639-2 code, e.g. "eng". */
+  audioLanguage: z.string().min(2).max(8).default('eng'),
+  subtitleLanguage: z.string().min(2).max(8).default('eng'),
+  subtitleMode: subtitleModeSchema.default('forced'),
+  quality: qualityIdSchema.default('auto'),
+  autoplayNext: z.boolean().default(true),
+  subtitleStyle: subtitleStyleSchema.default({}),
+  /** Draw ASS/SSA subtitles with their own fonts, colours and positions (else plain text). */
+  styledSubtitles: z.boolean().default(true),
+  theme: z.enum(['dark', 'light', 'system']).default('dark'),
+  skipBackS: z.number().int().min(5).max(60).default(10),
+  skipForwardS: z.number().int().min(5).max(120).default(30),
+  /** Experimental: the player's "stream window" (a clean copy of the picture for screen sharing). */
+  streamWindow: z.boolean().default(false),
+  /** Friends' films and shows inside your own Films and TV pages (else each friend's apart). */
+  joinedLibraries: z.boolean().default(false),
+});
+export type UserPrefs = z.infer<typeof userPrefsSchema>;
+export const DEFAULT_PREFS: UserPrefs = userPrefsSchema.parse({});
+
+/** Subtitles for one series: mode plus language (null = the user's default language). */
+export const seriesSubtitleSchema = z.object({
+  mode: subtitleModeSchema,
+  language: z.string().min(2).max(8).nullable(),
+});
+export type SeriesSubtitlePref = z.infer<typeof seriesSubtitleSchema>;
+
+export const serverSettingsSchema = z.object({
+  metadataLanguage: z.string().default('en-GB'),
+  metadataRegion: z.string().length(2).default('GB'),
+  hardwareAcceleration: z.boolean().default(true),
+  encoderPreset: z.enum(['fast', 'balanced', 'quality']).default('balanced'),
+  maxTranscodes: z.number().int().min(1).max(16).default(3),
+  toneMapping: z.enum(['bt2390', 'hable', 'reinhard', 'mobius']).default('bt2390'),
+  defaultRemoteQuality: qualityIdSchema.default('auto'),
+  trickplay: z.boolean().default(true),
+  trickplayIntervalS: z.number().int().min(2).max(60).default(10),
+  /** Thumbnail, intro and credits jobs that run at once (each reads whole files). */
+  backgroundJobs: z.number().int().min(1).max(8).default(2),
+  scanTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .default('03:00'),
+  watchFilesystem: z.boolean().default(true),
+  cacheLimitGb: z.number().min(1).max(2000).default(50),
+  markWatchedPercent: z.number().int().min(50).max(100).default(90),
+  trustTailscaleHeaders: z.boolean().default(false),
+  /** Find TV intros (chapters, then audio fingerprints across a season) for "Skip intro". */
+  introDetection: z.boolean().default(true),
+  /** OpenSubtitles: languages to download (ISO 639-1, comma-separated, e.g. "en" or "en,fr"). */
+  subtitleLanguages: z
+    .string()
+    .max(64)
+    .regex(/^s*[a-zA-Z]{2}(-[a-zA-Z]{2})?(s*,s*[a-zA-Z]{2}(-[a-zA-Z]{2})?)*s*$/)
+    .default('en'),
+  /** File format OpenSubtitles converts downloads to. */
+  subtitleFormat: z.enum(['srt', 'webvtt']).default('srt'),
+  /** Hearing-impaired (SDH) subtitles: allowed, avoided, or only those. */
+  subtitleHearingImpaired: z.enum(['include', 'exclude', 'only']).default('include'),
+  /** Download missing subtitles for newly added files automatically. */
+  subtitleAutoDownload: z.boolean().default(false),
+});
+export type ServerSettings = z.infer<typeof serverSettingsSchema>;
+export const DEFAULT_SETTINGS: ServerSettings = serverSettingsSchema.parse({});

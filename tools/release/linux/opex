@@ -1,0 +1,16 @@
+#!/bin/sh
+# Starts the opex server from this folder. Settings come from the environment (see opex.env);
+# anything unset gets the defaults below.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+export NODE_ENV=production
+export WEB_DIST="$HERE/web"
+export MIGRATIONS_DIR="$HERE/server/drizzle"
+export DATA_DIR="${DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/opex}"
+export PORT="${PORT:-6739}"
+# Folders libraries may be added from (comma-separated). opex only reads them.
+export MEDIA_ROOTS="${MEDIA_ROOTS:-/media,/mnt,/srv,/home}"
+
+cd "$HERE/server"
+exec "$HERE/node/bin/node" dist/index.js

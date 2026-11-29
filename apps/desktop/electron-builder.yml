@@ -1,0 +1,30 @@
+# Windows: pnpm --filter @opex/desktop dist  →  apps/desktop/release/opex-Setup-<version>.exe
+# electron-builder packs the app (release/win-unpacked); scripts/build-installer.mjs wraps it in
+# opex's own setup program (installer/).
+# Needs vendor/ filled first: `fetch-vendor` (Node, ffmpeg, mpv) and `prepare-server` (server, web).
+appId: com.opex.desktop
+productName: opex
+copyright: Copyright (c) 2026 syhros and contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - assets/**
+  - package.json
+extraResources:
+  - { from: vendor/node, to: node, filter: ['**/*'] }
+  - { from: vendor/server, to: server, filter: ['**/*'] }
+  - { from: vendor/web, to: web, filter: ['**/*'] }
+  - { from: vendor/ffmpeg, to: ffmpeg, filter: ['**/*'] }
+  - { from: vendor/mpv, to: mpv, filter: ['**/*'] }
+  - { from: assets/fonts, to: fonts, filter: ['**/*'] }
+  - { from: vendor/licenses, to: licenses, filter: ['**/*'] }
+  - { from: vendor/LICENSE, to: LICENSE.txt }
+  - { from: vendor/THIRD_PARTY_NOTICES.md, to: THIRD_PARTY_NOTICES.md }
+win:
+  target: [dir]
+  icon: assets/icon.png
+npmRebuild: false
+# extraResources skips node_modules folders; this copies the server's into the packed app.
+afterPack: scripts/after-pack.cjs

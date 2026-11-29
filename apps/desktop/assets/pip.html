@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>opex</title>
+    <style>
+      /* The pop-out player. mpv's picture is a window under this page, which stays see-through;
+         the buttons show while the cursor is over the window (the main process watches it). */
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; color: #fff; user-select: none; }
+      body { -webkit-app-region: drag; }
+      .chrome { position: fixed; inset: 0; opacity: 0; transition: opacity 0.15s; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.65), transparent 38%, transparent 62%, rgba(0, 0, 0, 0.65)); }
+      body.hover .chrome, body.paused .chrome { opacity: 1; }
+      .title { position: absolute; top: 9px; left: 12px; right: 88px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+      .top { position: absolute; top: 4px; right: 4px; display: flex; }
+      button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; }
+      button:hover { background: rgba(255, 255, 255, 0.2); }
+      button svg { width: 18px; height: 18px; }
+      .play { position: absolute; top: 50%; left: 50%; width: 52px; height: 52px; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.4); }
+      .play:hover { background: rgba(0, 0, 0, 0.6); }
+      .play svg { width: 24px; height: 24px; fill: #fff; }
+      .play .pause, body.paused .play .playing { display: none; }
+      body.paused .play .pause { display: block; }
+    </style>
+  </head>
+  <body class="paused">
+    <div class="chrome">
+      <div class="title" id="title"></div>
+      <div class="top">
+        <button type="button" id="back" title="Back to opex" aria-label="Back to opex">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /></svg>
+        </button>
+        <button type="button" id="close" title="Close player" aria-label="Close player">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </div>
+      <button type="button" class="play" id="toggle" aria-label="Play">
+        <svg class="playing" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+        <svg class="pause" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z" /></svg>
+      </button>
+    </div>
+    <script src="pip.js"></script>
+  </body>
+</html>

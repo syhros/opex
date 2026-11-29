@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to opex are listed here. Versions follow [semantic versioning](https://semver.org).
+
+## [1.0.0]
+
+First public release.
+
+### Library
+- Scans film and TV folders (Plex-style and scene-named), watches them for changes, and matches
+  titles with TMDB: artwork, cast, ratings, seasons and episodes. Local `.nfo` files and artwork
+  work for titles TMDB doesn't have.
+- Fix-match, manual edits and artwork uploads; a "needs attention" list for anything unmatched.
+- Search with typo tolerance, filters and sorting, collections of your own (playlists), a
+  watchlist, and continue watching that follows you across devices.
+
+### Playback
+- Direct play when a device can, otherwise remux or transcode (NVIDIA NVENC, or CPU), including
+  10-bit HDR to HEVC or tone-mapped SDR.
+- Embedded and external subtitles (SRT, ASS with styling, PGS burned in), downloads from
+  OpenSubtitles, per-show subtitle choices and timing offsets.
+- Skip intro and credits, up next, trickplay thumbnails, picture modes, keyboard shortcuts and
+  Media Session controls. Installable as an app (PWA) on phones and desktops.
+
+### Users and sharing
+- User accounts managed by admins (Admin → Users), each limited to chosen libraries.
+- Linked servers: invite a friend's opex to watch chosen libraries through their own server,
+  with separate watch state per person; revoke at any time. See docs/sharing.md.
+
+### Server
+- Windows app: the server runs in the tray and starts at login, with an optional desktop player
+  (mpv). Also a Linux build with a systemd unit, and a Docker image.
+- First-run setup wizard, an admin dashboard, background job queue, logs and backups.
+- Optional download integration with Prowlarr and qBittorrent.
+- Security: argon2id passwords, hashed sessions, login rate limiting, a Content-Security-Policy,
+  and optional Tailscale sign-in.

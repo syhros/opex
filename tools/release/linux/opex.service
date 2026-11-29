@@ -1,0 +1,23 @@
+[Unit]
+Description=opex media server
+Documentation=https://github.com/syhros/opex
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opex
+Group=opex
+# For VA-API (Intel/AMD) hardware transcoding, give opex the GPU device groups:
+#   sudo usermod -aG video,render opex
+Environment=DATA_DIR=/var/lib/opex
+EnvironmentFile=-/etc/opex/opex.env
+ExecStart=/opt/opex/opex
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

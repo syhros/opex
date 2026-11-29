@@ -1,0 +1,22 @@
+{
+  "name": "@opex/tools",
+  "version": "1.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures": "tsx fixtures/generate.ts",
+    "mock-tmdb": "tsx mock-tmdb/server.ts",
+    "build": "echo \"tools: nothing to build\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "vitest": "^2.1.8"
+  }
+}

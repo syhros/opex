@@ -1,0 +1,123 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CHROME_DESKTOP_PROFILE } from '@opex/shared';
+import { loadConfig } from '../src/config';
+import { items, libraries, mediaFiles } from '../src/db/schema';
+import { startFakeTmdb, type FakeTmdb } from './fake-tmdb';
+import { createTestEnv, type TestEnv } from './helpers';
+
+const cfg = loadConfig();
+const hasFfmpeg = spawnSync(cfg.ffmpegPath, ['-version']).status === 0;
+// A profile without H.264 forces a transcode, so every session takes a slot.
+const TRANSCODE_PROFILE = { ...CHROME_DESKTOP_PROFILE, videoCodecs: ['vp9' as const] };
+
+describe.skipIf(!hasFfmpeg)('playback sessions: transcode slots', () => {
+  let env: TestEnv;
+  let tmdb: FakeTmdb;
+  let itemId: number;
+
+  beforeAll(async () => {
+    tmdb = await startFakeTmdb();
+    env = await createTestEnv({ tmdbApiBase: tmdb.apiBase, tmdbImageBase: tmdb.imageBase, ffmpegPath: cfg.ffmpegPath, ffprobePath: cfg.ffprobePath });
+    env.ctx.settings.setTmdbKey('good-key');
+    env.ctx.settings.update({ trickplay: false, maxTranscodes: 1 });
+    env.ctx.library.registerJobs();
+    env.ctx.jobs.start();
+    const file = path.join(env.dir, 'media', 'Movies', 'Slot Test (2020)', 'Slot Test (2020).mkv');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const r = spawnSync(cfg.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=20',
+      '-f', 'lavfi', '-i', 'sine=f=440:d=20',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-g', '48', '-c:a', 'aac', file,
+    ]);
+    expect(r.status).toBe(0);
+    const lib = await env.app.inject({ method: 'POST', url: '/api/libraries', headers: { cookie: env.cookie }, payload: { name: 'Films', type: 'movies', paths: [path.dirname(path.dirname(file))] } });
+    expect(lib.statusCode, lib.body).toBe(201);
+    const t0 = Date.now();
+    for (;;) {
+      const c = env.ctx.jobs.counts();
+      const movie = env.ctx.db.select().from(items).where(eq(items.kind, 'movie')).get();
+      if (movie && c.queued === 0 && c.running === 0) {
+        itemId = movie.id;
+        break;
+      }
+      if (Date.now() - t0 > 60_000) throw new Error('scan did not finish');
+      await new Promise((res) => setTimeout(res, 100));
+    }
+  }, 90_000);
+
+  afterAll(async () => {
+    await env.ctx.jobs.stop();
+    await env.close();
+    await tmdb.close();
+  });
+
+  const create = (deviceId: string) =>
+    env.app.inject({
+      method: 'POST',
+      url: '/api/playback/sessions',
+      headers: { cookie: env.cookie },
+      payload: { itemId, profile: TRANSCODE_PROFILE, quality: 'original', deviceId },
+    });
+  const get = (sid: string) => env.app.inject({ method: 'GET', url: `/api/playback/sessions/${sid}`, headers: { cookie: env.cookie } });
+
+  it('a new session from the same device replaces its old one instead of hitting the slot limit', async () => {
+    const a = await create('phone');
+    expect(a.statusCode, a.body).toBe(200);
+    expect(a.json().mode).toBe('transcode');
+    // Same device again (a track switch, or the PWA reopened after being killed): not "slots busy".
+    const b = await create('phone');
+    expect(b.statusCode, b.body).toBe(200);
+    expect((await get(a.json().sessionId)).statusCode).toBe(404);
+    expect((await get(b.json().sessionId)).statusCode).toBe(200);
+    expect(env.ctx.playback.activeTranscodes()).toBe(1);
+  });
+
+  it('another device still respects the limit', async () => {
+    const c = await create('laptop');
+    expect(c.statusCode).toBe(503);
+    expect(c.json().error).toBe('transcode_limit');
+  });
+});
+
+describe('playback sessions: files must be inside their library', () => {
+  let env: TestEnv;
+  let libraryId: number;
+  beforeAll(async () => {
+    env = await createTestEnv();
+    const root = path.join(env.dir, 'lib');
+    fs.mkdirSync(root, { recursive: true });
+    libraryId = env.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [root] }).returning().get().id;
+  });
+  afterAll(() => env.close());
+
+  const sessionFor = async (filePath: string) => {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) fs.writeFileSync(filePath, 'not really a film');
+    const item = env.ctx.db.insert(items).values({ libraryId, kind: 'movie', title: 'X', sortTitle: 'X' }).returning().get();
+    env.ctx.db.insert(mediaFiles).values({ libraryId, itemId: item.id, path: filePath, size: 17, mtime: 1, probeState: 'done', duration: 10 }).run();
+    return env.app.inject({ method: 'POST', url: '/api/playback/sessions', headers: { cookie: env.cookie }, payload: { itemId: item.id, profile: CHROME_DESKTOP_PROFILE } });
+  };
+
+  it('refuses a file outside the library folders', async () => {
+    const res = await sessionFor(path.join(env.dir, 'elsewhere', 'film.mkv'));
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('forbidden_path');
+  });
+
+  it('refuses a file reached through a link that leads out of the library', async () => {
+    const outside = path.join(env.dir, 'outside');
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, 'film.mkv'), 'x');
+    const link = path.join(env.dir, 'lib', 'linked');
+    // A directory junction needs no special rights on Windows; elsewhere it's a plain symlink.
+    fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const res = await sessionFor(path.join(link, 'film.mkv'));
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('forbidden_path');
+  });
+});

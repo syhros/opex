@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/dev-dist
+**/coverage
+.git
+data
+fixtures
+docs/screenshots
+e2e/test-results
+e2e/playwright-report
+.env
+# Claude Code worktrees and local settings (other sessions build and test in these)
+.claude
+apps/desktop/vendor
+apps/desktop/release

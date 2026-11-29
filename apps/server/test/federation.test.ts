@@ -1,0 +1,201 @@
+import type { AddressInfo } from 'node:net';
+import type { CreatedInvite, Library, RemoteServerInfo, SharingOverview } from '@opex/shared';
+import { parseInvite } from '@opex/shared';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { federationLinks, remoteServers, shareInvites, userItemState, users } from '../src/db/schema';
+import { linkMayCall, rewriteUrls } from '../src/federation/proxy';
+import { addUser, call, seedBrowseLibrary, type SeededLibrary } from './browse-seed';
+import { createTestEnv, type TestEnv } from './helpers';
+
+let a: TestEnv; // shares its library
+let b: TestEnv; // watches A through a link
+let s: SeededLibrary;
+let aUrl: string;
+
+beforeEach(async () => {
+  a = await createTestEnv();
+  s = seedBrowseLibrary(a.ctx);
+  await a.app.listen({ port: 0, host: '127.0.0.1' });
+  aUrl = `http://127.0.0.1:${(a.app.server.address() as AddressInfo).port}`;
+  b = await createTestEnv();
+});
+afterEach(async () => {
+  await b.close();
+  await a.close();
+});
+
+async function invite(libraryIds: number[], name = 'Sam'): Promise<CreatedInvite> {
+  const r = await call<CreatedInvite>(a, 'POST', '/api/sharing/invites', { name, sharerName: 'Alex’s opex', libraryIds, url: aUrl });
+  expect(r.status).toBe(201);
+  return r.body;
+}
+
+async function link(libraryIds = [s.libs.films]): Promise<RemoteServerInfo> {
+  const inv = await invite(libraryIds);
+  const r = await call<RemoteServerInfo>(b, 'POST', '/api/friends/servers', { invite: inv.invite });
+  expect(r.status, JSON.stringify(r.body)).toBe(201);
+  return r.body;
+}
+
+describe('invites', () => {
+  it('parses invites in either form', () => {
+    expect(parseInvite('opex:https://alex.tail.example#abcdefghijklmnopqrstuvwx')).toEqual({ url: 'https://alex.tail.example', code: 'abcdefghijklmnopqrstuvwx', fingerprint: null });
+    const fp = 'A'.repeat(43);
+    expect(parseInvite(`opex:https://alex.duckdns.org:46000#abcdefghijklmnopqrstuvwx~${fp}`)).toEqual({ url: 'https://alex.duckdns.org:46000', code: 'abcdefghijklmnopqrstuvwx', fingerprint: fp });
+    expect(parseInvite('opex:https://alex.duckdns.org#abcdefghijklmnopqrstuvwx~short')).toBeNull();
+    expect(parseInvite('http://10.0.0.2:6739/#abcdefghijklmnopqrstuvwx')?.url).toBe('http://10.0.0.2:6739');
+    expect(parseInvite('not an invite')).toBeNull();
+    expect(parseInvite('opex:ftp://x#abcdefghijklmnopqrstuvwx')).toBeNull();
+  });
+
+  it('links B to A, shows the shared libraries, and an invite works only once', async () => {
+    const inv = await invite([s.libs.films]);
+    const first = await call<RemoteServerInfo>(b, 'POST', '/api/friends/servers', { invite: inv.invite });
+    expect(first.status).toBe(201);
+    expect(first.body).toMatchObject({ name: 'Alex’s opex', url: aUrl, libraries: [{ id: s.libs.films, name: 'Films', type: 'movies' }] });
+    const again = await call(b, 'POST', '/api/friends/servers', { invite: inv.invite });
+    expect(again.status).toBe(403);
+
+    const overview = (await call<SharingOverview>(a, 'GET', '/api/sharing')).body;
+    expect(overview.invites).toEqual([]);
+    expect(overview.links).toMatchObject([{ name: 'Sam', libraryIds: [s.libs.films] }]);
+  });
+
+  it('refuses an expired invite', async () => {
+    const inv = await invite([s.libs.films]);
+    a.ctx.db.update(shareInvites).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).run();
+    expect((await call(b, 'POST', '/api/friends/servers', { invite: inv.invite })).status).toBe(403);
+  });
+
+  it('only admins share or link', async () => {
+    const kid = addUser(a, 'kid');
+    expect((await call(a, 'POST', '/api/sharing/invites', { name: 'x', sharerName: 'y', libraryIds: [s.libs.films], url: aUrl }, kid.cookie)).status).toBe(403);
+    expect((await call(a, 'GET', '/api/sharing', undefined, kid.cookie)).status).toBe(403);
+    const bKid = addUser(b, 'bkid');
+    expect((await call(b, 'POST', '/api/friends/servers', { invite: 'opex:http://x#abcdefghijklmnopqrstuvwx' }, bKid.cookie)).status).toBe(403);
+  });
+});
+
+describe('watching a friend’s server through yours', () => {
+  it('shows only the shared libraries and items', async () => {
+    const r = await link([s.libs.films]);
+    const libs = await call<Library[]>(b, 'GET', `/api/remote/${r.id}/libraries`);
+    expect(libs.status).toBe(200);
+    expect(libs.body.map((l) => l.name)).toEqual(['Films']);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/items/${s.movies.inception}`)).status).toBe(200);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/items/${s.shows.bb}`)).status).toBe(404);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/libraries/${s.libs.tv}/items`)).status).toBe(404);
+  });
+
+  it('keeps each person’s progress on a separate shadow account on A', async () => {
+    const r = await link();
+    const other = addUser(b, 'jo');
+    const prog = (cookie: string, positionS: number) =>
+      call(b, 'POST', `/api/remote/${r.id}/progress`, { itemId: s.movies.inception, positionS, durationS: 100, state: 'paused' }, cookie);
+    expect((await prog(b.cookie, 30)).status).toBe(200);
+    expect((await prog(other.cookie, 70)).status).toBe(200);
+
+    const shadows = a.ctx.db.select().from(users).where(isNotNull(users.remoteLinkId)).all();
+    expect(shadows.map((u) => u.displayName).sort()).toEqual(['admin', 'jo']);
+    expect(shadows.every((u) => u.passwordHash === null && !u.isAdmin)).toBe(true);
+    const positions = shadows
+      .map((u) => a.ctx.db.select().from(userItemState).where(and(eq(userItemState.userId, u.id), eq(userItemState.itemId, s.movies.inception))).get()?.positionS)
+      .sort();
+    expect(positions).toEqual([30, 70]);
+    // A's own admin list doesn't show them.
+    expect((await call<{ username: string }[]>(a, 'GET', '/api/admin/users')).body.map((u) => u.username)).toEqual(['admin']);
+    // A's admin sees who watched.
+    const people = (await call<SharingOverview>(a, 'GET', '/api/sharing')).body.links[0]!.people.map((p) => p.displayName).sort();
+    expect(people).toEqual(['admin', 'jo']);
+  });
+
+  it('refuses anything beyond browsing and playback, through the proxy and directly', async () => {
+    const r = await link();
+    expect((await call(b, 'GET', `/api/remote/${r.id}/admin/users`)).status).toBe(403);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/sharing`)).status).toBe(403);
+    expect((await call(b, 'POST', `/api/remote/${r.id}/libraries`, { name: 'x' })).status).toBe(403);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/../admin/users`)).status).not.toBe(200);
+
+    const stored = b.ctx.db.select().from(remoteServers).get()!;
+    const direct = await fetch(`${aUrl}/api/admin/users`, { headers: { authorization: `Bearer ${stored.token}`, 'x-opex-remote-user-id': '1' } });
+    expect(direct.status).toBe(403);
+    const settings = await fetch(`${aUrl}/api/admin/settings`, { headers: { authorization: `Bearer ${stored.token}` } });
+    expect(settings.status).toBe(403);
+    const wrong = await fetch(`${aUrl}/api/home`, { headers: { authorization: 'Bearer not-a-real-token', 'x-opex-remote-user-id': '1' } });
+    expect(wrong.status).toBe(401);
+  });
+
+  it('never sends the token to the browser', async () => {
+    const r = await link();
+    const list = await call<RemoteServerInfo[]>(b, 'GET', '/api/friends/servers');
+    expect(JSON.stringify(list.body)).not.toContain(b.ctx.db.select().from(remoteServers).get()!.token);
+    expect(list.body[0]!.id).toBe(r.id);
+  });
+
+  it('follows A’s admin changing the shared libraries', async () => {
+    const r = await link([s.libs.films]);
+    await call(b, 'POST', `/api/remote/${r.id}/progress`, { itemId: s.movies.inception, positionS: 5, durationS: 100, state: 'paused' });
+    const linkId = a.ctx.db.select().from(federationLinks).get()!.id;
+    expect((await call(a, 'PATCH', `/api/sharing/links/${linkId}`, { libraryIds: [s.libs.tv] })).status).toBe(200);
+    expect((await call<Library[]>(b, 'GET', `/api/remote/${r.id}/libraries`)).body.map((l) => l.name)).toEqual(['TV']);
+    const refreshed = (await call<RemoteServerInfo>(b, 'POST', `/api/friends/servers/${r.id}/refresh`)).body;
+    expect(refreshed.libraries.map((l) => l.name)).toEqual(['TV']);
+  });
+
+  it('revoking cuts access and deletes the shadow accounts', async () => {
+    const r = await link();
+    await call(b, 'POST', `/api/remote/${r.id}/progress`, { itemId: s.movies.inception, positionS: 5, durationS: 100, state: 'paused' });
+    const linkId = a.ctx.db.select().from(federationLinks).get()!.id;
+    expect((await call(a, 'DELETE', `/api/sharing/links/${linkId}`)).status).toBe(200);
+    expect(a.ctx.db.select().from(users).where(isNotNull(users.remoteLinkId)).all()).toEqual([]);
+    expect((await call(b, 'GET', `/api/remote/${r.id}/libraries`)).status).toBe(401);
+    const refreshed = (await call<RemoteServerInfo>(b, 'POST', `/api/friends/servers/${r.id}/refresh`)).body;
+    expect(refreshed.lastError).toMatch(/removed/);
+  });
+
+  it('removing the friend on B also drops the link on A', async () => {
+    const r = await link();
+    expect((await call(b, 'DELETE', `/api/friends/servers/${r.id}`)).status).toBe(200);
+    expect((await call(b, 'GET', '/api/friends/servers')).body).toEqual([]);
+    expect(a.ctx.db.select().from(federationLinks).all()).toEqual([]);
+  });
+
+  it('an unknown or unreachable friend is a clear error', async () => {
+    expect((await call(b, 'GET', '/api/remote/999/libraries')).status).toBe(404);
+    const r = await link();
+    await a.app.close();
+    const res = await call<{ message: string }>(b, 'GET', `/api/remote/${r.id}/libraries`);
+    expect(res.status).toBe(502);
+  });
+});
+
+describe('proxy rules', () => {
+  it('allows browsing, playback and artwork only', () => {
+    expect(linkMayCall('GET', '/api/home')).toBe(true);
+    expect(linkMayCall('GET', '/img/12')).toBe(true);
+    expect(linkMayCall('POST', '/api/playback/sessions')).toBe(true);
+    expect(linkMayCall('GET', '/api/stream/0123456789abcdef0123456789abcdef/seg/1.m4s')).toBe(true);
+    expect(linkMayCall('GET', '/api/admin/users')).toBe(false);
+    expect(linkMayCall('POST', '/api/libraries')).toBe(false);
+    expect(linkMayCall('DELETE', '/api/items/1/watched')).toBe(false);
+    expect(linkMayCall('GET', '/api/downloads')).toBe(false);
+  });
+
+  it('re-points a playback session’s URLs through this server', () => {
+    const session = {
+      id: 'x',
+      url: '/api/stream/abc/master.m3u8',
+      fontsUrl: '/api/stream/abc/fonts',
+      subtitles: [{ vttUrl: '/api/stream/abc/subs/3.vtt', assUrl: null, title: '/api/not-a-url-key' }],
+      trickplay: { urlTemplate: '/api/files/7/trickplay/{index}.jpg' },
+    };
+    expect(rewriteUrls(session, '/api/remote/2')).toEqual({
+      id: 'x',
+      url: '/api/remote/2/stream/abc/master.m3u8',
+      fontsUrl: '/api/remote/2/stream/abc/fonts',
+      subtitles: [{ vttUrl: '/api/remote/2/stream/abc/subs/3.vtt', assUrl: null, title: '/api/not-a-url-key' }],
+      trickplay: { urlTemplate: '/api/remote/2/files/7/trickplay/{index}.jpg' },
+    });
+  });
+});
