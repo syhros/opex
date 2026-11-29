@@ -101,11 +101,21 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # Only the builds: other artifacts (a Docker build record, say) can't be unpacked here, and
+      # one failed download fails the whole release.
       - uses: actions/download-artifact@v4
         with:
-          pattern: '@(windows|linux-*)'
+          name: windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
           path: dist
           merge-multiple: true
+      - name: Check every build is there
+        run: |
+          ls -l dist
+          ls dist/opex-Setup-*.exe dist/opex-server-*-linux-x64.tar.gz dist/opex-server-*-linux-arm64.tar.gz
       - name: Checksums and notes
         run: |
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && cd ..

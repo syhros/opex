@@ -365,16 +365,31 @@ html.opex-native-mini [data-app-content] {
   mask-composite: exclude;
 }
 
-/* Settings search: the setting it jumped to lights up briefly. */
+/* Settings search: the setting it jumped to lights up briefly. The light is drawn behind the
+   row and stretched (--flash-*) to the card's edges and rounded corners, past the row's padding. */
 @keyframes settings-flash {
   0%,
   40% {
-    background-color: var(--accent-soft);
+    opacity: 1;
   }
   100% {
-    background-color: transparent;
+    opacity: 0;
   }
 }
 .settings-flash {
-  animation: settings-flash 1.8s ease-out;
+  position: relative;
+  isolation: isolate;
+}
+.settings-flash::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--flash-l, 0);
+  right: var(--flash-r, 0);
+  border-radius: var(--flash-tl, 0) var(--flash-tr, 0) var(--flash-br, 0) var(--flash-bl, 0);
+  background: var(--accent-soft);
+  z-index: -1;
+  pointer-events: none;
+  animation: settings-flash 1.8s ease-out forwards;
 }

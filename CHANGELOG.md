@@ -2,6 +2,25 @@
 
 All notable changes to opex are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## [1.0.1]
+
+### Settings
+- One Settings page for your own settings and, for admins, the server's, with a sidebar that
+  searches every setting: pick a result to jump to it and see it light up ("/" focuses search).
+- Every section uses the same layout: notes on the left, settings in a card on the right, related
+  settings side by side. Library, metadata and storage settings share one page; Logs has its own.
+- Server changes wait for one save bar pinned to the bottom of the screen; a saved API key or
+  password says so in the accent colour.
+- Subtitles: the preview sits above the style controls.
+
+### Fixes
+- External SRT subtitles no longer drift out of time during long films.
+- Next in a playlist plays the next item instead of skipping one.
+- Downloads: release search only shows once a download client is connected, and finished
+  downloads drop out of the list.
+- Release builds: the GitHub release is published once every build is done (1.0.0's had to be
+  finished by hand).
+
 ## [1.0.0]
 
 First public release.

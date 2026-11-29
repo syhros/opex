@@ -47,7 +47,9 @@ export function SettingsSection({
         {description ? <p className="mt-1 text-sm text-fg-2">{description}</p> : null}
         {action ? <div className="mt-3 flex flex-wrap gap-2">{action}</div> : null}
       </div>
-      <div className={bare ? 'min-w-0' : SETTINGS_CARD}>{children}</div>
+      <div className={bare ? 'min-w-0' : SETTINGS_CARD} data-settings-card={bare ? undefined : ''}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -67,7 +69,7 @@ export function SettingCells({ children }: { children: ReactNode }) {
       )}
     >
       {cells.map((c, i) => (
-        <div key={i} className="min-w-0 px-4">
+        <div key={i} className="min-w-0 px-4" data-setting-cell>
           {c}
         </div>
       ))}

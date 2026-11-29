@@ -1,7 +1,7 @@
 {
   "name": "opex",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "description": "A private, self-hosted film & TV streaming server",
   "type": "module",

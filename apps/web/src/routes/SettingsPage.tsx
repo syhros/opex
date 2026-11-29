@@ -161,7 +161,9 @@ function revealSetting(title: string) {
       if (tries++ < 30) window.setTimeout(tick, 100);
       return;
     }
-    const target = el.closest<HTMLElement>('[data-setting-row], section') ?? el;
+    // A cell of a row of settings, else the row, else the whole section.
+    const target = el.closest<HTMLElement>('[data-setting-cell], [data-setting-row], section') ?? el;
+    fitFlash(target);
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     target.classList.remove('settings-flash');
     void target.offsetWidth; // restart the animation
@@ -169,6 +171,39 @@ function revealSetting(title: string) {
     window.setTimeout(() => target.classList.remove('settings-flash'), 1900);
   };
   tick();
+}
+
+/**
+ * Sizes the flash to fill the setting's whole box: a row sitting in the card's padding is
+ * stretched to the card's sides, and corners that meet the card's corners are rounded to match.
+ */
+function fitFlash(target: HTMLElement) {
+  const card = target.closest<HTMLElement>('[data-settings-card]');
+  const vars = ['--flash-l', '--flash-r', '--flash-tl', '--flash-tr', '--flash-br', '--flash-bl'];
+  vars.forEach((v) => target.style.removeProperty(v));
+  if (!card) return;
+  const c = card.getBoundingClientRect();
+  const t = target.getBoundingClientRect();
+  const border = parseFloat(getComputedStyle(card).borderLeftWidth) || 0;
+  const inner = { left: c.left + border, right: c.right - border, top: c.top + border, bottom: c.bottom - border };
+  // Only a row placed straight in the card sits inside its padding; cells and split rows already reach the sides.
+  const bleed = target.parentElement === card;
+  const left = bleed ? inner.left : t.left;
+  const right = bleed ? inner.right : t.right;
+  if (bleed) {
+    target.style.setProperty('--flash-l', `${left - t.left}px`);
+    target.style.setProperty('--flash-r', `${t.right - right}px`);
+  }
+  const r = `${Math.max(0, (parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0) - border)}px`;
+  const near = (a: number, b: number) => Math.abs(a - b) < 2;
+  const top = near(t.top, inner.top);
+  const bottom = near(t.bottom, inner.bottom);
+  const atLeft = near(left, inner.left);
+  const atRight = near(right, inner.right);
+  if (top && atLeft) target.style.setProperty('--flash-tl', r);
+  if (top && atRight) target.style.setProperty('--flash-tr', r);
+  if (bottom && atRight) target.style.setProperty('--flash-br', r);
+  if (bottom && atLeft) target.style.setProperty('--flash-bl', r);
 }
 
 function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolean }) {
