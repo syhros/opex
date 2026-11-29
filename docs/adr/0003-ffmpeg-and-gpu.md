@@ -3,7 +3,7 @@
 **Status:** accepted
 
 ## Decision
-- The container installs **jellyfin-ffmpeg7** from Jellyfin's apt repository (`/usr/lib/jellyfin-ffmpeg/ffmpeg`). It ships NVENC/NVDEC, `scale_cuda`, `tonemap_cuda`, the SIMD `tonemapx` CPU tone-mapper, libplacebo/zscale and SVT-AV1.
+- The container installs **jellyfin-ffmpeg8** from Jellyfin's apt repository (`/usr/lib/jellyfin-ffmpeg/ffmpeg`). It ships NVENC/NVDEC, `scale_cuda`, `tonemap_cuda`, the SIMD `tonemapx` CPU tone-mapper, libplacebo/zscale and SVT-AV1.
 - GPU access comes from the NVIDIA Container Toolkit (`runtime: nvidia` plus `deploy.resources.reservations.devices`, with `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`).
 - At boot (and on demand from the admin page) a **hardware probe** encodes a one-second `testsrc2` clip with `h264_nvenc` and `hevc_nvenc` and decodes with `-hwaccel cuda`. The result decides which encoders the decision engine may choose.
 - Every ffmpeg command is built by a **typed builder** (`FfmpegCommand` → `string[]` argv, never a shell string). Paths are validated against library roots before they reach the builder.

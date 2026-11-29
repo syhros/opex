@@ -10,6 +10,14 @@
   Bump a version: change its entry below (URL and SHA-256 together).
 #>
 $ErrorActionPreference = 'Stop'
+# Started from PowerShell 7 (as on CI runners), Windows PowerShell inherits 7's module path and
+# can't load its own built-in modules (Get-FileHash, Expand-Archive). Use its own path.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+  $env:PSModulePath = @(
+    (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+    [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+  ) -join ';'
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $vendor = Join-Path $PSScriptRoot '..\vendor'

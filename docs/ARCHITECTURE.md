@@ -7,7 +7,7 @@ opex is a self-hosted film and TV streaming server: a Node server that scans you
 ```
 ┌──────────────────────────── Docker host (Linux / WSL2) ────────────────────────────┐
 │                                                                                    │
-│  opex container (node:22-bookworm-slim + jellyfin-ffmpeg7, NVIDIA runtime)         │
+│  opex container (node:22-bookworm-slim + jellyfin-ffmpeg8, NVIDIA runtime)         │
 │  ┌──────────────────────────────────────────────────────────────────────────────┐  │
 │  │ Fastify (apps/server)                                                        │  │
 │  │  ├─ /api/*        REST + zod validation, cookie sessions                     │  │
