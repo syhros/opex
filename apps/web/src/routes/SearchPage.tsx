@@ -17,6 +17,7 @@ import { Chip } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { ReleaseSearchDialog, type ReleaseSearchTarget } from '@/components/downloads/ReleaseSearchDialog';
 import { useMe } from '@/queries/auth';
+import { useDownloadsReady } from '@/queries/downloads';
 import { useScopedNavigate } from '@/components/ScopedLink';
 import { currentScope } from '@/lib/serverScope';
 
@@ -196,6 +197,7 @@ function ItemGroup({ title, count, items, landscape }: { title: string; count: n
 function DiscoverGroup({ results }: { results: DiscoverResult[] }) {
   const toggle = useToggleWanted();
   const me = useMe();
+  const canSearch = useDownloadsReady(!!me.data?.isAdmin);
   const [releases, setReleases] = useState<ReleaseSearchTarget | null>(null);
   return (
     <section data-testid="discover-results">
@@ -220,9 +222,9 @@ function DiscoverGroup({ results }: { results: DiscoverResult[] }) {
                 {d.overview ? <p className="line-clamp-2 text-xs text-fg-2">{d.overview}</p> : null}
               </div>
             </Link>
-            {me.data?.isAdmin ? (
+            {canSearch ? (
               <IconButton
-                label={`Search for ${d.title}`}
+                label={`Search for releases of ${d.title}`}
                 variant="secondary"
                 size="sm"
                 data-testid="discover-search-releases"

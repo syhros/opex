@@ -796,6 +796,11 @@ export interface SubtitleSyncResult {
   offsetS: number;
   /** 0–1: how clearly that shift beat every other. */
   confidence: number;
+  /**
+   * Multiplier for the cue times (1: none). Not 1 when the file was timed for another frame rate
+   * and drifts as it plays. A cue shows at `time × speed + offsetS`.
+   */
+  speed?: number;
   /** Why nothing matched. */
   reason?: 'no_speech' | 'no_cues' | 'unclear';
 }

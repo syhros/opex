@@ -39,7 +39,7 @@ export function HomePage() {
               title="Your library is empty"
               action={
                 me.data?.isAdmin ? (
-                  <Link to="/admin" search={{ tab: 'libraries' }} className="font-semibold text-accent-text">
+                  <Link to="/settings" search={{ section: 'libraries' }} className="font-semibold text-accent-text">
                     Manage libraries
                   </Link>
                 ) : null

@@ -3,6 +3,7 @@ import { Check, CircleCheck, ListPlus, MoreVertical, Play } from 'lucide-react';
 import type { ItemDetail, ItemSummary } from '@opex/shared';
 import { memo, useEffect, useRef } from 'react';
 import { cn } from '@/lib/cn';
+import { chipClass } from '@/components/ui/Controls';
 import { formatDate, formatRuntime, isInProgress, plural, remainingSeconds, formatLeft, seasonLabel } from '@/lib/format';
 import { useEpisodes, useSetWatched } from '@/queries/items';
 import { Artwork } from '@/components/media/Artwork';
@@ -74,8 +75,8 @@ export function EpisodeSection({ show, season, pathname }: { show: ItemDetail; s
               aria-label={seasonLabel(s.seasonNumber)}
               onClick={() => select(s.seasonNumber)}
               className={cn(
-                'h-10 shrink-0 rounded-pill border px-4 text-sm font-semibold transition-colors duration-[var(--dur-fast)]',
-                s.seasonNumber === current ? 'border-transparent bg-fg-0 text-bg-0' : 'border-line-2 text-fg-1 hover:border-line-3 hover:text-fg-0',
+                chipClass(s.seasonNumber === current),
+                'h-10 px-4 font-semibold',
                 s.seasonNumber !== 0 && 'min-w-10 px-0',
               )}
             >

@@ -15,7 +15,7 @@ needs no account with anyone, and nothing leaves your network unless you choose 
 - **Subtitles**: text subtitles work everywhere, including iPhone fullscreen; PGS/VobSub are burnt in; ASS/SSA can render fully styled. Missing subtitles can come from **OpenSubtitles** (free key).
 - **Skip intro and credits**, Up Next, trickplay thumbnails, picture modes, keyboard shortcuts and lock-screen controls.
 - **Watch state** that follows you across devices, Continue Watching, a watchlist (including titles you don't own yet) and playlists of films and episodes.
-- **Optional downloads** through your own Prowlarr and qBittorrent.
+- **Optional download client**: off until you connect your own search provider (Prowlarr or Jackett) and torrent client in Settings. opex ships with no sources of its own.
 - **Several users** with their own libraries and history, and **sharing with friends'** opex servers.
 
 ---
@@ -181,6 +181,12 @@ Layout: `apps/server` (Fastify, SQLite, ffmpeg), `apps/web` (React PWA), `packag
 contract and playback decisions), `tools` (fixtures, mock TMDB, release scripts), `e2e`. Design notes
 are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr). See
 [CONTRIBUTING.md](CONTRIBUTING.md) to help, and [SECURITY.md](SECURITY.md) to report a problem.
+
+## Responsible use
+
+opex is for managing and watching media you're entitled to. It comes with no content sources:
+the optional download client does nothing until you connect services you choose, and what you
+connect it to and what you download are your responsibility.
 
 ## Licence
 

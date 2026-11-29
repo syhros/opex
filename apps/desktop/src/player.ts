@@ -246,6 +246,7 @@ export class PlayerController {
     // Options that apply to the next file: start position, then reset per-file choices.
     await m.set('start', req.startS > 0 ? `+${req.startS.toFixed(3)}` : 'none');
     await m.set('sub-delay', req.subtitleDelayS ?? 0);
+    await m.set('sub-speed', req.subtitleSpeed ?? 1);
     if (req.subtitleStyle) await this.setSubtitleStyle(req.subtitleStyle);
     if (req.title) await m.set('force-media-title', req.title);
     await m.set('pause', false);

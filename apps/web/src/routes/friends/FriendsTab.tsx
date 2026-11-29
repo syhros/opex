@@ -1,10 +1,10 @@
-/** Profile → Friends: friends' servers you can watch, with a way into each of their libraries. */
+/** Settings → Friends: friends' servers you can watch, with a way into each of their libraries. */
 import { Link } from '@tanstack/react-router';
 import { Film, RefreshCw, Tv, Users } from 'lucide-react';
 import { formatRelative } from '@/lib/format';
 import { useMe } from '@/queries/auth';
 import { useFriendServers, useRefreshFriendServer } from '@/queries/friends';
-import { Button, IconButton } from '@/components/ui/Button';
+import { Button, IconButton, buttonClass } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { SpeedTestButton } from '@/components/SpeedTest';
 
@@ -21,8 +21,8 @@ export function FriendsTab() {
         {me.data?.isAdmin ? (
           <>
             Link a friend’s opex in{' '}
-            <Link to="/admin" search={{ tab: 'sharing' }} className="text-accent-text hover:underline">
-              Admin → Friends &amp; sharing
+            <Link to="/settings" search={{ section: 'sharing' }} className="text-accent-text hover:underline">
+              Settings → Friends &amp; sharing
             </Link>
             , then their libraries show up here.
           </>
@@ -56,7 +56,7 @@ export function FriendsTab() {
                 key={l.id}
                 to="/s/$serverId/library/$id"
                 params={{ serverId: String(s.id), id: String(l.id) }}
-                className="inline-flex items-center gap-1.5 rounded-pill border border-line-2 px-3 py-1.5 text-sm hover:border-accent hover:text-accent-text"
+                className={buttonClass({ size: 'sm' })}
               >
                 {l.type === 'shows' ? <Tv className="size-4" /> : <Film className="size-4" />}
                 {l.name}

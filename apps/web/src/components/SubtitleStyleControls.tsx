@@ -4,6 +4,7 @@
  */
 import type { UserPrefs } from '@opex/shared';
 import { cn } from '@/lib/cn';
+import { Button } from '@/components/ui/Button';
 import * as Slider from '@radix-ui/react-slider';
 import { useEffect, useRef, useState } from 'react';
 import { CUE_COLORS, CUE_FONTS, cueLift, cueScale } from '@/lib/subtitles';
@@ -54,14 +55,9 @@ export function SubtitleStyleControls({
       {onAdjust ? (
         <div className="flex items-center justify-between gap-4 py-2.5 lg:hidden">
           <p className={cn('text-sm font-medium', dark ? 'text-white/85' : 'text-fg-1')}>Size & height</p>
-          <button
-            type="button"
-            onClick={onAdjust}
-            data-testid="subtitle-adjust-open"
-            className={cn('h-9 rounded-pill border px-4 text-sm font-semibold', dark ? 'border-white/15 hover:bg-white/10' : 'border-line-2 hover:bg-bg-3')}
-          >
+          <Button onClick={onAdjust} data-testid="subtitle-adjust-open" variant={dark ? 'glass' : 'secondary'} size="sm">
             Adjust size & height
-          </button>
+          </Button>
         </div>
       ) : null}
       <Row label="Size" dark={dark} className={fine}>
@@ -186,9 +182,9 @@ export function SubtitleAdjustPanel({
           />
         </>
       ) : null}
-      <button type="button" onClick={onDone} data-testid="subtitle-adjust-done" className="mt-4 h-10 w-full rounded-pill bg-white text-sm font-semibold text-black hover:bg-white/90">
+      <Button onClick={onDone} data-testid="subtitle-adjust-done" variant="primary" className="mt-4 w-full">
         Done
-      </button>
+      </Button>
     </div>
   );
 }

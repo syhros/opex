@@ -3,6 +3,14 @@ import * as RSwitch from '@radix-ui/react-switch';
 import type { ReactNode, SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
 
+/** The look of a selectable pill (filters, season pickers). Use `Chip` for a toggle; this for tabs and links. */
+export function chipClass(active: boolean | undefined): string {
+  return cn(
+    'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-pill border px-3.5 text-sm font-medium transition-colors duration-[var(--dur-fast)]',
+    active ? 'border-transparent bg-fg-0 text-bg-0' : 'border-line-2 bg-bg-1 text-fg-1 hover:border-line-3 hover:text-fg-0',
+  );
+}
+
 export function Chip({
   active,
   children,
@@ -14,11 +22,7 @@ export function Chip({
     <button
       type="button"
       aria-pressed={active}
-      className={cn(
-        'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-pill border px-3.5 text-sm font-medium transition-colors duration-[var(--dur-fast)]',
-        active ? 'border-transparent bg-fg-0 text-bg-0' : 'border-line-2 bg-bg-1 text-fg-1 hover:border-line-3 hover:text-fg-0',
-        className,
-      )}
+      className={cn(chipClass(active), className)}
       {...rest}
     >
       {children}

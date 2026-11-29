@@ -112,11 +112,31 @@ export function storeSubtitleOffset(itemId: number, offset: number): void {
   }
 }
 
-/** Shift cues by `offset` from their original times (kept in `originals`). */
+/** Speed for this title's subtitles from auto sync (1: as timed); see SubtitleSyncResult. */
+export function readSubtitleSpeed(itemId: number): number {
+  try {
+    const v = Number(localStorage.getItem(`opex:sub-speed:${itemId}`));
+    return Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function storeSubtitleSpeed(itemId: number, speed: number): void {
+  try {
+    if (speed === 1) localStorage.removeItem(`opex:sub-speed:${itemId}`);
+    else localStorage.setItem(`opex:sub-speed:${itemId}`, String(speed));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Move cues to `original × speed + offset` (originals kept in `originals`). */
 export function shiftCues(
   cues: Iterable<{ startTime: number; endTime: number }>,
   offset: number,
   originals: WeakMap<object, { start: number; end: number }>,
+  speed = 1,
 ): void {
   for (const cue of cues) {
     let o = originals.get(cue);
@@ -124,8 +144,8 @@ export function shiftCues(
       o = { start: cue.startTime, end: cue.endTime };
       originals.set(cue, o);
     }
-    const start = Math.max(0, o.start + offset);
-    const end = Math.max(start, o.end + offset);
+    const start = Math.max(0, o.start * speed + offset);
+    const end = Math.max(start, o.end * speed + offset);
     if (cue.startTime !== start) cue.startTime = start;
     if (cue.endTime !== end) cue.endTime = end;
   }

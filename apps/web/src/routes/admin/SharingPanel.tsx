@@ -23,7 +23,6 @@ import {
 } from '@/queries/friends';
 import { libraryAccessLabel } from './UsersPanel';
 import { SharingSetup } from './SharingSetup';
-import { RemoteAccess } from './RemoteAccess';
 import { SpeedTestButton } from '@/components/SpeedTest';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Controls';
@@ -35,7 +34,6 @@ const h2 = 'mb-1 text-sm font-semibold uppercase tracking-wide text-fg-2';
 export function SharingPanel() {
   return (
     <div className="flex flex-col gap-10 pb-24">
-      <RemoteAccess />
       <SharingSetup />
       <ShareSection />
       <WatchSection />

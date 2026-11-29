@@ -1,5 +1,5 @@
 import { FolderOpen } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 import { toast } from '@/lib/toast';
@@ -8,10 +8,9 @@ import { FolderBrowser } from '@/components/LibraryForm';
 import { ProgressBar } from '@/components/media/Bits';
 import { Button } from '@/components/ui/Button';
 import { SettingRow } from '@/components/ui/Controls';
+import { SettingsSection } from '@/components/ui/Settings';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 
-const group = 'mb-6 divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1 px-4';
-const h = 'mb-2 text-sm font-semibold uppercase tracking-wide text-fg-2';
 
 function Where({ path, free }: { path: string; free: number | null }) {
   return (
@@ -23,10 +22,11 @@ function Where({ path, free }: { path: string; free: number | null }) {
 }
 
 /**
- * Admin → Settings → Storage. Not part of the settings form: moving the cache starts straight
- * away and runs in the background, with its progress shown here.
+ * Settings → Storage & logs. Moving the cache isn't part of the settings form: it starts
+ * straight away and runs in the background, with its progress shown here. `children` are
+ * extra rows (the cache limit, which is).
  */
-export function StorageSection() {
+export function StorageSection({ children }: { children?: ReactNode }) {
   const q = useStorage();
   const move = useMoveCache();
   const [browsing, setBrowsing] = useState(false);
@@ -52,11 +52,8 @@ export function StorageSection() {
     });
 
   return (
-    <section aria-labelledby="storage-h" data-testid="storage">
-      <h2 id="storage-h" className={h}>
-        Storage
-      </h2>
-      <div className={group}>
+    <>
+      <SettingsSection title="Storage" description="Where opex keeps its library database, artwork and cache." testId="storage">
         <SettingRow
           title="Data folder"
           description={
@@ -123,8 +120,9 @@ export function StorageSection() {
           )}
           {s.move.state === 'error' && s.move.message ? <p className="mt-2 text-sm text-danger">{s.move.message}</p> : null}
         </div>
-      </div>
+        {children}
+      </SettingsSection>
       <FolderBrowser open={browsing} onOpenChange={setBrowsing} onPick={(p) => setPath(p)} />
-    </section>
+    </>
   );
 }

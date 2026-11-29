@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { DashboardResponse, JobInfo, JobTypeSummary } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { Chip } from '@/components/ui/Controls';
 import { formatDuration, formatRelative } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { Dialog, Sheet } from '@/components/ui/Sheet';
@@ -213,14 +214,9 @@ function QueueSheet({ open, onOpenChange, types }: { open: boolean; onOpenChange
       {waiting.length > 1 ? (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {[{ type: null as string | null, label: 'All' }, ...waiting.map((t) => ({ type: t.type as string | null, label: `${t.label} (${t.queued})` }))].map((o) => (
-            <button
-              key={o.type ?? 'all'}
-              type="button"
-              onClick={() => setType(o.type)}
-              className={cn('rounded-pill px-3 py-1 text-xs font-medium', type === o.type ? 'bg-fg-0 text-bg-0' : 'bg-bg-2 text-fg-1 hover:bg-bg-3')}
-            >
+            <Chip key={o.type ?? 'all'} active={type === o.type} onClick={() => setType(o.type)} className="h-8 px-3 text-xs">
               {o.label}
-            </button>
+            </Chip>
           ))}
         </div>
       ) : null}

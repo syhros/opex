@@ -19,12 +19,12 @@ export function ProfileMenu() {
         <DropdownItem icon={<Settings />} onSelect={() => void navigate({ to: '/settings' })}>
           Settings
         </DropdownItem>
-        <DropdownItem icon={<Users />} onSelect={() => void navigate({ to: '/settings', search: { tab: 'friends' } })}>
+        <DropdownItem icon={<Users />} onSelect={() => void navigate({ to: '/settings', search: { section: 'friends' } })}>
           Friends
         </DropdownItem>
         {me.data?.isAdmin ? (
-          <DropdownItem icon={<Shield />} onSelect={() => void navigate({ to: '/admin' })}>
-            Admin
+          <DropdownItem icon={<Shield />} onSelect={() => void navigate({ to: '/settings', search: { section: 'overview' } })}>
+            Server settings
           </DropdownItem>
         ) : null}
         <DropdownSeparator />

@@ -1,5 +1,6 @@
 /** Renders toasts from lib/toast with Radix Toast. Lazy-loaded (keeps Radix out of the entry chunk). */
 import * as T from '@radix-ui/react-toast';
+import { useRouterState } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useStore } from '@/lib/store';
@@ -7,8 +8,11 @@ import { dismissToast, toastStore } from '@/lib/toast';
 
 export function Toaster() {
   const items = useStore(toastStore);
+  // In the player the bottom of the screen is the seek bar and the transport buttons (Next among
+  // them): a toast there sat on top of them and swallowed their clicks. Show toasts at the top instead.
+  const inPlayer = useRouterState({ select: (s) => s.location.pathname.startsWith('/watch/') });
   return (
-    <T.Provider swipeDirection="down" duration={5000}>
+    <T.Provider swipeDirection={inPlayer ? 'up' : 'down'} duration={5000}>
       {items.map((t) => (
         <T.Root
           key={t.id}
@@ -48,7 +52,15 @@ export function Toaster() {
           </T.Close>
         </T.Root>
       ))}
-      <T.Viewport className="fixed inset-x-0 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] z-[60] mx-auto flex w-full max-w-md flex-col gap-2 px-4 outline-none lg:bottom-6 lg:right-6 lg:left-auto lg:mx-0" style={{ zIndex: 70 }} />
+      <T.Viewport
+        className={cn(
+          'fixed inset-x-0 z-[60] mx-auto flex w-full max-w-md flex-col gap-2 px-4 outline-none',
+          inPlayer
+            ? 'top-[calc(var(--safe-top)+4.5rem)]'
+            : 'bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] lg:right-6 lg:bottom-6 lg:left-auto lg:mx-0',
+        )}
+        style={{ zIndex: 70 }}
+      />
     </T.Provider>
   );
 }

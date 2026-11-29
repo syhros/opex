@@ -6,7 +6,7 @@ import fs from 'node:fs';
 
 /** [label, pattern]. Keep these specific: generic words (e.g. the `opex-data` volume) are fine. */
 const PATTERNS = [
-  ['a personal media folder name', /popcorn[ _-]?time/i],
+  ['a personal media folder name', /popcorn/i],
   ['a Windows path to a local opex install or data folder', /\b[A-Z]:[\\/]+opex-(app|data)\b/i],
   ['a drive-letter media path from one machine', /\b[EF]:[\\/]+(Popcorn|Media Library|Movies)\b/i],
   ['a non-default port from one deployment', /(localhost|127\.0\.0\.1):818[01]\b/],

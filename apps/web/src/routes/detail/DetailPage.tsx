@@ -6,6 +6,7 @@ import { imageSrcSet, imageUrl } from '@/lib/images';
 import { forwardRef, useState } from 'react';
 import { blurhashToDataUrl } from '@/lib/blurhash';
 import { cn } from '@/lib/cn';
+import { Button } from '@/components/ui/Button';
 import { formatRuntime, playButtonLabel, plural } from '@/lib/format';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useItem, useRefreshItem, useSetWatched } from '@/queries/items';
@@ -24,7 +25,7 @@ import { DetailExtras } from './DetailExtras';
 import { FixMatchDialog } from './FixMatchDialog';
 import { DownloadStatus, playGate } from '@/components/downloads/DownloadStatus';
 import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog';
-import { useDownloadFor } from '@/queries/downloads';
+import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 import { SubtitlesPanel } from '@/components/subtitles/SubtitlesPanel';
 import { SeriesSubtitles } from './SeriesSubtitles';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
@@ -66,6 +67,7 @@ function Detail({ item }: { item: ItemDetail }) {
   const target = item.playTarget ?? (isShow ? null : item);
   const canDownload = (item.kind === 'movie' || isShow) && !!item.tmdbId && !remote;
   const downloads = useDownloadFor(isShow ? 'show' : 'movie', canDownload ? item.tmdbId : null);
+  const canSearch = useDownloadsReady(localAdmin) && canDownload;
   const gate = playGate(downloads, target?.id);
   const { verb, detail } = playButtonLabel(target);
   const isWatched = !!item.state?.watched || (isShow && item.unwatchedCount === 0 && (item.episodeCount ?? 0) > 0);
@@ -134,18 +136,19 @@ function Detail({ item }: { item: ItemDetail }) {
           <TechBadgeList badges={item.badges} className="mt-3" />
 
           <div className="mt-5 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               data-testid="play-button"
               onClick={play}
               disabled={!target || gate.blocked}
               title={gate.note ?? undefined}
-              className="inline-flex h-12 w-full min-w-[10rem] items-center justify-center gap-2.5 rounded-pill bg-accent px-6 sm:w-auto font-semibold text-accent-fg transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+              className="w-full min-w-[10rem] sm:w-auto"
             >
               <Play className="size-5 fill-current" />
               <span>{verb}</span>
               {detail ? <span className="font-normal opacity-80">· {detail}</span> : null}
-            </button>
+            </Button>
             {(item.kind === 'movie' || isShow) && !remote ? (
               <ActionButton
                 testId="watchlist-toggle"
@@ -204,7 +207,7 @@ function Detail({ item }: { item: ItemDetail }) {
                     <DropdownItem icon={<Captions />} onSelect={() => setSubsOpen(true)}>
                       Find subtitles
                     </DropdownItem>
-                    {canDownload ? (
+                    {canSearch ? (
                       <DropdownItem icon={<Download />} onSelect={() => setReleasesOpen(true)}>
                         Search for releases
                       </DropdownItem>
@@ -294,7 +297,7 @@ function Detail({ item }: { item: ItemDetail }) {
       <MediaInfoSheet item={item} open={infoOpen} onOpenChange={setInfoOpen} />
       {localAdmin ? <FixMatchDialog item={item} open={fixOpen} onOpenChange={setFixOpen} /> : null}
       {localAdmin ? <SubtitlesPanel item={item} open={subsOpen} onOpenChange={setSubsOpen} /> : null}
-      {localAdmin && canDownload ? (
+      {canSearch ? (
         <ReleaseSearchDialog
           open={releasesOpen}
           onOpenChange={setReleasesOpen}

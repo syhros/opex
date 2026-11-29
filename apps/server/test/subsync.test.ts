@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
 import { items, libraries, mediaFiles, mediaStreams, type MediaStream } from '../src/db/schema';
-import { bestOffset, cueFrames, FRAME_S, MIN_CONFIDENCE, parseCueTimes, RATE, syncSubtitle, voicedFrames } from '../src/playback/subsync';
+import { bestOffset, bestTiming, cueFrames, DRIFT_SPEEDS, FRAME_S, MIN_CONFIDENCE, parseCueTimes, RATE, syncSubtitle, voicedFrames } from '../src/playback/subsync';
 import { createTestEnv, type TestEnv } from './helpers';
 
 const cfg = loadConfig();
@@ -68,6 +68,27 @@ describe('subtitle auto-sync (matching)', () => {
       expect(r.offsetS, `late by ${late}`).toBeCloseTo(-late, 1);
       expect(r.confidence).toBeGreaterThanOrEqual(MIN_CONFIDENCE);
     }
+  });
+
+  it('finds a track timed for another frame rate, and how far out it is', () => {
+    // A file timed for 25 fps on a 23.976 fps copy: every cue is at real time ÷ speed.
+    const from = 3000;
+    const real = lines(TOTAL, 21).map(([a, b]): [number, number] => [a + from, b + from]);
+    const talk = voicedFrames(speechPcm(TOTAL, real.map(([a, b]) => [a - from, b - from]), 4));
+    for (const speed of [25 / (24000 / 1001), 24 / 25]) {
+      const cues = real.map(([a, b]): [number, number] => [(a - 1.2) / speed, (b - 1.2) / speed]);
+      const r = bestTiming(talk, cues, from, M, DRIFT_SPEEDS);
+      expect(r.speed, `speed ${speed}`).toBeCloseTo(speed, 6);
+      expect(r.offsetS).toBeCloseTo(1.2, 1);
+      expect(r.confidence).toBeGreaterThanOrEqual(MIN_CONFIDENCE);
+    }
+  });
+
+  it('keeps the speed at 1 for a track that only needs shifting', () => {
+    const cues = shifted(spans, 3.4);
+    const r = bestTiming(speech, cues, 0, M, DRIFT_SPEEDS);
+    expect(r.speed).toBe(1);
+    expect(r.offsetS).toBeCloseTo(-3.4, 1);
   });
 
   it('is not confident when the subtitles belong to something else', () => {

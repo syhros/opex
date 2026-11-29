@@ -36,7 +36,7 @@ import { getNativeBridge, nativeSubtitleStyle } from '@/lib/native';
 import { episodeCode, formatClock } from '@/lib/format';
 import { useDocumentTitle, useLatest } from '@/lib/hooks';
 import { setMediaSession, setPositionState } from '@/lib/mediaSession';
-import { canShiftCaptions, captionShiftCss, cueCss, cueLift, cuePlacement, cueScale, padCueText, readSubtitleOffset, shiftCues, storeSubtitleOffset } from '@/lib/subtitles';
+import { canShiftCaptions, captionShiftCss, cueCss, cueLift, cuePlacement, cueScale, padCueText, readSubtitleOffset, readSubtitleSpeed, shiftCues, storeSubtitleOffset, storeSubtitleSpeed } from '@/lib/subtitles';
 import { seededShuffle } from '@/lib/reorder';
 import { useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
 import { putPlaylistResume, usePlaylistQueue } from '@/queries/lists';
@@ -128,7 +128,7 @@ function Player({
   const profile = useMemo(() => getCapabilities(), []);
   // Desktop app: mpv plays the stream. Its point is direct play, so Auto means Original there.
   const native = useMemo(() => getNativeBridge(), []);
-  const nativeSubtitlesRef = useRef({ delayS: 0, style: nativeSubtitleStyle(prefs.subtitleStyle) });
+  const nativeSubtitlesRef = useRef({ delayS: 0, speed: 1, style: nativeSubtitleStyle(prefs.subtitleStyle) });
   const videoRef = useRef<WebkitVideo>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
@@ -160,10 +160,17 @@ function Player({
     setSubOffsetState(next);
     storeSubtitleOffset(itemId, next);
   };
-  nativeSubtitlesRef.current = { delayS: subOffset, style: nativeSubtitleStyle(prefs.subtitleStyle) };
+  // Auto sync's speed fix for a file timed for another frame rate (1: as timed).
+  const [subSpeed, setSubSpeedState] = useState(() => readSubtitleSpeed(itemId));
+  const setSubSpeed = (v: number) => {
+    setSubSpeedState(v);
+    storeSubtitleSpeed(itemId, v);
+  };
+  nativeSubtitlesRef.current = { delayS: subOffset, speed: subSpeed, style: nativeSubtitleStyle(prefs.subtitleStyle) };
   // mpv renders ASS itself (libass), so the in-page renderer is only for the browser.
   const { isStyled } = useStyledSubtitles(videoRef, session, pb.activeSubtitle, prefs.styledSubtitles && !native, pb.refreshSubtitle, subOffset);
   useEffect(() => native?.setSubtitleDelay(subOffset), [native, subOffset]);
+  useEffect(() => native?.setSubtitleSpeed?.(subSpeed), [native, subSpeed]);
   // subStyle, not the saved prefs: mpv follows a slider while it is dragged, like the browser does.
   useEffect(() => native?.setSubtitleStyle(nativeSubtitleStyle(subStyle)), [native, subStyle]);
   // Subtitle delay: shift every cue from its original time; new cues arrive as chunks load.
@@ -172,12 +179,12 @@ function Player({
     if (!v) return;
     const originals = cueOriginals.current;
     const apply = () => {
-      for (const t of Array.from(v.textTracks)) if (t.cues && t.mode !== 'disabled') shiftCues(Array.from(t.cues) as VTTCue[], subOffset, originals);
+      for (const t of Array.from(v.textTracks)) if (t.cues && t.mode !== 'disabled') shiftCues(Array.from(t.cues) as VTTCue[], subOffset, originals, subSpeed);
     };
     apply();
     const timer = setInterval(apply, 1000);
     return () => clearInterval(timer);
-  }, [subOffset, session, pb.activeSubtitle]);
+  }, [subOffset, subSpeed, session, pb.activeSubtitle]);
   styledRef.current = isStyled;
   useProgressReporter(videoRef, session, search.playlist);
 
@@ -788,9 +795,17 @@ function Player({
             .post<SubtitleSyncResult>(`/api/playback/sessions/${encodeURIComponent(session.sessionId)}/subtitle-sync`, { streamId: syncTrack.streamId, positionS: current })
             .then((r) => {
               if (r.matched) {
+                const speed = r.speed ?? 1;
                 setSubOffset(r.offsetS);
+                setSubSpeed(speed);
                 const s = Math.abs(Math.round(r.offsetS * 10) / 10);
-                setNotice(s === 0 ? 'Subtitles are in sync with the speech.' : `Subtitles synced: ${s.toFixed(1)} s ${r.offsetS > 0 ? 'later' : 'earlier'}.`);
+                setNotice(
+                  speed !== 1
+                    ? 'Subtitles synced: they were timed for a different frame rate, so their speed is corrected too.'
+                    : s === 0
+                      ? 'Subtitles are in sync with the speech.'
+                      : `Subtitles synced: ${s.toFixed(1)} s ${r.offsetS > 0 ? 'later' : 'earlier'}.`,
+                );
               } else {
                 setNotice(
                   r.reason === 'no_cues'
@@ -1176,32 +1191,32 @@ function Player({
       {statsOpen && session ? <StatsPanel session={session} videoRef={videoRef} measuredBps={pb.measuredBps} onClose={() => setStatsOpen(false)} /> : null}
 
       {session && showSkipIntro(session.intro, current) && !showUpNext ? (
-        <button
-          type="button"
+        <Button
+          variant="glass"
           data-testid="skip-intro"
           onClick={(e) => {
             e.stopPropagation();
             if (session.intro) seekTo(session.intro.end);
           }}
-          className="glass absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 inline-flex h-11 items-center gap-2 rounded-pill border border-white/25 bg-black/60 px-5 text-sm font-semibold text-white hover:bg-white hover:text-black lg:right-8"
+          className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
         >
           Skip intro <SkipForward className="size-4" />
-        </button>
+        </Button>
       ) : null}
 
       {skipCredits && !(skipCredits.to === null && (showUpNext || nextItem)) ? (
-        <button
-          type="button"
+        <Button
+          variant="glass"
           data-testid="skip-credits"
           onClick={(e) => {
             e.stopPropagation();
             if (skipCredits.to !== null) seekTo(skipCredits.to);
             else seekTo(Math.max(0, duration - 0.5));
           }}
-          className="glass absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 inline-flex h-11 items-center gap-2 rounded-pill border border-white/25 bg-black/60 px-5 text-sm font-semibold text-white hover:bg-white hover:text-black lg:right-8"
+          className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
         >
           {skipCredits.label} <SkipForward className="size-4" />
-        </button>
+        </Button>
       ) : null}
 
       {showUpNext && nextItem ? (
@@ -1239,7 +1254,12 @@ function Player({
             updatePrefs.mutate({ subtitleStyle: { ...prefs.subtitleStyle, ...patch } });
           }}
           offset={subOffset}
-          onOffset={setSubOffset}
+          speed={subSpeed}
+          onOffset={(v) => {
+            setSubOffset(v);
+            // Reset puts the track back exactly as timed.
+            if (v === 0) setSubSpeed(1);
+          }}
           autoSync={autoSync}
           findOnline={findOnline}
           series={

@@ -39,6 +39,7 @@ import { errorMessage } from '@/lib/api';
 import { blurhashToDataUrl } from '@/lib/blurhash';
 import { imageSrcSet, imageUrl } from '@/lib/images';
 import { cn } from '@/lib/cn';
+import { chipClass } from '@/components/ui/Controls';
 import { episodeCode, formatDuration, itemSubtitle, plural, seasonLabel } from '@/lib/format';
 import { useDebounced, useDocumentTitle } from '@/lib/hooks';
 import { entryFirstItemId, moveId, queueIndexForEntry } from '@/lib/reorder';
@@ -808,7 +809,7 @@ function ShowEpisodePicker({ show, added, onAdd }: { show: ItemSummary; added: S
             role="tab"
             aria-selected={x.seasonNumber === current}
             onClick={() => setSeason(x.seasonNumber)}
-            className={cn('h-8 shrink-0 rounded-pill px-3 text-xs font-semibold', x.seasonNumber === current ? 'bg-fg-0 text-bg-0' : 'border border-line-2 text-fg-1 hover:text-fg-0')}
+            className={cn(chipClass(x.seasonNumber === current), 'h-8 px-3 text-xs')}
           >
             {seasonLabel(x.seasonNumber)}
           </button>

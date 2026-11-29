@@ -1,5 +1,5 @@
 /**
- * Admin → Friends & sharing → "Reach your own opex from anywhere": Tailscale serve gives this
+ * Settings → Remote access & security → "Reach opex from anywhere": Tailscale serve gives this
  * server a private https://<computer>.ts.net address that only devices signed in to your own
  * Tailscale account can open. Real HTTPS, so the app installs on phones.
  */
@@ -12,8 +12,6 @@ import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/States';
-
-const h2 = 'mb-1 text-sm font-semibold uppercase tracking-wide text-fg-2';
 
 export function RemoteAccess() {
   const q = useRemoteAccess();
@@ -41,7 +39,6 @@ export function RemoteAccess() {
 
   return (
     <section data-testid="remote-access">
-      <h2 className={h2}>Reach your own opex from anywhere</h2>
       <div className="rounded-lg border border-line-2 bg-bg-1 p-4 text-sm">
         {!st.installed ? (
           <p className="text-fg-2">

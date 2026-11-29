@@ -45,7 +45,7 @@ export interface DownloadSettings {
    * qBittorrent on the host): qBittorrent's prefix, e.g. "D:\Media".
    */
   remotePathPrefix: string;
-  /** opex's path for the same folder, e.g. "/media/popcorn". */
+  /** opex's path for the same folder, e.g. "/media/downloads". */
   localPathPrefix: string;
 }
 

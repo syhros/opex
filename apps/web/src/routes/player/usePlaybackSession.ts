@@ -52,7 +52,7 @@ interface Options {
   /** Streams drawn by the styled ASS renderer: their native/hls.js track stays hidden. */
   isStyledRef?: RefObject<(streamId: number | null) => boolean>;
   /** Desktop app: subtitle delay and style handed to mpv when a stream loads. */
-  nativeSubtitlesRef?: RefObject<{ delayS: number; style: NativeSubtitleStyle }>;
+  nativeSubtitlesRef?: RefObject<{ delayS: number; speed: number; style: NativeSubtitleStyle }>;
 }
 
 export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>, opts: Options) {
@@ -144,6 +144,7 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
             subtitle: nativeSubtitleFor(s, activeSubRef.current) ?? { kind: 'off' },
             title: item.kind === 'episode' && item.showTitle ? `${item.showTitle} · ${item.title}` : item.title,
             subtitleDelayS: subs?.delayS ?? 0,
+            subtitleSpeed: subs?.speed ?? 1,
             subtitleStyle: subs?.style,
           });
           if (seq === seqRef.current) native.showVideo();

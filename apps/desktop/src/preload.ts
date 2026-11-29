@@ -17,6 +17,7 @@ const bridge: OpexNativeBridge = {
   setAudioTrack: (i: number | null) => ipcRenderer.send('native:audio', i),
   setSubtitle: (s: NativeSubtitle) => ipcRenderer.send('native:subtitle', s),
   setSubtitleDelay: (s: number) => ipcRenderer.send('native:sub-delay', s),
+  setSubtitleSpeed: (s: number) => ipcRenderer.send('native:sub-speed', s),
   setSubtitleStyle: (s: NativeSubtitleStyle) => ipcRenderer.send('native:sub-style', s),
   stop: () => ipcRenderer.invoke('native:stop') as Promise<void>,
   setVideoRect: (r: NativeVideoRect | null) => ipcRenderer.invoke('native:video-rect', r),

@@ -1,0 +1,415 @@
+/**
+ * The server sections of Settings (admins only). Loaded on demand, so members never download
+ * the admin panels. The settings forms here share one draft (serverDraft.tsx) and its save bar.
+ */
+import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { QUALITY_OPTIONS, type ServerSettings } from '@opex/shared';
+import { api, errorMessage } from '@/lib/api';
+import { toast } from '@/lib/toast';
+import { Button } from '@/components/ui/Button';
+import { Select, SettingRow, Switch } from '@/components/ui/Controls';
+import { SettingCells, SettingsSection } from '@/components/ui/Settings';
+import { ErrorState, Skeleton } from '@/components/ui/States';
+import { MissingSubtitlesPanel } from '@/components/subtitles/MissingSubtitlesPanel';
+import { Attention, Dashboard, Libraries, Logs, useRunAdminAction } from '@/routes/admin/AdminPanels';
+import { DownloadsPanel } from '@/routes/admin/DownloadsPanel';
+import { RemoteAccess } from '@/routes/admin/RemoteAccess';
+import { SharingPanel } from '@/routes/admin/SharingPanel';
+import { StorageSection } from '@/routes/admin/StorageSection';
+import { UsersPanel } from '@/routes/admin/UsersPanel';
+import { useServerDraft, type ServerDraft } from './serverDraft';
+import type { ServerSectionId } from './sections';
+
+export function ServerSection({ id }: { id: ServerSectionId }) {
+  switch (id) {
+    case 'overview':
+      return <Dashboard />;
+    case 'libraries':
+      return <Libraries />;
+    case 'users':
+      return <UsersPanel />;
+    case 'sharing':
+      return <SharingPanel />;
+    case 'attention':
+      return <Attention />;
+    case 'downloads':
+      return <DownloadsPanel />;
+    case 'transcoding':
+      return <WithDraft render={(d) => <Transcoding d={d} />} />;
+    case 'metadata':
+      return <WithDraft render={(d) => <LibraryMetadata d={d} />} />;
+    case 'opensubtitles':
+      return <WithDraft render={(d) => <OpenSubtitles d={d} />} />;
+    case 'remote':
+      return <WithDraft render={(d) => <RemoteSecurity d={d} />} />;
+    case 'storage':
+      return <WithDraft render={(d) => <Storage d={d} />} />;
+  }
+}
+
+function WithDraft({ render }: { render: (d: ServerDraft) => React.ReactNode }) {
+  const { query, draft } = useServerDraft();
+  if (draft) return <>{render(draft)}</>;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  return <Skeleton className="h-96" />;
+}
+
+function Transcoding({ d }: { d: ServerDraft }) {
+  const { s, set, num } = d;
+  return (
+    <>
+      <SettingsSection
+        title="Encoding"
+        description="How opex converts a video when a device can’t play the file as it is."
+      >
+        <SettingCells>
+          <SettingRow title="Hardware acceleration" description="NVENC/NVDEC, falling back to the CPU.">
+            <Switch
+              label="Hardware acceleration"
+              checked={s.hardwareAcceleration}
+              onCheckedChange={(v) => set('hardwareAcceleration', v)}
+            />
+          </SettingRow>
+          <SettingRow title="Encoder preset" htmlFor="st-preset">
+            <Select
+              id="st-preset"
+              value={s.encoderPreset}
+              onChange={(e) => set('encoderPreset', e.target.value as ServerSettings['encoderPreset'])}
+              className="w-36"
+            >
+              <option value="fast">Fast</option>
+              <option value="balanced">Balanced</option>
+              <option value="quality">Quality</option>
+            </Select>
+          </SettingRow>
+          <SettingRow title="Tone mapping" description="HDR shown on SDR screens." htmlFor="st-tm">
+            <Select
+              id="st-tm"
+              value={s.toneMapping}
+              onChange={(e) => set('toneMapping', e.target.value as ServerSettings['toneMapping'])}
+              className="w-36"
+            >
+              <option value="bt2390">BT.2390</option>
+              <option value="hable">Hable</option>
+              <option value="reinhard">Reinhard</option>
+              <option value="mobius">Möbius</option>
+            </Select>
+          </SettingRow>
+        </SettingCells>
+      </SettingsSection>
+
+      <SettingsSection title="Streams" description="How many people can watch a converted stream at once, and what quality viewers away from home start at.">
+        <SettingCells>
+          <SettingRow title="Max simultaneous transcodes" htmlFor="st-max">
+            <input id="st-max" {...num('maxTranscodes', 1, 16)} />
+          </SettingRow>
+          <SettingRow title="Default remote quality" htmlFor="st-q">
+            <Select
+              id="st-q"
+              value={s.defaultRemoteQuality}
+              onChange={(e) =>
+                set('defaultRemoteQuality', e.target.value as ServerSettings['defaultRemoteQuality'])
+              }
+              className="w-36"
+            >
+              {QUALITY_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+        </SettingCells>
+      </SettingsSection>
+
+      <SettingsSection title="Background work" description="Jobs that run after a scan, reading each new file once.">
+        <SettingCells>
+          <SettingRow title="Trickplay thumbnails" description="Previews on the seek bar.">
+            <Switch label="Trickplay thumbnails" checked={s.trickplay} onCheckedChange={(v) => set('trickplay', v)} />
+          </SettingRow>
+          <SettingRow title="Thumbnail every (seconds)" htmlFor="st-ti">
+            <input id="st-ti" {...num('trickplayIntervalS', 2, 60)} />
+          </SettingRow>
+        </SettingCells>
+        <SettingRow
+          title="Find TV intros"
+          description="For the “Skip intro” button: uses intro chapters, or matches the theme tune across a season’s episodes."
+        >
+          <Switch label="Find TV intros" checked={s.introDetection} onCheckedChange={(v) => set('introDetection', v)} />
+        </SettingRow>
+        <SettingRow
+          title="Background jobs at once"
+          htmlFor="st-bj"
+          description="Thumbnails, intros and credits each read whole files. More at once finishes sooner when your media is on several drives or an SSD; one drive gets busier."
+        >
+          <input id="st-bj" {...num('backgroundJobs', 1, 8)} />
+        </SettingRow>
+      </SettingsSection>
+    </>
+  );
+}
+
+function LibraryMetadata({ d }: { d: ServerDraft }) {
+  const { s, set, num, initial } = d;
+  return (
+    <>
+      <SettingsSection title="Scanning" description="When opex looks for new and changed files.">
+        <SettingCells>
+          <SettingRow title="Nightly scan time" htmlFor="st-scan">
+            <input
+              id="st-scan"
+              type="time"
+              className="field w-32"
+              value={s.scanTime}
+              onChange={(e) => set('scanTime', e.target.value)}
+            />
+          </SettingRow>
+          <SettingRow title="Watch folders for changes" description="Pick up new files straight away.">
+            <Switch label="Watch folders" checked={s.watchFilesystem} onCheckedChange={(v) => set('watchFilesystem', v)} />
+          </SettingRow>
+        </SettingCells>
+      </SettingsSection>
+
+      <SettingsSection title="Watched" description="For everyone on this server.">
+        <SettingRow
+          title="Mark watched at (%)"
+          description="How far into a film or episode it counts as watched and leaves Continue watching."
+          htmlFor="st-mw"
+        >
+          <input id="st-mw" {...num('markWatchedPercent', 50, 100)} />
+        </SettingRow>
+      </SettingsSection>
+
+      <SettingsSection title="Metadata" description="Titles, artwork and descriptions come from TMDB.">
+        <SettingCells>
+          <SettingRow title="Language" description="e.g. en-GB" htmlFor="st-ml">
+            <input
+              id="st-ml"
+              className="field w-28"
+              value={s.metadataLanguage}
+              onChange={(e) => set('metadataLanguage', e.target.value)}
+            />
+          </SettingRow>
+          <SettingRow title="Region" description="Used for certifications." htmlFor="st-mr">
+            <input
+              id="st-mr"
+              className="field w-20 uppercase"
+              maxLength={2}
+              value={s.metadataRegion}
+              onChange={(e) => set('metadataRegion', e.target.value.toUpperCase())}
+            />
+          </SettingRow>
+        </SettingCells>
+        <SettingRow
+          title="TMDB API key"
+          description={
+            initial.tmdbApiKeySet ? 'A key is set. Enter a new one to replace it.' : 'No key set: matching is off.'
+          }
+          htmlFor="st-tmdb"
+        >
+          <input
+            id="st-tmdb"
+            className="field w-56 font-mono text-xs"
+            type="password"
+            autoComplete="off"
+            value={d.tmdbKey}
+            onChange={(e) => d.setTmdbKey(e.target.value)}
+            placeholder={initial.tmdbApiKeySet ? '••••••••' : ''}
+          />
+        </SettingRow>
+      </SettingsSection>
+    </>
+  );
+}
+
+function OpenSubtitles({ d }: { d: ServerDraft }) {
+  const { s, set, initial, os, setOs } = d;
+  const { action, run } = useRunAdminAction();
+  const [missingOpen, setMissingOpen] = useState(false);
+  const testOs = useMutation({
+    mutationFn: () => api.post<{ ok: true; remaining: number | null }>('/api/admin/opensubtitles/test'),
+  });
+  const ready = initial.openSubtitlesApiKeySet;
+  return (
+    <>
+      <SettingsSection
+        title="Account"
+        description="A free API key from opensubtitles.com (API consumers). An account is optional: it raises the daily downloads from about 5 to 20."
+      >
+        <SettingRow
+          title="API key"
+          description={ready ? 'A key is set. Enter a new one to replace it.' : 'No key set: subtitle downloads are off.'}
+          htmlFor="st-os-key"
+        >
+          <input
+            id="st-os-key"
+            className="field w-56 font-mono text-xs"
+            type="password"
+            autoComplete="off"
+            value={os.apiKey}
+            onChange={(e) => setOs({ ...os, apiKey: e.target.value })}
+            placeholder={ready ? '••••••••' : ''}
+          />
+        </SettingRow>
+        <SettingCells>
+          <SettingRow title="Username" htmlFor="st-os-user">
+            <input
+              id="st-os-user"
+              className="field w-40"
+              autoComplete="off"
+              value={os.username}
+              onChange={(e) => setOs({ ...os, username: e.target.value })}
+            />
+          </SettingRow>
+          <SettingRow title="Password" htmlFor="st-os-pass">
+            <input
+              id="st-os-pass"
+              className="field w-40"
+              type="password"
+              autoComplete="new-password"
+              placeholder={initial.openSubtitlesPasswordSet ? '••••••••' : ''}
+              value={os.password}
+              onChange={(e) => setOs({ ...os, password: e.target.value })}
+            />
+          </SettingRow>
+        </SettingCells>
+      </SettingsSection>
+
+      <SettingsSection title="What to fetch" description="Which subtitles opex picks when it downloads them.">
+        <SettingCells>
+          <SettingRow title="Languages" description="Two-letter codes, e.g. en,fr" htmlFor="st-os-langs">
+            <input
+              id="st-os-langs"
+              className="field w-32"
+              value={s.subtitleLanguages}
+              onChange={(e) => set('subtitleLanguages', e.target.value)}
+            />
+          </SettingRow>
+          <SettingRow title="Format" htmlFor="st-os-fmt">
+            <Select
+              id="st-os-fmt"
+              value={s.subtitleFormat}
+              onChange={(e) => set('subtitleFormat', e.target.value as ServerSettings['subtitleFormat'])}
+              className="w-36"
+            >
+              <option value="srt">SRT</option>
+              <option value="webvtt">WebVTT</option>
+            </Select>
+          </SettingRow>
+          <SettingRow title="Hearing impaired (SDH)" htmlFor="st-os-hi">
+            <Select
+              id="st-os-hi"
+              value={s.subtitleHearingImpaired}
+              onChange={(e) =>
+                set('subtitleHearingImpaired', e.target.value as ServerSettings['subtitleHearingImpaired'])
+              }
+              className="w-36"
+            >
+              <option value="include">Allow</option>
+              <option value="exclude">Avoid</option>
+              <option value="only">Only SDH</option>
+            </Select>
+          </SettingRow>
+        </SettingCells>
+        <SettingRow title="Download for new files" description="Fetch missing subtitles automatically when files are added.">
+          <Switch
+            label="Download subtitles for new files"
+            checked={s.subtitleAutoDownload}
+            onCheckedChange={(v) => set('subtitleAutoDownload', v)}
+          />
+        </SettingRow>
+      </SettingsSection>
+
+      <SettingsSection title="Missing subtitles" description="Find missing lists what OpenSubtitles has so you pick; Download all takes the most downloaded of each.">
+        <div className="flex flex-wrap items-center gap-2 py-3.5">
+          <p className="mr-auto min-w-0 flex-1 basis-48 text-sm text-fg-2">
+            {d.changes > 0 ? 'Save your changes first.' : ready ? 'Uses the saved key.' : 'Add an API key first.'}
+          </p>
+          <Button
+            size="sm"
+            disabled={!ready}
+            loading={testOs.isPending}
+            onClick={() =>
+              testOs.mutate(undefined, {
+                onSuccess: (r) =>
+                  toast({
+                    title: 'OpenSubtitles works',
+                    description: r.remaining != null ? `${r.remaining} downloads left today` : 'Signed in without an account',
+                    variant: 'success',
+                  }),
+                onError: (e) => toast({ title: 'OpenSubtitles failed', description: errorMessage(e), variant: 'error' }),
+              })
+            }
+          >
+            Test
+          </Button>
+          <Button
+            size="sm"
+            disabled={!ready}
+            loading={action.isPending}
+            onClick={() => run('post', '/api/admin/subtitles/download-missing', 'Queued', 'subtitle downloads')}
+          >
+            Download all missing
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            data-testid="find-missing-subtitles"
+            disabled={!ready}
+            onClick={() => setMissingOpen(true)}
+          >
+            Find missing…
+          </Button>
+        </div>
+        <MissingSubtitlesPanel open={missingOpen} onOpenChange={setMissingOpen} />
+      </SettingsSection>
+    </>
+  );
+}
+
+function RemoteSecurity({ d }: { d: ServerDraft }) {
+  const { s, set } = d;
+  return (
+    <>
+      <SettingsSection
+        title="Reach opex from anywhere"
+        description="Tailscale gives this server a private https address that only your own devices can open."
+        bare
+      >
+        <RemoteAccess />
+      </SettingsSection>
+      <SettingsSection title="Sign-in" description="How people prove who they are.">
+        <SettingRow
+          title="Trust Tailscale identity headers"
+          description="Passwordless sign-in through tailscale serve (Tailscale-User-Login). Off by default."
+        >
+          <Switch
+            label="Trust Tailscale headers"
+            checked={s.trustTailscaleHeaders}
+            onCheckedChange={(v) => set('trustTailscaleHeaders', v)}
+          />
+        </SettingRow>
+      </SettingsSection>
+    </>
+  );
+}
+
+function Storage({ d }: { d: ServerDraft }) {
+  return (
+    <>
+      <StorageSection>
+        <SettingRow
+          title="Cache limit (GB)"
+          description="Room for transcoded streams. Past it, the streams nobody is watching are cleared, oldest first."
+          htmlFor="st-cache"
+        >
+          <input id="st-cache" {...d.num('cacheLimitGb', 1, 2000)} />
+        </SettingRow>
+      </StorageSection>
+      <SettingsSection title="Logs" description="What the server has been doing, newest at the bottom." bare>
+        <Logs />
+      </SettingsSection>
+    </>
+  );
+}

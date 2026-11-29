@@ -38,6 +38,8 @@ export interface NativeLoadRequest {
   /** Window/media title. */
   title?: string;
   subtitleDelayS?: number;
+  /** Multiplier for subtitle times (mpv's sub-speed): fixes a file timed for another frame rate. */
+  subtitleSpeed?: number;
   subtitleStyle?: NativeSubtitleStyle;
 }
 
@@ -105,6 +107,8 @@ export interface OpexNativeBridge {
   setAudioTrack(streamIndex: number | null): void;
   setSubtitle(subtitle: NativeSubtitle): void;
   setSubtitleDelay(seconds: number): void;
+  /** Older desktop apps don't have it. */
+  setSubtitleSpeed?(speed: number): void;
   setSubtitleStyle(style: NativeSubtitleStyle): void;
   /** Stop playback and hide the video surface. */
   stop(): Promise<void>;

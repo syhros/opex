@@ -12,7 +12,7 @@ import { formatBytes, formatRelative } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { useGrab, useReleaseSearch } from '@/queries/downloads';
 import { Button, IconButton, Spinner } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Controls';
+import { Chip, Select } from '@/components/ui/Controls';
 import { Sheet } from '@/components/ui/Sheet';
 
 type Sort = 'best' | 'seeders' | 'size' | 'newest';
@@ -366,8 +366,8 @@ function ReleaseSearch({ target, onDone }: { target: ReleaseSearchTarget; onDone
         <p className="rounded-md border border-line-2 bg-bg-2 p-4 text-sm text-fg-1">
           {errorMessage(q.error)}.{' '}
           <Link
-            to="/admin"
-            search={{ tab: 'downloads' }}
+            to="/settings"
+            search={{ section: 'downloads' }}
             className="font-medium text-accent hover:underline"
           >
             Open Downloads settings
@@ -445,24 +445,9 @@ function FilterChip({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      data-testid={testId}
-      className={cn(
-        'inline-flex h-8 shrink-0 items-center gap-1 rounded-pill border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
-        active
-          ? 'border-transparent bg-fg-0 text-bg-0'
-          : 'border-line-2 bg-bg-1 text-fg-1 hover:border-line-3 hover:text-fg-0',
-        count === 0 && !active && 'opacity-50',
-      )}
-    >
+    <Chip active={active} onClick={onClick} data-testid={testId} count={count} className={cn('h-8 px-2.5 text-xs', count === 0 && !active && 'opacity-50')}>
       {children}
-      {count != null ? (
-        <span className={cn('tabular text-2xs', active ? 'opacity-70' : 'text-fg-2')}>{count}</span>
-      ) : null}
-    </button>
+    </Chip>
   );
 }
 

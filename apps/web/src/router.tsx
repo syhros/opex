@@ -17,6 +17,7 @@ import { RootLayout, RouteError, NotFound, PendingBar } from '@/routes/RootLayou
 import { AuthedLayout } from '@/routes/AuthedLayout';
 import { AppShell } from '@/components/shell/AppShell';
 import { HomePage } from '@/routes/home/HomePage';
+import { ADMIN_TAB_SECTION, SECTION_IDS, type SectionId } from '@/routes/settings/sections';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -196,22 +197,25 @@ const playlistRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
-  validateSearch: (s: Record<string, unknown>): { tab?: 'friends' } => ({ tab: oneOf(s.tab, ['friends'] as const) }),
+  // ?tab=friends was the old Friends tab.
+  validateSearch: (s: Record<string, unknown>): { section?: SectionId } => ({
+    section: oneOf(s.section, SECTION_IDS) ?? (s.tab === 'friends' ? 'friends' : undefined),
+  }),
   component: lazyRouteComponent(() => import('@/routes/SettingsPage'), 'SettingsPage'),
 });
 
-export type AdminTab = 'dashboard' | 'libraries' | 'users' | 'sharing' | 'attention' | 'downloads' | 'settings' | 'logs';
+// The Admin page is now the server sections of Settings; old links and bookmarks land there.
 const adminRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/admin',
-  validateSearch: (s: Record<string, unknown>): { tab?: AdminTab } => ({
-    tab: oneOf(s.tab, ['dashboard', 'libraries', 'users', 'sharing', 'attention', 'downloads', 'settings', 'logs'] as const),
-  }),
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery);
-    if (!me.isAdmin) throw redirect({ to: '/settings' });
+  beforeLoad: ({ search }) => {
+    const tab = (search as { tab?: unknown }).tab;
+    throw redirect({
+      to: '/settings',
+      search: { section: (typeof tab === 'string' ? ADMIN_TAB_SECTION[tab] : undefined) ?? 'overview' },
+      replace: true,
+    });
   },
-  component: lazyRouteComponent(() => import('@/routes/admin/AdminPage'), 'AdminPage'),
 });
 
 export interface WatchSearch {

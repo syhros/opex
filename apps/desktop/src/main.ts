@@ -667,6 +667,11 @@ function allowedMediaUrl(url: unknown): url is string {
   return typeof url === 'string' && sameOrigin(url, serverOrigin()) && /^https?:/i.test(url);
 }
 
+/** A subtitle speed from the page: the frame-rate ratios auto sync finds sit well inside 0.5–2. */
+function validSpeed(s: unknown): number {
+  return typeof s === 'number' && Number.isFinite(s) && s >= 0.5 && s <= 2 ? s : 1;
+}
+
 function validSubtitle(s: unknown): NativeSubtitle | null {
   const v = s as NativeSubtitle | null;
   if (!v || typeof v !== 'object') return null;
@@ -705,6 +710,7 @@ function registerIpc() {
       subtitle: validSubtitle(raw.subtitle) ?? { kind: 'off' },
       title: typeof raw.title === 'string' ? raw.title.slice(0, 300) : undefined,
       subtitleDelayS: Number.isFinite(raw.subtitleDelayS) ? raw.subtitleDelayS : 0,
+      subtitleSpeed: validSpeed(raw.subtitleSpeed),
       subtitleStyle: validStyle(raw.subtitleStyle),
     };
     const p = await ensurePlayer();
@@ -731,6 +737,7 @@ function registerIpc() {
     return v && p.setSubtitle(v);
   });
   on<number>('native:sub-delay', (_p, m, s) => Number.isFinite(s) && m.set('sub-delay', s));
+  on<number>('native:sub-speed', (_p, m, s) => m.set('sub-speed', validSpeed(s)));
   on<NativeSubtitleStyle>('native:sub-style', async (p, _m, s) => {
     const v = validStyle(s);
     if (v) await p.setSubtitleStyle(v);

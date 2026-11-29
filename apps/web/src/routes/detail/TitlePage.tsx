@@ -8,6 +8,7 @@ import { BackButton } from '@/components/shell/BackButton';
 import { Bookmark, BookmarkCheck, Download, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/cn';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { formatRuntime, plural } from '@/lib/format';
 import { useDocumentTitle } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
@@ -16,7 +17,7 @@ import { ErrorState, Skeleton } from '@/components/ui/States';
 import { DownloadStatus } from '@/components/downloads/DownloadStatus';
 import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog';
 import { useMe } from '@/queries/auth';
-import { useDownloadFor } from '@/queries/downloads';
+import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 
 export function TitlePage() {
   const { kind, tmdbId } = useParams({ strict: false }) as { kind: string; tmdbId: string };
@@ -40,6 +41,7 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
   const toggle = useToggleWanted();
   const me = useMe();
   const isAdmin = !!me.data?.isAdmin;
+  const canSearch = useDownloadsReady(isAdmin);
   const downloads = useDownloadFor(t.kind, t.tmdbId);
   const [releasesOpen, setReleasesOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -91,40 +93,33 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
           <span className="glass mt-3 inline-block rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wider text-fg-0">Not in library</span>
 
           <div className="mt-5 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
+            <Button
               data-testid="wanted-toggle"
               onClick={flip}
               aria-pressed={onWatchlist}
-              className={cn(
-                'inline-flex h-12 min-w-[10rem] items-center justify-center gap-2.5 rounded-pill px-6 font-semibold transition active:scale-[0.98]',
-                onWatchlist ? 'border border-line-2 bg-bg-3/70 text-fg-0 hover:bg-bg-4' : 'bg-accent text-accent-fg hover:brightness-110',
-              )}
+              variant={onWatchlist ? 'glass' : 'primary'}
+              size="lg"
+              className="min-w-[10rem]"
+              icon={onWatchlist ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
             >
-              {onWatchlist ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
               {onWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
-            </button>
-            {isAdmin ? (
-              <button
-                type="button"
-                data-testid="search-releases"
-                onClick={() => setReleasesOpen(true)}
-                className="inline-flex h-12 items-center gap-2 rounded-pill border border-line-2 bg-bg-3/60 px-5 font-semibold backdrop-blur hover:bg-bg-4"
-              >
-                <Download className="size-5" /> Find downloads
-              </button>
+            </Button>
+            {canSearch ? (
+              <Button data-testid="search-releases" onClick={() => setReleasesOpen(true)} variant="glass" size="lg" icon={<Download className="size-5" />}>
+                Search for releases
+              </Button>
             ) : null}
             <a
               href={`https://www.themoviedb.org/${t.kind === 'movie' ? 'movie' : 'tv'}/${t.tmdbId}`}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex h-12 items-center gap-2 rounded-pill border border-line-2 bg-bg-3/60 px-5 font-semibold backdrop-blur hover:bg-bg-4"
+              className={buttonClass({ variant: 'glass', size: 'lg' })}
             >
               <ExternalLink className="size-5" /> TMDB
             </a>
           </div>
 
-          <DownloadStatus downloads={downloads} isAdmin={isAdmin} />
+          <DownloadStatus downloads={downloads.filter((d) => d.state !== 'completed')} isAdmin={isAdmin} />
 
           {t.tagline ? <p className="mt-6 text-lg font-medium text-fg-0 italic">{t.tagline}</p> : null}
           {t.overview ? (
@@ -166,7 +161,7 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
           ← Watchlist
         </Link>
       </p>
-      {isAdmin ? (
+      {canSearch ? (
         <ReleaseSearchDialog
           open={releasesOpen}
           onOpenChange={setReleasesOpen}

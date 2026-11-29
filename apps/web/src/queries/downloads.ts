@@ -49,6 +49,14 @@ export function useItemDownload(item: {
   return null;
 }
 
+/**
+ * Whether release search is offered: an admin has connected a search provider and a download
+ * client in Settings. A fresh install has neither, so it shows no download controls at all.
+ */
+export function useDownloadsReady(isAdmin: boolean): boolean {
+  return !!useDownloadSettings(isAdmin).data?.configured;
+}
+
 export function useDownloadSettings(enabled = true) {
   return useQuery({
     queryKey: qk.downloadSettings,

@@ -3,6 +3,7 @@ import { channelLabel, friendlyCodec, type ItemSummary, type PlaybackSession, ty
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
+import { Button } from '@/components/ui/Button';
 import { episodeCode, formatBitrate, formatRuntime, itemSubtitle } from '@/lib/format';
 import { Artwork } from '@/components/media/Artwork';
 import { Sheet } from '@/components/ui/Sheet';
@@ -70,6 +71,7 @@ export function TracksSheet({
   onStylePreview,
   offset,
   onOffset,
+  speed = 1,
   autoSync,
   findOnline,
 }: {
@@ -89,6 +91,8 @@ export function TracksSheet({
   /** Subtitle delay (s, positive = later), for this title. */
   offset: number;
   onOffset: (v: number) => void;
+  /** Auto sync's speed fix (1: none); Reset clears it with the offset. */
+  speed?: number;
   /** Match the subtitles to the speech (text subtitles only; null hides the button). */
   autoSync?: { busy: boolean; run: () => void } | null;
   /** Search OpenSubtitles for what's playing (admins on their own server; null hides it). */
@@ -189,43 +193,45 @@ export function TracksSheet({
         <div className="flex flex-wrap items-center justify-between gap-3 px-3">
           <div>
             <p className="text-sm font-medium">Subtitle timing</p>
-            <p className="text-xs text-fg-2">{offset === 0 ? 'In sync' : offset > 0 ? `${offset.toFixed(1)} s later` : `${Math.abs(offset).toFixed(1)} s earlier`}</p>
+            <p className="text-xs text-fg-2">{offset === 0 ? 'In sync' : offset > 0 ? `${offset.toFixed(1)} s later` : `${Math.abs(offset).toFixed(1)} s earlier`}
+              {speed !== 1 ? ' · speed corrected for frame rate' : ''}</p>
           </div>
           <div className="flex items-center gap-1" role="group" aria-label="Subtitle offset">
             {[-0.5, -0.1].map((d) => (
-              <button key={d} type="button" onClick={() => onOffset(offset + d)} className="h-9 min-w-12 rounded-pill border border-white/15 px-2 text-sm hover:bg-white/10" aria-label={`Subtitles ${Math.abs(d)} seconds earlier`}>
+              <Button key={d} variant="glass" size="sm" onClick={() => onOffset(offset + d)} className="min-w-12 px-2 font-normal" aria-label={`Subtitles ${Math.abs(d)} seconds earlier`}>
                 {d}
-              </button>
+              </Button>
             ))}
             <output data-testid="subtitle-offset" className="tabular w-16 text-center text-sm font-semibold">
               {offset > 0 ? '+' : ''}
               {offset.toFixed(1)} s
             </output>
             {[0.1, 0.5].map((d) => (
-              <button key={d} type="button" onClick={() => onOffset(offset + d)} className="h-9 min-w-12 rounded-pill border border-white/15 px-2 text-sm hover:bg-white/10" aria-label={`Subtitles ${d} seconds later`}>
+              <Button key={d} variant="glass" size="sm" onClick={() => onOffset(offset + d)} className="min-w-12 px-2 font-normal" aria-label={`Subtitles ${d} seconds later`}>
                 +{d}
-              </button>
+              </Button>
             ))}
-            {offset !== 0 ? (
-              <button type="button" onClick={() => onOffset(0)} className="ml-1 h-9 rounded-pill px-3 text-sm text-fg-2 hover:text-fg-0">
+            {offset !== 0 || speed !== 1 ? (
+              <Button variant="ghost" size="sm" onClick={() => onOffset(0)} className="ml-1">
                 Reset
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
         {autoSync ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-3">
             <p className="text-xs text-fg-2">Listens to the speech around this point and lines the subtitles up with it.</p>
-            <button
-              type="button"
+            <Button
               data-testid="subtitle-auto-sync"
               onClick={autoSync.run}
               disabled={autoSync.busy}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-pill border border-white/15 px-3 text-sm font-medium hover:bg-white/10 disabled:cursor-wait disabled:opacity-70"
+              variant="glass"
+              size="sm"
+              className="disabled:cursor-wait"
             >
               {autoSync.busy ? <LoaderCircle className="size-4 animate-spin" /> : <AudioLines className="size-4" />}
               {autoSync.busy ? 'Listening…' : 'Auto sync'}
-            </button>
+            </Button>
           </div>
         ) : null}
         <button

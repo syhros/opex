@@ -1,7 +1,17 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass';
+/**
+ * The app's whole button vocabulary. Pick by role, not by look:
+ * - primary: the one main action on a screen (Play, Save, Add).
+ * - secondary: every other action on a normal surface.
+ * - glass: the same, but sitting on artwork or video (detail heroes, the player).
+ * - ghost: low-emphasis actions in toolbars and lists.
+ * - danger: destructive actions.
+ * Links that should look like buttons use `buttonClass()` so they match exactly.
+ */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass';
+type Variant = ButtonVariant;
 type Size = 'sm' | 'md' | 'lg';
 
 const variants: Record<Variant, string> = {
@@ -17,6 +27,16 @@ const sizes: Record<Size, string> = {
   md: 'h-11 px-5 text-base gap-2',
   lg: 'h-12 px-6 text-md gap-2.5',
 };
+
+const base =
+  'inline-flex shrink-0 select-none items-center justify-center rounded-pill font-semibold whitespace-nowrap ' +
+  'transition-[background-color,filter,color,transform] duration-[var(--dur-fast)] ease-out active:scale-[0.98] ' +
+  'disabled:opacity-50 disabled:active:scale-100';
+
+/** Classes for anything that should look like a `Button`, such as an `<a>` or a router `Link`. */
+export function buttonClass({ variant = 'secondary', size = 'md' }: { variant?: Variant; size?: Size } = {}): string {
+  return cn(base, variants[variant], sizes[size]);
+}
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -35,14 +55,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={cn(
-        'inline-flex shrink-0 select-none items-center justify-center rounded-pill font-semibold whitespace-nowrap',
-        'transition-[background-color,filter,color,transform] duration-[var(--dur-fast)] ease-out active:scale-[0.98]',
-        'disabled:opacity-50 disabled:active:scale-100',
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      className={cn(buttonClass({ variant, size }), className)}
       {...rest}
     >
       {loading ? <Spinner className="size-4" /> : icon}

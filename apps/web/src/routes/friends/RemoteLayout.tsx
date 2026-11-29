@@ -17,7 +17,7 @@ export function RemoteLayout() {
     return (
       <div className="page-x py-16">
         <EmptyState title="That server isn’t linked">
-          <Link to="/settings" search={{ tab: 'friends' }} className="text-accent-text hover:underline">
+          <Link to="/settings" search={{ section: 'friends' }} className="text-accent-text hover:underline">
             See your friends’ servers
           </Link>
         </EmptyState>

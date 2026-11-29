@@ -7,8 +7,11 @@
  * a second on/off line: when a cue is on screen. The shift that best lines the two up is the
  * delay to apply. It is searched at 100 ms steps across ±60 s, then refined at 10 ms.
  *
- * It finds one shift for the stretch it looked at. A track that drifts (made for a different
- * frame rate) syncs where it was run and can be synced again later on.
+ * A subtitle file made for another release of the film can also run at the wrong speed: timed
+ * against 25 fps when this copy is 23.976 fps, so it slides further out the longer it plays. For
+ * a separate text file (the usual source of that) each of the common frame-rate ratios is tried
+ * as well, and the one whose best shift stands out most wins. Players apply it as
+ * `shown at = cue time × speed + offset` (mpv's sub-speed and sub-delay).
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,6 +38,14 @@ export const MAX_SHIFT_S = 60;
 export const MIN_CONFIDENCE = 0.25;
 
 export type SyncResult = SubtitleSyncResult;
+
+/**
+ * Speeds tried for separate subtitle files: 1, and the frame-rate mix-ups that make a file
+ * drift (25 ↔ 23.976, 24 ↔ 23.976, 25 ↔ 24), each way.
+ */
+export const DRIFT_SPEEDS = [1, 25 / (24000 / 1001), (24000 / 1001) / 25, 24 / (24000 / 1001), (24000 / 1001) / 24, 25 / 24, 24 / 25];
+/** Another speed has to beat 1 by this many standard deviations: no speed change on a near-tie. */
+const SPEED_MARGIN = 1;
 
 /** Speech (1) or not (0) for each 10 ms frame of 16 kHz mono PCM. */
 export function voicedFrames(pcm: Int16Array): Uint8Array {
@@ -118,6 +129,11 @@ function score(speech: Float64Array, cues: Float64Array, k: number, m: number): 
  * n + 2·maxShift frames and starts maxShift frames earlier, so every shift has cues to compare.
  */
 export function bestOffset(speech: Uint8Array, cueLine: Uint8Array, maxShift: number): { offsetS: number; confidence: number } {
+  const { offsetS, confidence } = searchOffset(speech, cueLine, maxShift);
+  return { offsetS, confidence };
+}
+
+function searchOffset(speech: Uint8Array, cueLine: Uint8Array, maxShift: number): { offsetS: number; confidence: number; z: number } {
   // Coarse: 100 ms blocks across the whole range.
   const sc = blocks(speech, COARSE);
   const cc = blocks(cueLine, COARSE);
@@ -157,7 +173,30 @@ export function bestOffset(speech: Uint8Array, cueLine: Uint8Array, maxShift: nu
       fineK = k;
     }
   }
-  return { offsetS: Math.round(fineK * FRAME_S * 100) / 100, confidence: Math.round(confidence * 100) / 100 };
+  return { offsetS: Math.round(fineK * FRAME_S * 100) / 100, confidence: Math.round(confidence * 100) / 100, z };
+}
+
+/**
+ * The speed and shift that best line cues up with speech. `speech` starts at `fromS`; cue times
+ * are scaled by each speed (about the start of the file, where frame-based timings begin)
+ * before the shift is searched.
+ */
+export function bestTiming(
+  speech: Uint8Array,
+  cues: [number, number][],
+  fromS: number,
+  maxShift: number,
+  speeds: number[] = [1],
+): { offsetS: number; confidence: number; speed: number } {
+  let best: { offsetS: number; confidence: number; z: number; speed: number } | null = null;
+  for (const speed of speeds) {
+    const scaled = speed === 1 ? cues : cues.map(([a, b]): [number, number] => [a * speed, b * speed]);
+    const r = { ...searchOffset(speech, cueFrames(scaled, fromS - maxShift * FRAME_S, speech.length + 2 * maxShift), maxShift), speed };
+    const margin = best && best.speed === 1 ? SPEED_MARGIN : 0;
+    if (!best || r.z > best.z + margin) best = r;
+  }
+  const { offsetS, confidence, speed } = best!;
+  return { offsetS, confidence, speed };
 }
 
 const TIMING = /^((?:\d+:)?\d{1,2}:\d{2}[.,]\d{3})\s+-->\s+((?:\d+:)?\d{1,2}:\d{2}[.,]\d{3})/;
@@ -241,9 +280,14 @@ export function syncSubtitle(
   const existing = running.get(key);
   if (existing) return existing;
   const job = (async (): Promise<SyncResult> => {
+    // A drifting track only comes from a separate file; an embedded one was made for this copy.
+    const codec = (opts.subtitle.codec ?? '').toLowerCase();
+    const speeds = opts.subtitle.externalPath && codec !== 'ass' && codec !== 'ssa' ? DRIFT_SPEEDS : [1];
+    const slowest = Math.min(...speeds);
+    const fastest = Math.max(...speeds);
     const [pcm, cues] = await Promise.all([
       decodeSpeechBand(ctx, opts.input, opts.audioIndex, from, span),
-      cueTimes(ctx, opts.subtitle, opts.input, from - MAX_SHIFT_S, from + span + MAX_SHIFT_S),
+      cueTimes(ctx, opts.subtitle, opts.input, (from - MAX_SHIFT_S) / fastest, (from + span + MAX_SHIFT_S) / slowest),
     ]);
     const speech = voicedFrames(pcm);
     const n = speech.length;
@@ -254,11 +298,11 @@ export function syncSubtitle(
       for (let i = i0; i < i1; i++) s += a[i]!;
       return i1 > i0 ? s / (i1 - i0) : 0;
     };
-    if (n === 0 || share(speech) < 0.03) return { matched: false, offsetS: 0, confidence: 0, reason: 'no_speech' };
-    if (share(line, maxShift, maxShift + n) < 0.03 && share(line) < 0.03) return { matched: false, offsetS: 0, confidence: 0, reason: 'no_cues' };
-    const { offsetS, confidence } = bestOffset(speech, line, maxShift);
+    if (n === 0 || share(speech) < 0.03) return { matched: false, offsetS: 0, confidence: 0, speed: 1, reason: 'no_speech' };
+    if (share(line, maxShift, maxShift + n) < 0.03 && share(line) < 0.03) return { matched: false, offsetS: 0, confidence: 0, speed: 1, reason: 'no_cues' };
+    const { offsetS, confidence, speed } = bestTiming(speech, cues, from, maxShift, speeds);
     const matched = confidence >= MIN_CONFIDENCE;
-    return matched ? { matched, offsetS, confidence } : { matched, offsetS, confidence, reason: 'unclear' };
+    return matched ? { matched, offsetS, confidence, speed } : { matched, offsetS, confidence, speed: 1, reason: 'unclear' };
   })().finally(() => running.delete(key));
   running.set(key, job);
   return job;

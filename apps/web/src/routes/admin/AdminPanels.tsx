@@ -1,8 +1,7 @@
-import * as Tabs from '@radix-ui/react-tabs';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+/** The admin panels shown in Settings' server sections: overview, libraries, needs attention and logs. */
+import { Link } from '@tanstack/react-router';
 import {
   AlertTriangle,
-  Download,
   Film,
   HardDrive,
   EyeOff,
@@ -16,15 +15,11 @@ import {
   X,
 } from 'lucide-react';
 import {
-  QUALITY_OPTIONS,
   type AttentionItem,
   type ItemDetail,
   type Library,
-  type ServerSettings,
-  type SettingsResponse,
   type StreamStats,
 } from '@opex/shared';
-import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -35,8 +30,7 @@ import {
   formatDuration,
   formatRelative,
 } from '@/lib/format';
-import { useDebounced, useDocumentTitle } from '@/lib/hooks';
-import type { AdminTab } from '@/router';
+import { useDebounced } from '@/lib/hooks';
 import {
   useAdminAction,
   attentionKey,
@@ -50,10 +44,8 @@ import {
   useHwInfo,
   useKillStream,
   useLogs,
-  useSaveSettings,
   useScanLibrary,
   useScans,
-  useSettings,
   useUpdateLibrary,
 } from '@/queries/admin';
 import { useLibraries } from '@/queries/items';
@@ -61,86 +53,13 @@ import { Artwork } from '@/components/media/Artwork';
 import { HwPanel } from '@/components/HwPanel';
 import { LibraryForm } from '@/components/LibraryForm';
 import { Button, IconButton } from '@/components/ui/Button';
-import { Select, SettingRow, Switch } from '@/components/ui/Controls';
+import { Select, Switch } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { FixMatchDialog } from '../detail/FixMatchDialog';
-import { DownloadsPanel } from './DownloadsPanel';
-import { StorageSection } from './StorageSection';
-import { UsersPanel } from './UsersPanel';
-import { SharingPanel } from './SharingPanel';
 import { PlexImport } from '@/components/PlexImport';
-import { FORM_WIDTH, PAGE_WIDTH, PageHeader, PageTabList } from '@/components/ui/PageTabs';
 import { JobsOverview } from './JobsCard';
-import { MissingSubtitlesPanel } from '@/components/subtitles/MissingSubtitlesPanel';
-
-const TABS: { id: AdminTab; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'libraries', label: 'Libraries' },
-  { id: 'users', label: 'Users' },
-  { id: 'sharing', label: 'Friends & sharing' },
-  { id: 'attention', label: 'Needs attention' },
-  { id: 'downloads', label: 'Downloads' },
-  { id: 'settings', label: 'Settings' },
-  { id: 'logs', label: 'Logs' },
-];
-
-export function AdminPage() {
-  useDocumentTitle('Admin');
-  const search = useSearch({ strict: false }) as { tab?: AdminTab };
-  const navigate = useNavigate();
-  const tab = search.tab ?? 'dashboard';
-  return (
-    <div className={cn(PAGE_WIDTH, 'pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8')}>
-      <PageHeader
-        title="Admin"
-        subtitle="Your opex server"
-        actions={
-          <a
-            href="/api/admin/backup"
-            download
-            className="inline-flex h-9 items-center gap-2 rounded-pill border border-line-2 px-3.5 text-sm font-semibold hover:bg-bg-3"
-          >
-            <Download className="size-4" /> Backup
-          </a>
-        }
-      />
-      <Tabs.Root
-        value={tab}
-        onValueChange={(v) =>
-          void navigate({ to: '/admin', search: { tab: v as AdminTab }, replace: true })
-        }
-      >
-        <PageTabList label="Admin sections" tabs={TABS} />
-        <Tabs.Content value="dashboard" className="outline-none">
-          <Dashboard />
-        </Tabs.Content>
-        <Tabs.Content value="libraries" className="outline-none">
-          <Libraries />
-        </Tabs.Content>
-        <Tabs.Content value="users" className="outline-none">
-          <UsersPanel />
-        </Tabs.Content>
-        <Tabs.Content value="sharing" className="outline-none">
-          <SharingPanel />
-        </Tabs.Content>
-        <Tabs.Content value="attention" className="outline-none">
-          <Attention />
-        </Tabs.Content>
-        <Tabs.Content value="downloads" className="outline-none">
-          <DownloadsPanel />
-        </Tabs.Content>
-        <Tabs.Content value="settings" className="outline-none">
-          <ServerSettingsForm />
-        </Tabs.Content>
-        <Tabs.Content value="logs" className="outline-none">
-          <Logs />
-        </Tabs.Content>
-      </Tabs.Root>
-    </div>
-  );
-}
 
 function Card({
   title,
@@ -173,7 +92,7 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function Dashboard() {
+export function Dashboard() {
   const d = useDashboard();
   const kill = useKillStream();
   const attention = useAttention();
@@ -456,7 +375,7 @@ function HardwareCard() {
   );
 }
 
-function Libraries() {
+export function Libraries() {
   const libs = useLibraries();
   const scans = useScans();
   const scan = useScanLibrary();
@@ -637,7 +556,7 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   low_confidence: 'Low-confidence match',
 };
 
-function useRunAdminAction() {
+export function useRunAdminAction() {
   const action = useAdminAction();
   const run = (
     method: 'post' | 'del',
@@ -656,7 +575,7 @@ function useRunAdminAction() {
   return { action, run };
 }
 
-function Attention() {
+export function Attention() {
   const q = useAttention();
   const { action, run } = useRunAdminAction();
   const dismissal = useAttentionDismissal();
@@ -781,430 +700,7 @@ function Attention() {
   );
 }
 
-function ServerSettingsForm() {
-  const q = useSettings();
-  if (q.isPending) return <Skeleton className="h-96" />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  return (
-    <div className="pb-24">
-      <SettingsEditor key={JSON.stringify(q.data)} initial={q.data} />
-      <StorageSection />
-    </div>
-  );
-}
-
-function SettingsEditor({ initial }: { initial: SettingsResponse }) {
-  const save = useSaveSettings();
-  const [s, setS] = useState<ServerSettings>(() => stripResponse(initial));
-  const [tmdbKey, setTmdbKey] = useState('');
-  const emptyOs = { apiKey: '', username: initial.openSubtitlesUsername ?? '', password: '' };
-  const [os, setOs] = useState(emptyOs);
-  const osPatch = {
-    ...(os.apiKey.trim() ? { openSubtitlesApiKey: os.apiKey.trim() } : {}),
-    ...(os.username.trim() !== (initial.openSubtitlesUsername ?? '')
-      ? { openSubtitlesUsername: os.username.trim() }
-      : {}),
-    ...(os.password ? { openSubtitlesPassword: os.password } : {}),
-  };
-  const dirty =
-    JSON.stringify(s) !== JSON.stringify(stripResponse(initial)) ||
-    tmdbKey.trim() !== '' ||
-    Object.keys(osPatch).length > 0;
-  const { action, run } = useRunAdminAction();
-  const testOs = useMutation({
-    mutationFn: () =>
-      api.post<{ ok: true; remaining: number | null }>('/api/admin/opensubtitles/test'),
-  });
-  const [missingOpen, setMissingOpen] = useState(false);
-  const set = <K extends keyof ServerSettings>(k: K, v: ServerSettings[K]) =>
-    setS((p) => ({ ...p, [k]: v }));
-  const num = (k: keyof ServerSettings, min: number, max: number) => ({
-    type: 'number' as const,
-    min,
-    max,
-    value: s[k] as number,
-    className: 'field w-24 text-center',
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-      set(k, Math.max(min, Math.min(max, Number(e.target.value) || min)) as never),
-  });
-  const group = 'mb-6 divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1 px-4';
-  const h = 'mb-2 text-sm font-semibold uppercase tracking-wide text-fg-2';
-  return (
-    <form
-      className={FORM_WIDTH}
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate(
-          { ...s, ...(tmdbKey.trim() ? { tmdbApiKey: tmdbKey.trim() } : {}), ...osPatch },
-          {
-            onSuccess: () => {
-              toast({ title: 'Settings saved', variant: 'success' });
-              setTmdbKey('');
-              setOs((o) => ({ ...o, apiKey: '', password: '' }));
-            },
-            onError: (err) =>
-              toast({
-                title: 'Couldn’t save settings',
-                description: errorMessage(err),
-                variant: 'error',
-              }),
-          },
-        );
-      }}
-    >
-      <h2 className={h}>Transcoding</h2>
-      <div className={group}>
-        <SettingRow
-          title="Hardware acceleration"
-          description="NVENC/NVDEC with automatic CPU fallback."
-        >
-          <Switch
-            label="Hardware acceleration"
-            checked={s.hardwareAcceleration}
-            onCheckedChange={(v) => set('hardwareAcceleration', v)}
-          />
-        </SettingRow>
-        <SettingRow title="Encoder preset" htmlFor="st-preset">
-          <Select
-            id="st-preset"
-            value={s.encoderPreset}
-            onChange={(e) =>
-              set('encoderPreset', e.target.value as ServerSettings['encoderPreset'])
-            }
-            className="w-36"
-          >
-            <option value="fast">Fast</option>
-            <option value="balanced">Balanced</option>
-            <option value="quality">Quality</option>
-          </Select>
-        </SettingRow>
-        <SettingRow title="Max simultaneous transcodes" htmlFor="st-max">
-          <input id="st-max" {...num('maxTranscodes', 1, 16)} />
-        </SettingRow>
-        <SettingRow title="Tone mapping" htmlFor="st-tm">
-          <Select
-            id="st-tm"
-            value={s.toneMapping}
-            onChange={(e) => set('toneMapping', e.target.value as ServerSettings['toneMapping'])}
-            className="w-36"
-          >
-            <option value="bt2390">BT.2390</option>
-            <option value="hable">Hable</option>
-            <option value="reinhard">Reinhard</option>
-            <option value="mobius">Möbius</option>
-          </Select>
-        </SettingRow>
-        <SettingRow title="Default remote quality" htmlFor="st-q">
-          <Select
-            id="st-q"
-            value={s.defaultRemoteQuality}
-            onChange={(e) =>
-              set('defaultRemoteQuality', e.target.value as ServerSettings['defaultRemoteQuality'])
-            }
-            className="w-36"
-          >
-            {QUALITY_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </SettingRow>
-        <SettingRow
-          title="Trickplay thumbnails"
-          description="Scrubber previews, generated in the background."
-        >
-          <Switch
-            label="Trickplay thumbnails"
-            checked={s.trickplay}
-            onCheckedChange={(v) => set('trickplay', v)}
-          />
-        </SettingRow>
-        <SettingRow
-          title="Find TV intros"
-          description="“Skip intro” button: uses intro chapters, or matches the theme tune across a season’s episodes in the background."
-        >
-          <Switch
-            label="Find TV intros"
-            checked={s.introDetection}
-            onCheckedChange={(v) => set('introDetection', v)}
-          />
-        </SettingRow>
-        <SettingRow title="Trickplay interval (seconds)" htmlFor="st-ti">
-          <input id="st-ti" {...num('trickplayIntervalS', 2, 60)} />
-        </SettingRow>
-        <SettingRow
-          title="Background jobs at once"
-          htmlFor="st-bj"
-          description="Thumbnails, intros and credits each read whole files. More at once finishes sooner when your media is on several drives or an SSD; one drive gets busier."
-        >
-          <input id="st-bj" {...num('backgroundJobs', 1, 8)} />
-        </SettingRow>
-        <SettingRow title="Cache limit (GB)" htmlFor="st-cache">
-          <input id="st-cache" {...num('cacheLimitGb', 1, 2000)} />
-        </SettingRow>
-      </div>
-
-      <h2 className={h}>Library</h2>
-      <div className={group}>
-        <SettingRow title="Nightly scan time" htmlFor="st-scan">
-          <input
-            id="st-scan"
-            type="time"
-            className="field w-32"
-            value={s.scanTime}
-            onChange={(e) => set('scanTime', e.target.value)}
-          />
-        </SettingRow>
-        <SettingRow title="Watch folders for changes">
-          <Switch
-            label="Watch folders"
-            checked={s.watchFilesystem}
-            onCheckedChange={(v) => set('watchFilesystem', v)}
-          />
-        </SettingRow>
-        <SettingRow title="Mark watched at (%)" htmlFor="st-mw">
-          <input id="st-mw" {...num('markWatchedPercent', 50, 100)} />
-        </SettingRow>
-        <SettingRow title="Metadata language" htmlFor="st-ml">
-          <input
-            id="st-ml"
-            className="field w-28"
-            value={s.metadataLanguage}
-            onChange={(e) => set('metadataLanguage', e.target.value)}
-          />
-        </SettingRow>
-        <SettingRow title="Metadata region" description="Used for certifications." htmlFor="st-mr">
-          <input
-            id="st-mr"
-            className="field w-20 uppercase"
-            maxLength={2}
-            value={s.metadataRegion}
-            onChange={(e) => set('metadataRegion', e.target.value.toUpperCase())}
-          />
-        </SettingRow>
-        <SettingRow
-          title="TMDB API key"
-          description={
-            initial.tmdbApiKeySet
-              ? 'A key is set. Enter a new one to replace it.'
-              : 'No key set: matching is off.'
-          }
-          htmlFor="st-tmdb"
-        >
-          <input
-            id="st-tmdb"
-            className="field w-56 font-mono text-xs"
-            type="password"
-            autoComplete="off"
-            value={tmdbKey}
-            onChange={(e) => setTmdbKey(e.target.value)}
-            placeholder={initial.tmdbApiKeySet ? '••••••••' : ''}
-          />
-        </SettingRow>
-      </div>
-
-      <h2 className={h}>Subtitles (OpenSubtitles)</h2>
-      <div className={group}>
-        <SettingRow
-          title="API key"
-          description={
-            initial.openSubtitlesApiKeySet
-              ? 'A key is set. Enter a new one to replace it.'
-              : 'Free from opensubtitles.com → API consumers.'
-          }
-          htmlFor="st-os-key"
-        >
-          <input
-            id="st-os-key"
-            className="field w-56 font-mono text-xs"
-            type="password"
-            autoComplete="off"
-            value={os.apiKey}
-            onChange={(e) => setOs({ ...os, apiKey: e.target.value })}
-            placeholder={initial.openSubtitlesApiKeySet ? '••••••••' : ''}
-          />
-        </SettingRow>
-        <SettingRow
-          title="Account"
-          description="Optional, raises the daily download limit (about 5 without an account, 20 with a free one)."
-          htmlFor="st-os-user"
-        >
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id="st-os-user"
-              className="field w-40"
-              autoComplete="off"
-              placeholder="Username"
-              value={os.username}
-              onChange={(e) => setOs({ ...os, username: e.target.value })}
-            />
-            <input
-              aria-label="OpenSubtitles password"
-              className="field w-40"
-              type="password"
-              autoComplete="new-password"
-              placeholder={initial.openSubtitlesPasswordSet ? '••••••••' : 'Password'}
-              value={os.password}
-              onChange={(e) => setOs({ ...os, password: e.target.value })}
-            />
-          </div>
-        </SettingRow>
-        <SettingRow
-          title="Languages"
-          description="Two-letter codes, comma-separated (e.g. en or en,fr)."
-          htmlFor="st-os-langs"
-        >
-          <input
-            id="st-os-langs"
-            className="field w-32"
-            value={s.subtitleLanguages}
-            onChange={(e) => set('subtitleLanguages', e.target.value)}
-          />
-        </SettingRow>
-        <SettingRow title="Format" htmlFor="st-os-fmt">
-          <Select
-            id="st-os-fmt"
-            value={s.subtitleFormat}
-            onChange={(e) =>
-              set('subtitleFormat', e.target.value as ServerSettings['subtitleFormat'])
-            }
-            className="w-36"
-          >
-            <option value="srt">SRT</option>
-            <option value="webvtt">WebVTT</option>
-          </Select>
-        </SettingRow>
-        <SettingRow title="Hearing impaired (SDH)" htmlFor="st-os-hi">
-          <Select
-            id="st-os-hi"
-            value={s.subtitleHearingImpaired}
-            onChange={(e) =>
-              set(
-                'subtitleHearingImpaired',
-                e.target.value as ServerSettings['subtitleHearingImpaired'],
-              )
-            }
-            className="w-36"
-          >
-            <option value="include">Allow</option>
-            <option value="exclude">Avoid</option>
-            <option value="only">Only SDH</option>
-          </Select>
-        </SettingRow>
-        <SettingRow
-          title="Download for new files"
-          description="Fetch missing subtitles automatically when files are added."
-        >
-          <Switch
-            label="Download subtitles for new files"
-            checked={s.subtitleAutoDownload}
-            onCheckedChange={(v) => set('subtitleAutoDownload', v)}
-          />
-        </SettingRow>
-        <div className="flex flex-wrap items-center gap-2 py-3.5">
-          <p className="mr-auto min-w-0 basis-64 flex-1 text-sm text-fg-2">
-            Find missing lists what OpenSubtitles has so you pick; Download all takes the most
-            downloaded of each.
-            {dirty ? <span className="text-fg-1"> Save your changes first.</span> : null}
-          </p>
-          <Button
-            size="sm"
-            disabled={!initial.openSubtitlesApiKeySet}
-            loading={testOs.isPending}
-            onClick={() =>
-              testOs.mutate(undefined, {
-                onSuccess: (r) =>
-                  toast({
-                    title: 'OpenSubtitles works',
-                    description:
-                      r.remaining != null
-                        ? `${r.remaining} downloads left today`
-                        : 'Signed in without an account',
-                    variant: 'success',
-                  }),
-                onError: (e) =>
-                  toast({
-                    title: 'OpenSubtitles failed',
-                    description: errorMessage(e),
-                    variant: 'error',
-                  }),
-              })
-            }
-          >
-            Test
-          </Button>
-          <Button
-            size="sm"
-            disabled={!initial.openSubtitlesApiKeySet}
-            loading={action.isPending}
-            onClick={() =>
-              run('post', '/api/admin/subtitles/download-missing', 'Queued', 'subtitle downloads')
-            }
-          >
-            Download all missing
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            data-testid="find-missing-subtitles"
-            disabled={!initial.openSubtitlesApiKeySet}
-            onClick={() => setMissingOpen(true)}
-          >
-            Find missing…
-          </Button>
-        </div>
-        <MissingSubtitlesPanel open={missingOpen} onOpenChange={setMissingOpen} />
-      </div>
-
-      <h2 className={h}>Security</h2>
-      <div className={group}>
-        <SettingRow
-          title="Trust Tailscale identity headers"
-          description="Passwordless sign-in via tailscale serve (Tailscale-User-Login). Off by default."
-        >
-          <Switch
-            label="Trust Tailscale headers"
-            checked={s.trustTailscaleHeaders}
-            onCheckedChange={(v) => set('trustTailscaleHeaders', v)}
-          />
-        </SettingRow>
-      </div>
-
-      <div
-        className="glass fixed inset-x-0 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-pill border border-line-2 bg-glass-strong px-4 py-2 lg:bottom-6"
-        hidden={!dirty}
-      >
-        <span className="text-sm">Unsaved changes</span>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => (setS(stripResponse(initial)), setTmdbKey(''), setOs(emptyOs))}
-          >
-            Reset
-          </Button>
-          <Button size="sm" type="submit" variant="primary" loading={save.isPending}>
-            Save
-          </Button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function stripResponse(r: SettingsResponse): ServerSettings {
-  const {
-    tmdbApiKeySet: _t,
-    openSubtitlesApiKeySet: _k,
-    openSubtitlesUsername: _u,
-    openSubtitlesPasswordSet: _p,
-    ...rest
-  } = r;
-  return rest;
-}
-
-function Logs() {
+export function Logs() {
   const [level, setLevel] = useState('info');
   const [text, setText] = useState('');
   const q = useDebounced(text.trim(), 300);
