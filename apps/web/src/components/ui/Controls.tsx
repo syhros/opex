@@ -119,12 +119,12 @@ export function Field({ label, hint, children, htmlFor }: { label: string; hint?
 export function SettingRow({ title, description, children, htmlFor }: { title: string; description?: ReactNode; children: ReactNode; htmlFor?: string }) {
   return (
     // Wraps on narrow screens: the control drops under its label rather than squeezing it.
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
-      <div className="min-w-0 flex-1 basis-52">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5" data-setting-row>
+      <div className="min-w-0 flex-1 basis-28">
         <label htmlFor={htmlFor} className="block text-base font-medium">
           {title}
         </label>
-        {description ? <p className="text-sm text-fg-2">{description}</p> : null}
+        {description ? <div className="text-sm text-fg-2">{description}</div> : null}
       </div>
       <div className="max-w-full shrink-0">{children}</div>
     </div>

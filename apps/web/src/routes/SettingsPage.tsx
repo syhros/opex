@@ -1,11 +1,11 @@
 /**
  * Settings: one page for your own settings and, for admins, the server's. A sidebar lists the
- * sections (a row of chips on phones); each section's settings sit in cards with their notes
- * on the left. Your settings save as you change them; server settings wait for the save bar.
+ * sections and searches every setting (a row of chips on phones); each section's settings sit
+ * in cards with their notes on the left. Your settings save as you change them; server settings wait for the save bar.
  */
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Download, LogOut } from 'lucide-react';
+import { Download, LogOut, Search } from 'lucide-react';
 import { QUALITY_OPTIONS, languageName, type UserPrefs } from '@opex/shared';
 import { cn } from '@/lib/cn';
 import { useDocumentTitle } from '@/lib/hooks';
@@ -16,13 +16,14 @@ import { useLogout, useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
 import { useAttention } from '@/queries/admin';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Segmented, Select, SettingRow, Switch, chipClass } from '@/components/ui/Controls';
-import { PAGE_WIDTH, SaveBar, SettingCells, SettingsSection } from '@/components/ui/Settings';
+import { SaveBar, SettingCells, SettingsSection } from '@/components/ui/Settings';
 import { Skeleton } from '@/components/ui/States';
 import { FriendsTab } from '@/routes/friends/FriendsTab';
 import { DownloadsDraftProvider, useDownloadsDraft } from '@/routes/settings/downloadsDraft';
 import { ServerDraftProvider, useOptionalServerDraft } from '@/routes/settings/serverDraft';
 import {
   SERVER_SECTIONS,
+  SETTINGS_INDEX,
   USER_SECTIONS,
   isServerSection,
   sectionMeta,
@@ -47,12 +48,13 @@ export function SettingsPage() {
   useDocumentTitle(`${meta.label} · Settings`);
 
   const page = (
-    // lg:-mb-12 cancels the shell's bottom padding, so the save bar can sit flush on the bottom edge.
-    <div className={cn(PAGE_WIDTH, 'pt-[calc(var(--safe-top)+1.25rem)] lg:-mb-12 lg:pt-8')}>
-      <div className="lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10">
-        <SettingsNav current={section} isAdmin={isAdmin} />
-        {/* At least a screen tall, so the save bar sits at the bottom of the screen even under a short section. */}
-        <div className="flex min-w-0 flex-col lg:min-h-[calc(100dvh-var(--topnav-h)-2rem)]">
+    // lg:-mb-12 cancels the shell's bottom padding, so the sidebar runs to the bottom of the
+    // screen and the save bar sits flush on it.
+    <div className="pt-[calc(var(--safe-top)+1.25rem)] lg:-mb-12 lg:flex lg:pt-0">
+      <SettingsNav current={section} isAdmin={isAdmin} />
+      {/* At least a screen tall, so the save bar sits at the bottom of the screen even under a short section. */}
+      <div className="page-gutter flex min-w-0 flex-1 flex-col lg:min-h-[calc(100dvh-var(--topnav-h))] lg:pt-8">
+        <div className="mx-auto flex w-full max-w-[100rem] flex-1 flex-col" data-settings-content>
           <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm text-fg-2">{server ? 'Server · admin' : 'You'}</p>
@@ -106,8 +108,100 @@ function DraftSaveBar() {
   );
 }
 
+interface SearchHit {
+  section: SectionId;
+  title: string;
+  terms?: string;
+}
+
+/** Settings whose name, section or extra words hold every word typed, best matches first. */
+function searchSettings(q: string, isAdmin: boolean): SearchHit[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const sections = [...USER_SECTIONS, ...(isAdmin ? SERVER_SECTIONS : [])];
+  const all: SearchHit[] = [
+    ...sections.map((x) => ({ section: x.id, title: x.label })),
+    ...SETTINGS_INDEX.filter((e) => isAdmin || !isServerSection(e.section)),
+  ];
+  const first = words[0]!;
+  return all
+    .filter((e) => {
+      const hay = `${e.title} ${e.terms ?? ''} ${sectionMeta(e.section).label}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    })
+    .map((e) => ({ e, rank: e.title.toLowerCase().startsWith(first) ? 0 : e.title.toLowerCase().includes(first) ? 1 : 2 }))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, 12)
+    .map((x) => x.e);
+}
+
+/**
+ * Scrolls to the setting called `title` once its section has rendered (server sections load
+ * on demand) and lights it up for a moment.
+ */
+function revealSetting(title: string) {
+  const want = title.toLowerCase();
+  let tries = 0;
+  const find = () => {
+    const root = document.querySelector('[data-settings-content]');
+    if (!root) return null;
+    const els = root.querySelectorAll<HTMLElement>(
+      'section h2, section label, section p, section legend, section button, section [aria-label]',
+    );
+    for (const el of els) {
+      const label = (el.getAttribute('aria-label') ?? '').toLowerCase();
+      const text = (el.textContent ?? '').trim().toLowerCase();
+      if (text.startsWith(want) || label.startsWith(want)) return el;
+    }
+    return null;
+  };
+  const tick = () => {
+    const el = find();
+    if (!el) {
+      if (tries++ < 30) window.setTimeout(tick, 100);
+      return;
+    }
+    const target = el.closest<HTMLElement>('[data-setting-row], section') ?? el;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.classList.remove('settings-flash');
+    void target.offsetWidth; // restart the animation
+    target.classList.add('settings-flash');
+    window.setTimeout(() => target.classList.remove('settings-flash'), 1900);
+  };
+  tick();
+}
+
 function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolean }) {
   const me = useMe();
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const hits = useMemo(() => searchSettings(q, isAdmin), [q, isAdmin]);
+  const searching = q.trim().length > 0;
+
+  // "/" searches settings here (the top bar's search is hidden on this page).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const pick = (hit: SearchHit) => {
+    setQ('');
+    setActive(0);
+    const isSection = !SETTINGS_INDEX.includes(hit as (typeof SETTINGS_INDEX)[number]);
+    void navigate({ to: '/settings', search: { section: hit.section } }).then(() => {
+      if (isSection) window.scrollTo({ top: 0, behavior: 'smooth' });
+      else revealSetting(hit.title);
+    });
+  };
+
   const link = (id: SectionId, label: string, extra?: ReactNode) => (
     <Link
       key={id}
@@ -115,7 +209,7 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
       search={{ section: id }}
       aria-current={current === id ? 'page' : undefined}
       className={cn(
-        'flex h-9 items-center justify-between gap-2 rounded-md px-3 text-sm',
+        'flex h-[34px] items-center justify-between gap-2 rounded-md px-3 text-sm',
         current === id ? 'bg-bg-3 font-semibold text-fg-0' : 'text-fg-1 hover:bg-bg-2 hover:text-fg-0',
       )}
     >
@@ -128,44 +222,105 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
       {label}
     </Link>
   );
-  const groupLabel = 'px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-fg-2';
+  const groupLabel = 'px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-2';
   return (
-    <nav aria-label="Settings sections" className="mb-6 lg:sticky lg:top-[calc(var(--topnav-h)+2rem)] lg:mb-0 lg:self-start">
-      <div className="mb-4 flex items-center gap-3 lg:px-1">
+    <nav
+      aria-label="Settings"
+      className="page-gutter mb-6 flex flex-col gap-4 lg:sticky lg:top-[var(--topnav-h)] lg:mb-0 lg:h-[calc(100dvh-var(--topnav-h))] lg:w-[248px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-r lg:border-line-1 lg:bg-bg-1 lg:px-3.5 lg:py-7"
+    >
+      <div className="flex items-center gap-3 lg:px-1.5">
         <span className="grid size-10 shrink-0 place-items-center rounded-pill bg-bg-3 text-lg font-bold uppercase">
           {me.data?.username.slice(0, 1)}
         </span>
         <div className="min-w-0">
-          <p className="truncate font-semibold">{me.data?.username}</p>
-          <p className="text-xs text-fg-2">{isAdmin ? 'Administrator' : 'Member'}</p>
+          <p className="text-[15px] font-semibold">Settings</p>
+          <p className="truncate text-xs text-fg-2">
+            {me.data?.username} · {isAdmin ? 'Administrator' : 'Member'}
+          </p>
         </div>
       </div>
 
-      {/* Phones and tablets: every section as a scrolling row of chips. */}
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:hidden">
-        {USER_SECTIONS.map((s) => chip(s.id, s.label))}
-        {isAdmin ? (
-          <>
-            <span className="mx-1 w-px shrink-0 self-stretch bg-line-2" aria-hidden />
-            {SERVER_SECTIONS.map((s) => chip(s.id, s.label))}
-          </>
-        ) : null}
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-2" aria-hidden />
+        <input
+          ref={input}
+          type="search"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActive((i) => Math.min(i + 1, hits.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActive((i) => Math.max(i - 1, 0));
+            } else if (e.key === 'Enter' && hits[active]) {
+              e.preventDefault();
+              pick(hits[active]);
+            } else if (e.key === 'Escape') setQ('');
+          }}
+          placeholder="Search settings"
+          aria-label="Search settings"
+          aria-controls="settings-search-results"
+          data-testid="settings-search"
+          className="h-9 w-full rounded-md border border-line-2 bg-bg-2 pr-3 pl-9 text-sm outline-none focus:border-accent"
+        />
       </div>
 
-      <div className="hidden flex-col gap-5 lg:flex">
-        <div className="flex flex-col gap-0.5">
-          <p className={groupLabel}>You</p>
-          {USER_SECTIONS.map((s) => link(s.id, s.label))}
-        </div>
-        {isAdmin ? (
-          <div className="flex flex-col gap-0.5">
-            <p className={cn(groupLabel, 'flex justify-between')}>
-              Server <span className="font-medium normal-case tracking-normal text-fg-3">Admin</span>
-            </p>
-            {SERVER_SECTIONS.map((s) => link(s.id, s.label, s.id === 'attention' ? <AttentionCount /> : null))}
+      {searching ? (
+        <ul id="settings-search-results" className="flex flex-col gap-0.5" data-testid="settings-search-results">
+          {hits.length === 0 ? <li className="px-3 py-2 text-sm text-fg-2">No settings match.</li> : null}
+          {hits.map((h, i) => (
+            <li key={`${h.section}-${h.title}`}>
+              <button
+                type="button"
+                onClick={() => pick(h)}
+                onMouseEnter={() => setActive(i)}
+                className={cn(
+                  'flex w-full flex-col items-start rounded-md px-3 py-1.5 text-left',
+                  i === active ? 'bg-bg-3' : 'hover:bg-bg-2',
+                )}
+              >
+                <span className="text-sm text-fg-0">{h.title}</span>
+                <span className="text-xs text-fg-2">{sectionMeta(h.section).label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          {/* Phones and tablets: every section as a scrolling row of chips. */}
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:hidden">
+            {USER_SECTIONS.map((x) => chip(x.id, x.label))}
+            {isAdmin ? (
+              <>
+                <span className="mx-1 w-px shrink-0 self-stretch bg-line-2" aria-hidden />
+                {SERVER_SECTIONS.map((x) => chip(x.id, x.label))}
+              </>
+            ) : null}
           </div>
-        ) : null}
-        <SignOut className="mt-1" />
+
+          <div className="hidden flex-col gap-5 lg:flex">
+            <div className="flex flex-col gap-0.5">
+              <p className={groupLabel}>You</p>
+              {USER_SECTIONS.map((x) => link(x.id, x.label))}
+            </div>
+            {isAdmin ? (
+              <div className="flex flex-col gap-0.5">
+                <p className={cn(groupLabel, 'flex justify-between')}>
+                  Server <span className="font-medium normal-case tracking-normal text-fg-3">Admin</span>
+                </p>
+                {SERVER_SECTIONS.map((x) => link(x.id, x.label, x.id === 'attention' ? <AttentionCount /> : null))}
+              </div>
+            ) : null}
+          </div>
+        </>
+      )}
+      <div className="mt-auto hidden pt-2 lg:block">
+        <SignOut />
       </div>
     </nav>
   );
@@ -305,10 +460,10 @@ function UserSection({ id }: { id: UserSectionId }) {
       return (
         <>
           <SettingsSection title="Look" description="Size, colour and position. The preview shows the result.">
-            <div className="grid grid-cols-1 gap-4 py-4 md:grid-cols-2 md:items-start">
-              <SubtitlePreview style={prefs.subtitleStyle} />
-              <SubtitleStyleControls style={prefs.subtitleStyle} onChange={setStyle} />
+            <div className="py-4">
+              <SubtitlePreview style={prefs.subtitleStyle} className="aspect-video max-h-80 w-full xl:aspect-[21/9]" />
             </div>
+            <SubtitleStyleControls style={prefs.subtitleStyle} onChange={setStyle} divided />
           </SettingsSection>
           <SettingsSection title="Styled subtitles" description="Anime and fansub subtitles often carry their own fonts and positions.">
             <SettingRow
@@ -375,10 +530,10 @@ function UserSection({ id }: { id: UserSectionId }) {
   }
 }
 
-export function SubtitlePreview({ style }: { style: UserPrefs['subtitleStyle'] }) {
+export function SubtitlePreview({ style, className }: { style: UserPrefs['subtitleStyle']; className?: string }) {
   return (
     <div
-      className="relative aspect-video overflow-hidden rounded-md"
+      className={cn('relative overflow-hidden rounded-md', className ?? 'aspect-video')}
       style={{ background: 'linear-gradient(135deg, #2b3a4a 0%, #4a3b2b 50%, #1d2a22 100%)' }}
       aria-label="Subtitle preview"
       role="img"

@@ -5,6 +5,7 @@
  * Server changes wait for the save bar, which stays pinned to the bottom while there are any.
  */
 import { Children, type ReactNode } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from './Button';
 
@@ -21,11 +22,14 @@ export function SettingsSection({
   className,
   bare,
   testId,
+  action,
 }: {
   title: string;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** A button for the whole section (Add library, Invite a friend), under its notes. */
+  action?: ReactNode;
   /** The content draws its own surface (a list, a panel) instead of sitting in a card. */
   bare?: boolean;
   testId?: string;
@@ -34,13 +38,14 @@ export function SettingsSection({
     <section
       data-testid={testId}
       className={cn(
-        'grid grid-cols-1 gap-3 border-t border-line-1 py-6 first:border-t-0 first:pt-0 xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-8',
+        'grid grid-cols-1 gap-3 border-t border-line-1 py-6 first:border-t-0 first:pt-0 xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-8 2xl:grid-cols-[15rem_minmax(0,1fr)] 2xl:gap-12',
         className,
       )}
     >
       <div className="xl:pt-3">
         <h2 className="text-base font-semibold">{title}</h2>
         {description ? <p className="mt-1 text-sm text-fg-2">{description}</p> : null}
+        {action ? <div className="mt-3 flex flex-wrap gap-2">{action}</div> : null}
       </div>
       <div className={bare ? 'min-w-0' : SETTINGS_CARD}>{children}</div>
     </section>
@@ -67,6 +72,54 @@ export function SettingCells({ children }: { children: ReactNode }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * A setting whose control is wide (an address, a key, a path): its label takes the left half
+ * of the row and the control fills the right half, lined up with the cells above and below.
+ */
+export function SplitRow({
+  title,
+  description,
+  htmlFor,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="-mx-4 grid grid-cols-1 divide-line-1 md:grid-cols-2 md:divide-x" data-setting-row>
+      <div className="min-w-0 px-4 pt-3.5 md:py-3.5">
+        <label htmlFor={htmlFor} className="block text-base font-medium">
+          {title}
+        </label>
+        {description ? <div className="text-sm text-fg-2">{description}</div> : null}
+      </div>
+      <div className="flex min-w-0 items-center px-4 pt-2 pb-3.5 md:py-3.5">
+        <div className="w-full">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "A key is set" in the accent colour with a tick (and how to replace it), or the hint for
+ * when nothing is set yet. For API keys and passwords, which are never sent back to the page.
+ */
+export function SecretStatus({ set, setText, unsetText }: { set: boolean; setText: string; unsetText: ReactNode }) {
+  return set ? (
+    <>
+      <span className="inline-flex items-center gap-1 font-medium text-accent-text">
+        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+        {setText}
+      </span>{' '}
+      Type a new one to replace it.
+    </>
+  ) : (
+    <>{unsetText}</>
   );
 }
 

@@ -22,7 +22,7 @@ function Where({ path, free }: { path: string; free: number | null }) {
 }
 
 /**
- * Settings → Storage & logs. Moving the cache isn't part of the settings form: it starts
+ * Settings → Library & storage → Storage. Moving the cache isn't part of the settings form: it starts
  * straight away and runs in the background, with its progress shown here. `children` are
  * extra rows (the cache limit, which is).
  */

@@ -122,6 +122,8 @@ function TopNav() {
   const [scrolled, setScrolled] = useState(false);
   const [q, setQ] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  // Settings has its own search (for settings) in its sidebar, so this one steps aside there.
+  const onSettings = useRouterState({ select: (st) => st.location.pathname.startsWith('/settings') });
   // Desktop app: F (or F11) toggles full screen for the whole window; the player has its own F.
   const desktopFs = useDesktopFullScreen();
   useEffect(() => {
@@ -147,9 +149,10 @@ function TopNav() {
   // "/" focuses search on desktop
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!inputRef.current) return;
       if (e.key === '/' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault();
-        inputRef.current?.focus();
+        inputRef.current.focus();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -200,6 +203,7 @@ function TopNav() {
       <div className="flex-1" />
       {/* Moves down out of the way of the desktop app's window buttons while they show. */}
       <div data-caption-dodge className="flex items-center gap-4">
+      {onSettings ? null : (
       <form role="search" onSubmit={submit} className="relative w-72">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-2" aria-hidden />
         <input
@@ -215,6 +219,7 @@ function TopNav() {
           className="h-10 w-full rounded-pill border border-line-2 bg-bg-2/80 pr-4 pl-9 text-sm outline-none focus:border-accent"
         />
       </form>
+      )}
       {desktopFs ? (
         <button
           type="button"

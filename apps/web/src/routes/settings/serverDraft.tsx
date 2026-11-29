@@ -1,6 +1,6 @@
 /**
  * Unsaved server settings, shared by every server section of the Settings page (Transcoding,
- * Library & metadata, OpenSubtitles, Remote access, Storage). Moving between sections keeps
+ * Library & storage, OpenSubtitles, Remote access). Moving between sections keeps
  * the changes; the save bar saves all of them at once.
  */
 import { createContext, useContext, useState, type ReactNode } from 'react';

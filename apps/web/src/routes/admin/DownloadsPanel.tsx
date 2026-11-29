@@ -12,7 +12,7 @@ import { useDownloads, useDownloadSettings, useTestDownloads } from '@/queries/d
 import { DownloadCard } from '@/components/downloads/DownloadStatus';
 import { Button } from '@/components/ui/Button';
 import { Select, SettingRow, Switch } from '@/components/ui/Controls';
-import { SettingCells, SettingsSection } from '@/components/ui/Settings';
+import { SecretStatus, SettingCells, SettingsSection, SplitRow } from '@/components/ui/Settings';
 import { SEARCH_PROVIDERS, TORRENT_CLIENTS } from '@opex/shared';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useDownloadsDraft, type DownloadsDraft } from '@/routes/settings/downloadsDraft';
@@ -118,9 +118,11 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
     <SettingRow
       title="Password"
       description={
-        client.user
-          ? `Leave empty if ${client.label} lets this computer in without one.`
-          : 'The web UI password.'
+        <SecretStatus
+          set={initial.qbitPasswordSet}
+          setText="A password is set."
+          unsetText={client.user ? `Empty if ${client.label} lets this computer in without one.` : 'The web UI password.'}
+        />
       }
       htmlFor="dl-qbit-pass"
     >
@@ -157,42 +159,38 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
             ))}
           </Select>
         </SettingRow>
-        <SettingCells>
-          <SettingRow
-            title="Address"
-            description={`Where ${provider.label}’s web page opens.`}
-            htmlFor="dl-prowlarr-url"
-          >
-            <input
-              id="dl-prowlarr-url"
-              className="field w-56"
-              value={jackett ? s.jackettUrl : s.prowlarrUrl}
-              onChange={(e) => set(jackett ? 'jackettUrl' : 'prowlarrUrl', e.target.value)}
-              placeholder={`http://127.0.0.1:${provider.port}`}
+        <SplitRow title="Address" description={`Where ${provider.label}’s web page opens.`} htmlFor="dl-prowlarr-url">
+          <input
+            id="dl-prowlarr-url"
+            className="field w-full"
+            value={jackett ? s.jackettUrl : s.prowlarrUrl}
+            onChange={(e) => set(jackett ? 'jackettUrl' : 'prowlarrUrl', e.target.value)}
+            placeholder={`http://127.0.0.1:${provider.port}`}
+          />
+        </SplitRow>
+        <SplitRow
+          title="API key"
+          description={
+            <SecretStatus
+              set={keySet}
+              setText="A key is set."
+              unsetText={
+                jackett ? 'Jackett’s dashboard, top right: API Key.' : 'Prowlarr → Settings → General → API Key.'
+              }
             />
-          </SettingRow>
-          <SettingRow
-            title="API key"
-            description={
-              keySet
-                ? 'A key is set. Enter a new one to replace it.'
-                : jackett
-                  ? 'Jackett’s dashboard, top right: API Key.'
-                  : 'Prowlarr → Settings → General → API Key.'
-            }
-            htmlFor="dl-prowlarr-key"
-          >
-            <input
-              id="dl-prowlarr-key"
-              className="field w-56 font-mono text-xs"
-              type="password"
-              autoComplete="off"
-              value={searchKey}
-              onChange={(e) => setSearchKey(e.target.value)}
-              placeholder={keySet ? '••••••••' : ''}
-            />
-          </SettingRow>
-        </SettingCells>
+          }
+          htmlFor="dl-prowlarr-key"
+        >
+          <input
+            id="dl-prowlarr-key"
+            className="field w-full font-mono text-xs"
+            type="password"
+            autoComplete="off"
+            value={searchKey}
+            onChange={(e) => setSearchKey(e.target.value)}
+            placeholder={keySet ? '••••••••' : ''}
+          />
+        </SplitRow>
       </SettingsSection>
 
       <SettingsSection title="Torrent client" description="The app that downloads what you pick.">
@@ -224,19 +222,19 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
             />
           </SettingRow>
         </SettingCells>
-        <SettingRow
+        <SplitRow
           title="Web UI address"
           description={`${client.label}’s web interface; turn it on in its settings.`}
           htmlFor="dl-qbit-url"
         >
           <input
             id="dl-qbit-url"
-            className="field w-56"
+            className="field w-full"
             value={s.qbitUrl}
             onChange={(e) => set('qbitUrl', e.target.value)}
             placeholder={`http://127.0.0.1:${client.port}`}
           />
-        </SettingRow>
+        </SplitRow>
         {client.user ? (
           <SettingCells>
             <SettingRow title="User name" htmlFor="dl-qbit-user">
@@ -283,7 +281,7 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
         <SettingCells>
           <SettingRow
             title="Films"
-            description="Each new film gets its own folder here."
+            description="Each new film gets a folder here."
             htmlFor="dl-movies"
           >
             <Select
@@ -304,7 +302,7 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
           </SettingRow>
           <SettingRow
             title="TV"
-            description="New shows get a folder here; shows you have keep theirs."
+            description="New shows get a folder; yours keep theirs."
             htmlFor="dl-shows"
           >
             <Select
@@ -324,28 +322,28 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
             </Select>
           </SettingRow>
         </SettingCells>
-        <SettingRow
+        <SplitRow
           title="Path mapping"
           description={`Only when ${client.label} sees the disk under another path than opex (opex in Docker, ${client.label} on the host). Leave empty otherwise.`}
           htmlFor="dl-remote"
         >
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col gap-2">
             <input
               id="dl-remote"
-              className="field w-56"
+              className="field w-full"
               placeholder={`${client.label}’s path, e.g. D:\\Media`}
               value={s.remotePathPrefix}
               onChange={(e) => set('remotePathPrefix', e.target.value)}
             />
             <input
               aria-label="opex’s path"
-              className="field w-56"
+              className="field w-full"
               placeholder="opex’s path, e.g. /media"
               value={s.localPathPrefix}
               onChange={(e) => set('localPathPrefix', e.target.value)}
             />
           </div>
-        </SettingRow>
+        </SplitRow>
       </SettingsSection>
 
       <SettingsSection

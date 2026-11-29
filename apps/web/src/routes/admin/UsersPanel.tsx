@@ -10,6 +10,7 @@ import { useLibraries } from '@/queries/items';
 import { useCreateUser, useDeleteUser, useUpdateUser, useUsers } from '@/queries/users';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Field, Switch } from '@/components/ui/Controls';
+import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 
@@ -30,19 +31,22 @@ export function UsersPanel() {
   const libraries = libs.data ?? [];
 
   return (
-    <div className="flex flex-col gap-4 pb-24">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-fg-2">Everyone who can sign in to this server. Choose which libraries each person sees.</p>
-        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')} data-testid="add-user">
+    <SettingsSection
+      title="People"
+      description="Everyone who can sign in to this server. Choose which libraries each person sees."
+      action={
+        <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')} data-testid="add-user">
           Add user
         </Button>
-      </div>
+      }
+      bare
+    >
       {users.isPending ? (
         <Skeleton className="h-40" />
       ) : users.isError ? (
         <ErrorState error={users.error} onRetry={() => void users.refetch()} />
       ) : (
-        <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-1" data-testid="user-list">
+        <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1" data-testid="user-list">
           {users.data.map((u) => (
             <li key={u.id} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -103,7 +107,7 @@ export function UsersPanel() {
       >
         {null}
       </Dialog>
-    </div>
+    </SettingsSection>
   );
 }
 

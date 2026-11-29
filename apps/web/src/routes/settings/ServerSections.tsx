@@ -9,10 +9,10 @@ import { api, errorMessage } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/Button';
 import { Select, SettingRow, Switch } from '@/components/ui/Controls';
-import { SettingCells, SettingsSection } from '@/components/ui/Settings';
+import { SecretStatus, SettingCells, SettingsSection, SplitRow } from '@/components/ui/Settings';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { MissingSubtitlesPanel } from '@/components/subtitles/MissingSubtitlesPanel';
-import { Attention, Dashboard, Libraries, Logs, useRunAdminAction } from '@/routes/admin/AdminPanels';
+import { Attention, Dashboard, Libraries, Logs, PlexImportSection, useRunAdminAction } from '@/routes/admin/AdminPanels';
 import { DownloadsPanel } from '@/routes/admin/DownloadsPanel';
 import { RemoteAccess } from '@/routes/admin/RemoteAccess';
 import { SharingPanel } from '@/routes/admin/SharingPanel';
@@ -26,7 +26,13 @@ export function ServerSection({ id }: { id: ServerSectionId }) {
     case 'overview':
       return <Dashboard />;
     case 'libraries':
-      return <Libraries />;
+      return (
+        <>
+          <Libraries />
+          <WithDraft render={(d) => <LibraryMetadata d={d} />} />
+          <PlexImportSection />
+        </>
+      );
     case 'users':
       return <UsersPanel />;
     case 'sharing':
@@ -37,14 +43,16 @@ export function ServerSection({ id }: { id: ServerSectionId }) {
       return <DownloadsPanel />;
     case 'transcoding':
       return <WithDraft render={(d) => <Transcoding d={d} />} />;
-    case 'metadata':
-      return <WithDraft render={(d) => <LibraryMetadata d={d} />} />;
     case 'opensubtitles':
       return <WithDraft render={(d) => <OpenSubtitles d={d} />} />;
     case 'remote':
       return <WithDraft render={(d) => <RemoteSecurity d={d} />} />;
-    case 'storage':
-      return <WithDraft render={(d) => <Storage d={d} />} />;
+    case 'logs':
+      return (
+        <SettingsSection title="Server log" description="Newest at the bottom. Pick a level to see less, or filter by any word." bare>
+          <Logs />
+        </SettingsSection>
+      );
   }
 }
 
@@ -63,15 +71,15 @@ function Transcoding({ d }: { d: ServerDraft }) {
         title="Encoding"
         description="How opex converts a video when a device can’t play the file as it is."
       >
+        <SettingRow title="Hardware acceleration" description="Uses the graphics card (NVENC/NVDEC), falling back to the CPU.">
+          <Switch
+            label="Hardware acceleration"
+            checked={s.hardwareAcceleration}
+            onCheckedChange={(v) => set('hardwareAcceleration', v)}
+          />
+        </SettingRow>
         <SettingCells>
-          <SettingRow title="Hardware acceleration" description="NVENC/NVDEC, falling back to the CPU.">
-            <Switch
-              label="Hardware acceleration"
-              checked={s.hardwareAcceleration}
-              onCheckedChange={(v) => set('hardwareAcceleration', v)}
-            />
-          </SettingRow>
-          <SettingRow title="Encoder preset" htmlFor="st-preset">
+          <SettingRow title="Encoder preset" description="Speed or quality." htmlFor="st-preset">
             <Select
               id="st-preset"
               value={s.encoderPreset}
@@ -201,24 +209,34 @@ function LibraryMetadata({ d }: { d: ServerDraft }) {
             />
           </SettingRow>
         </SettingCells>
-        <SettingRow
+        <SplitRow
           title="TMDB API key"
           description={
-            initial.tmdbApiKeySet ? 'A key is set. Enter a new one to replace it.' : 'No key set: matching is off.'
+            <SecretStatus set={initial.tmdbApiKeySet} setText="A key is set." unsetText="No key set: matching is off." />
           }
           htmlFor="st-tmdb"
         >
           <input
             id="st-tmdb"
-            className="field w-56 font-mono text-xs"
+            className="field w-full font-mono text-xs"
             type="password"
             autoComplete="off"
             value={d.tmdbKey}
             onChange={(e) => d.setTmdbKey(e.target.value)}
             placeholder={initial.tmdbApiKeySet ? '••••••••' : ''}
           />
-        </SettingRow>
+        </SplitRow>
       </SettingsSection>
+
+      <StorageSection>
+        <SettingRow
+          title="Cache limit (GB)"
+          description="Room for converted streams. Past it, the ones nobody is watching are cleared, oldest first."
+          htmlFor="st-cache"
+        >
+          <input id="st-cache" {...d.num('cacheLimitGb', 1, 2000)} />
+        </SettingRow>
+      </StorageSection>
     </>
   );
 }
@@ -237,23 +255,23 @@ function OpenSubtitles({ d }: { d: ServerDraft }) {
         title="Account"
         description="A free API key from opensubtitles.com (API consumers). An account is optional: it raises the daily downloads from about 5 to 20."
       >
-        <SettingRow
+        <SplitRow
           title="API key"
-          description={ready ? 'A key is set. Enter a new one to replace it.' : 'No key set: subtitle downloads are off.'}
+          description={<SecretStatus set={ready} setText="A key is set." unsetText="No key set: subtitle downloads are off." />}
           htmlFor="st-os-key"
         >
           <input
             id="st-os-key"
-            className="field w-56 font-mono text-xs"
+            className="field w-full font-mono text-xs"
             type="password"
             autoComplete="off"
             value={os.apiKey}
             onChange={(e) => setOs({ ...os, apiKey: e.target.value })}
             placeholder={ready ? '••••••••' : ''}
           />
-        </SettingRow>
+        </SplitRow>
         <SettingCells>
-          <SettingRow title="Username" htmlFor="st-os-user">
+          <SettingRow title="Username" description="Optional." htmlFor="st-os-user">
             <input
               id="st-os-user"
               className="field w-40"
@@ -262,7 +280,13 @@ function OpenSubtitles({ d }: { d: ServerDraft }) {
               onChange={(e) => setOs({ ...os, username: e.target.value })}
             />
           </SettingRow>
-          <SettingRow title="Password" htmlFor="st-os-pass">
+          <SettingRow
+            title="Password"
+            description={
+              <SecretStatus set={initial.openSubtitlesPasswordSet} setText="A password is set." unsetText="Optional." />
+            }
+            htmlFor="st-os-pass"
+          >
             <input
               id="st-os-pass"
               className="field w-40"
@@ -277,15 +301,15 @@ function OpenSubtitles({ d }: { d: ServerDraft }) {
       </SettingsSection>
 
       <SettingsSection title="What to fetch" description="Which subtitles opex picks when it downloads them.">
+        <SettingRow title="Languages" description="Two-letter codes, in order of preference, e.g. en,fr" htmlFor="st-os-langs">
+          <input
+            id="st-os-langs"
+            className="field w-32"
+            value={s.subtitleLanguages}
+            onChange={(e) => set('subtitleLanguages', e.target.value)}
+          />
+        </SettingRow>
         <SettingCells>
-          <SettingRow title="Languages" description="Two-letter codes, e.g. en,fr" htmlFor="st-os-langs">
-            <input
-              id="st-os-langs"
-              className="field w-32"
-              value={s.subtitleLanguages}
-              onChange={(e) => set('subtitleLanguages', e.target.value)}
-            />
-          </SettingRow>
           <SettingRow title="Format" htmlFor="st-os-fmt">
             <Select
               id="st-os-fmt"
@@ -390,25 +414,6 @@ function RemoteSecurity({ d }: { d: ServerDraft }) {
             onCheckedChange={(v) => set('trustTailscaleHeaders', v)}
           />
         </SettingRow>
-      </SettingsSection>
-    </>
-  );
-}
-
-function Storage({ d }: { d: ServerDraft }) {
-  return (
-    <>
-      <StorageSection>
-        <SettingRow
-          title="Cache limit (GB)"
-          description="Room for transcoded streams. Past it, the streams nobody is watching are cleared, oldest first."
-          htmlFor="st-cache"
-        >
-          <input id="st-cache" {...d.num('cacheLimitGb', 1, 2000)} />
-        </SettingRow>
-      </StorageSection>
-      <SettingsSection title="Logs" description="What the server has been doing, newest at the bottom." bare>
-        <Logs />
       </SettingsSection>
     </>
   );

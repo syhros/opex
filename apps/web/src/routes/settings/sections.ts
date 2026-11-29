@@ -9,16 +9,15 @@ export const USER_SECTIONS = [
 
 export const SERVER_SECTIONS = [
   { id: 'overview', label: 'Overview', description: 'What the server is doing right now.' },
-  { id: 'libraries', label: 'Libraries', description: 'The folders opex scans for films and TV.' },
+  { id: 'libraries', label: 'Library & storage', description: 'The folders opex scans, how titles are matched, and where opex keeps its data.' },
   { id: 'users', label: 'Users', description: 'Who can sign in, and which libraries each person sees.' },
   { id: 'sharing', label: 'Friends & sharing', description: 'Friends’ servers you watch, and who can watch yours.' },
   { id: 'attention', label: 'Needs attention', description: 'Files opex couldn’t match or read.' },
   { id: 'downloads', label: 'Downloads', description: 'Release search, the torrent client and where downloads go.' },
   { id: 'transcoding', label: 'Transcoding', description: 'Converting video for devices that can’t play a file as it is.' },
-  { id: 'metadata', label: 'Library & metadata', description: 'Scanning, when something counts as watched, and TMDB.' },
   { id: 'opensubtitles', label: 'OpenSubtitles', description: 'Downloading subtitles your files don’t have.' },
   { id: 'remote', label: 'Remote access & security', description: 'Reaching opex away from home, and signing in.' },
-  { id: 'storage', label: 'Storage & logs', description: 'Where opex keeps its data, and what the server has been doing.' },
+  { id: 'logs', label: 'Logs', description: 'What the server has been doing.' },
 ] as const;
 
 export type UserSectionId = (typeof USER_SECTIONS)[number]['id'];
@@ -26,6 +25,12 @@ export type ServerSectionId = (typeof SERVER_SECTIONS)[number]['id'];
 export type SectionId = UserSectionId | ServerSectionId;
 
 export const SECTION_IDS: readonly SectionId[] = [...USER_SECTIONS, ...SERVER_SECTIONS].map((s) => s.id);
+
+/** Sections that were merged into others (old links keep working). */
+export const SECTION_ALIASES: Record<string, SectionId> = {
+  metadata: 'libraries',
+  storage: 'libraries',
+};
 
 export function isServerSection(id: SectionId): id is ServerSectionId {
   return SERVER_SECTIONS.some((s) => s.id === id);
@@ -44,5 +49,73 @@ export const ADMIN_TAB_SECTION: Record<string, ServerSectionId> = {
   attention: 'attention',
   downloads: 'downloads',
   settings: 'transcoding',
-  logs: 'storage',
+  logs: 'logs',
 };
+
+/**
+ * What "Search settings" finds: every setting's name (and a few other words people might type),
+ * with the section it's in.
+ */
+export const SETTINGS_INDEX: { section: SectionId; title: string; terms?: string }[] = [
+  { section: 'playback', title: 'Audio', terms: 'audio language track' },
+  { section: 'playback', title: 'Subtitles', terms: 'subtitle language track' },
+  { section: 'playback', title: 'When to show subtitles', terms: 'forced always off' },
+  { section: 'playback', title: 'Default quality', terms: 'bitrate resolution' },
+  { section: 'playback', title: 'Autoplay next episode', terms: 'credits countdown' },
+  { section: 'playback', title: 'Skip back', terms: 'seek rewind' },
+  { section: 'playback', title: 'Skip forward', terms: 'seek' },
+  { section: 'subtitles', title: 'Subtitle size', terms: 'font scale bigger smaller' },
+  { section: 'subtitles', title: 'Subtitle font', terms: 'typeface' },
+  { section: 'subtitles', title: 'Subtitle colour', terms: 'color yellow' },
+  { section: 'subtitles', title: 'Subtitle background', terms: 'box' },
+  { section: 'subtitles', title: 'Subtitle edge', terms: 'outline shadow' },
+  { section: 'subtitles', title: 'Subtitle position', terms: 'top bottom height' },
+  { section: 'subtitles', title: 'Styled ASS subtitles', terms: 'anime fansub' },
+  { section: 'appearance', title: 'Theme', terms: 'dark light' },
+  { section: 'friends', title: 'Show friends’ libraries', terms: 'joined separate' },
+  { section: 'friends', title: 'Friends’ servers' },
+  { section: 'experimental', title: 'Stream window', terms: 'discord share' },
+  { section: 'overview', title: 'Now playing', terms: 'streams watching' },
+  { section: 'overview', title: 'Jobs', terms: 'queue thumbnails' },
+  { section: 'overview', title: 'Cache', terms: 'disk space' },
+  { section: 'overview', title: 'Hardware', terms: 'gpu nvenc benchmark' },
+  { section: 'overview', title: 'Backup', terms: 'export' },
+  { section: 'libraries', title: 'Libraries', terms: 'folders add scan' },
+  { section: 'libraries', title: 'Import from Plex', terms: 'watch history' },
+  { section: 'libraries', title: 'Nightly scan time', terms: 'schedule' },
+  { section: 'libraries', title: 'Watch folders for changes', terms: 'new files' },
+  { section: 'libraries', title: 'Mark watched at', terms: 'percent continue' },
+  { section: 'libraries', title: 'Language', terms: 'metadata tmdb' },
+  { section: 'libraries', title: 'Region', terms: 'certification rating' },
+  { section: 'libraries', title: 'TMDB API key', terms: 'metadata' },
+  { section: 'libraries', title: 'Data folder', terms: 'database storage' },
+  { section: 'libraries', title: 'Cache folder', terms: 'move storage' },
+  { section: 'libraries', title: 'Cache limit', terms: 'size gb' },
+  { section: 'users', title: 'People', terms: 'users accounts add user password' },
+  { section: 'sharing', title: 'How friends reach this server', terms: 'tailscale router port' },
+  { section: 'sharing', title: 'Invite a friend', terms: 'share libraries' },
+  { section: 'sharing', title: 'Servers you can watch', terms: 'link invite' },
+  { section: 'attention', title: 'To fix', terms: 'needs attention unmatched fix match missing file' },
+  { section: 'downloads', title: 'Downloads', terms: 'torrents' },
+  { section: 'downloads', title: 'Search with', terms: 'prowlarr jackett indexer' },
+  { section: 'downloads', title: 'Torrent client', terms: 'qbittorrent transmission' },
+  { section: 'downloads', title: 'Download with', terms: 'qbittorrent transmission deluge client' },
+  { section: 'downloads', title: 'Web UI address', terms: 'qbittorrent url' },
+  { section: 'downloads', title: 'Rename and move into the library', terms: 'organize' },
+  { section: 'downloads', title: 'Path mapping', terms: 'docker' },
+  { section: 'transcoding', title: 'Hardware acceleration', terms: 'gpu nvenc' },
+  { section: 'transcoding', title: 'Encoder preset', terms: 'quality speed' },
+  { section: 'transcoding', title: 'Tone mapping', terms: 'hdr' },
+  { section: 'transcoding', title: 'Max simultaneous transcodes', terms: 'streams' },
+  { section: 'transcoding', title: 'Default remote quality', terms: 'bitrate' },
+  { section: 'transcoding', title: 'Trickplay thumbnails', terms: 'seek bar preview' },
+  { section: 'transcoding', title: 'Find TV intros', terms: 'skip intro' },
+  { section: 'transcoding', title: 'Background jobs at once', terms: 'concurrency' },
+  { section: 'opensubtitles', title: 'API key', terms: 'opensubtitles account' },
+  { section: 'opensubtitles', title: 'Languages', terms: 'subtitle languages fetch download' },
+  { section: 'opensubtitles', title: 'Download for new files', terms: 'subtitles automatic' },
+  { section: 'opensubtitles', title: 'Missing subtitles', terms: 'find download all' },
+  { section: 'remote', title: 'Reach opex from anywhere', terms: 'tailscale remote https private address' },
+  { section: 'remote', title: 'Trust Tailscale identity headers', terms: 'sign in passwordless' },
+  { section: 'logs', title: 'Server log', terms: 'logs errors debug' },
+];

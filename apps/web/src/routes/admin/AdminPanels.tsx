@@ -54,34 +54,13 @@ import { HwPanel } from '@/components/HwPanel';
 import { LibraryForm } from '@/components/LibraryForm';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Select, Switch } from '@/components/ui/Controls';
+import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { FixMatchDialog } from '../detail/FixMatchDialog';
 import { PlexImport } from '@/components/PlexImport';
 import { JobsOverview } from './JobsCard';
-
-function Card({
-  title,
-  children,
-  className,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  className?: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <section className={cn('rounded-lg border border-line-2 bg-bg-1 p-4', className)}>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-fg-2">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -106,94 +85,103 @@ export function Dashboard() {
     data.cache.trickplayBytes +
     data.cache.subtitleBytes;
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-      <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-        <Card title={`Now playing (${data.streams.length})`}>
-          {data.streams.length === 0 ? (
-            <p className="py-6 text-center text-sm text-fg-2">Nobody is watching right now.</p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {data.streams.map((s) => (
-                <StreamRow
-                  key={s.sessionId}
-                  s={s}
-                  onKill={() =>
-                    kill.mutate(s.sessionId, {
-                      onSuccess: () => toast({ title: 'Stream stopped' }),
-                      onError: (e) =>
-                        toast({
-                          title: 'Couldn’t stop the stream',
-                          description: errorMessage(e),
-                          variant: 'error',
-                        }),
-                    })
-                  }
-                />
-              ))}
-            </ul>
-          )}
-        </Card>
-        <Card
-          title="Jobs"
-          action={
-            data.jobs.failed > 0 ? (
-              <div className="flex gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={
-                    action.isPending && action.variables?.path === '/api/admin/jobs/retry-failed'
-                  }
-                  onClick={() =>
-                    run('post', '/api/admin/jobs/retry-failed', 'Retrying', 'failed jobs')
-                  }
-                >
-                  Retry failed
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={action.isPending && action.variables?.path === '/api/admin/jobs/failed'}
-                  onClick={() => run('del', '/api/admin/jobs/failed', 'Cleared', 'failed jobs')}
-                >
-                  Clear
-                </Button>
-              </div>
-            ) : null
-          }
-        >
-          <div className="mb-4 grid grid-cols-3 gap-4">
-            <Stat label="Waiting" value={data.jobs.queued.toLocaleString()} />
-            <Stat label="Running" value={data.jobs.running} />
-            <Stat label="Failed" value={data.jobs.failed} />
-          </div>
-          <JobsOverview jobs={data.jobs} />
-          <ScansSection scans={data.scans} />
-        </Card>
-      </div>
-      <div className="flex flex-col gap-4">
-        <Card title="Library">
-          <div className="grid grid-cols-2 gap-4">
-            <Stat label="Films" value={data.library.movies.toLocaleString()} />
-            <Stat label="Shows" value={data.library.shows.toLocaleString()} />
-            <Stat label="Episodes" value={data.library.episodes.toLocaleString()} />
-            <Stat label="Files" value={data.library.files.toLocaleString()} />
-          </div>
-          {/* The same list as the Needs attention tab, so the two counts always agree. */}
-          {attention.data?.length ? (
+    <>
+      <SettingsSection
+        title="Now playing"
+        description="Who’s watching, on what, and whether opex is converting the video for them."
+        bare
+      >
+        {data.streams.length === 0 ? (
+          <p className="rounded-lg border border-line-2 bg-bg-1 px-4 py-6 text-center text-sm text-fg-2">
+            Nobody is watching right now.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {data.streams.map((s) => (
+              <StreamRow
+                key={s.sessionId}
+                s={s}
+                onKill={() =>
+                  kill.mutate(s.sessionId, {
+                    onSuccess: () => toast({ title: 'Stream stopped' }),
+                    onError: (e) =>
+                      toast({
+                        title: 'Couldn’t stop the stream',
+                        description: errorMessage(e),
+                        variant: 'error',
+                      }),
+                  })
+                }
+              />
+            ))}
+          </ul>
+        )}
+      </SettingsSection>
+
+      <SettingsSection
+        title="Library"
+        description="What opex has found in your libraries."
+        action={
+          // The same list as Needs attention, so the two counts always agree.
+          attention.data?.length ? (
             <Link
-              to="/admin"
-              search={{ tab: 'attention' }}
-              replace
-              className="mt-3 block text-sm font-medium text-danger hover:underline"
+              to="/settings"
+              search={{ section: 'attention' }}
+              className="text-sm font-medium text-danger hover:underline"
             >
               {attention.data.length === 1
                 ? '1 item needs attention'
                 : `${attention.data.length} items need attention`}
             </Link>
-          ) : null}
-        </Card>
-        <Card title="Cache">
+          ) : null
+        }
+      >
+        <div className="grid grid-cols-2 gap-4 py-4 md:grid-cols-4">
+          <Stat label="Films" value={data.library.movies.toLocaleString()} />
+          <Stat label="Shows" value={data.library.shows.toLocaleString()} />
+          <Stat label="Episodes" value={data.library.episodes.toLocaleString()} />
+          <Stat label="Files" value={data.library.files.toLocaleString()} />
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Jobs"
+        description="Work after a scan: reading files, matching, thumbnails, intros and subtitles."
+        action={
+          data.jobs.failed > 0 ? (
+            <>
+              <Button
+                size="sm"
+                loading={action.isPending && action.variables?.path === '/api/admin/jobs/retry-failed'}
+                onClick={() => run('post', '/api/admin/jobs/retry-failed', 'Retrying', 'failed jobs')}
+              >
+                Retry failed
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={action.isPending && action.variables?.path === '/api/admin/jobs/failed'}
+                onClick={() => run('del', '/api/admin/jobs/failed', 'Cleared', 'failed jobs')}
+              >
+                Clear
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        <div className="grid grid-cols-3 gap-4 py-4">
+          <Stat label="Waiting" value={data.jobs.queued.toLocaleString()} />
+          <Stat label="Running" value={data.jobs.running} />
+          <Stat label="Failed" value={data.jobs.failed} />
+        </div>
+        <div className="py-4">
+          <JobsOverview jobs={data.jobs} />
+          <ScansSection scans={data.scans} />
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Cache" description="Streams, artwork, thumbnails and subtitles opex has saved. All of it can be rebuilt.">
+        <div className="py-4">
           <div className="mb-2 h-2 overflow-hidden rounded-pill bg-bg-3">
             <div
               className="h-full bg-accent"
@@ -202,26 +190,35 @@ export function Dashboard() {
               }}
             />
           </div>
-          <p className="mb-3 text-sm">
+          <p className="text-sm">
             {formatBytes(cacheUsed)} of {formatBytes(data.cache.limitBytes)}
           </p>
-          <dl className="grid grid-cols-2 gap-1 text-xs text-fg-2">
-            <dt>Transcodes</dt>
-            <dd className="text-right">{formatBytes(data.cache.transcodeBytes)}</dd>
-            <dt>Artwork</dt>
-            <dd className="text-right">{formatBytes(data.cache.artworkBytes)}</dd>
-            <dt>Trickplay</dt>
-            <dd className="text-right">{formatBytes(data.cache.trickplayBytes)}</dd>
-            <dt>Subtitles</dt>
-            <dd className="text-right">{formatBytes(data.cache.subtitleBytes)}</dd>
-          </dl>
-        </Card>
+        </div>
+        <dl className="grid grid-cols-2 gap-4 py-4 md:grid-cols-4">
+          {(
+            [
+              ['Transcodes', data.cache.transcodeBytes],
+              ['Artwork', data.cache.artworkBytes],
+              ['Trickplay', data.cache.trickplayBytes],
+              ['Subtitles', data.cache.subtitleBytes],
+            ] as const
+          ).map(([label, bytes]) => (
+            <div key={label}>
+              <dd className="tabular text-base font-semibold">{formatBytes(bytes)}</dd>
+              <dt className="text-xs text-fg-2">{label}</dt>
+            </div>
+          ))}
+        </dl>
+      </SettingsSection>
+
+      <SettingsSection title="Hardware" description="The graphics card opex converts video with, and what it can encode and decode." bare>
         <HardwareCard />
-      </div>
-      <p className="text-xs text-fg-2 lg:col-span-3">
+      </SettingsSection>
+
+      <p className="pt-2 text-xs text-fg-2">
         opex {data.version} · up {formatDuration(data.uptimeS)}
       </p>
-    </div>
+    </>
   );
 }
 
@@ -387,17 +384,16 @@ export function Libraries() {
   const [deleting, setDeleting] = useState<Library | null>(null);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex justify-end">
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<Plus className="size-4" />}
-          onClick={() => setAdding(true)}
-        >
+    <SettingsSection
+      title="Libraries"
+      description="The folders of films and TV shows opex scans. Your media files are never changed."
+      action={
+        <Button variant="primary" size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
           Add library
         </Button>
-      </div>
+      }
+      bare
+    >
       {libs.isError ? <ErrorState error={libs.error} onRetry={() => void libs.refetch()} /> : null}
       {libs.isPending ? <Skeleton className="h-24" /> : null}
       {libs.data?.length === 0 ? (
@@ -405,11 +401,13 @@ export function Libraries() {
           Add a folder of films or TV shows to get started.
         </EmptyState>
       ) : null}
-      {libs.data?.map((l) => {
+      {libs.data?.length ? (
+        <ul className="divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
+      {libs.data.map((l) => {
         const s = scans.data?.[l.id] ?? l.scan;
         const active = s && s.state !== 'idle' && s.state !== 'error';
         return (
-          <div key={l.id} className="rounded-lg border border-line-2 bg-bg-1 p-4">
+          <li key={l.id} className="p-4">
             <div className="flex flex-wrap items-center gap-3">
               {l.type === 'movies' ? (
                 <Film className="size-5 text-fg-2" />
@@ -484,9 +482,11 @@ export function Libraries() {
                 ) : null}
               </div>
             ) : null}
-          </div>
+          </li>
         );
       })}
+        </ul>
+      ) : null}
       <Dialog open={adding} onOpenChange={setAdding} title="Add library">
         <LibraryForm
           onSubmit={(input) =>
@@ -538,14 +538,21 @@ export function Libraries() {
       >
         <span />
       </Dialog>
-      <section className="mt-8 rounded-lg border border-line-2 bg-bg-1 p-4" aria-labelledby="plex-import-heading">
-        <h2 id="plex-import-heading" className="font-semibold">
-          Import from Plex
-        </h2>
-        <p className="mt-1 mb-3 text-sm text-fg-2">Bring your watch history, where you left off, and your watchlist over from Plex. What you’ve watched in opex is never overwritten.</p>
+    </SettingsSection>
+  );
+}
+
+/** Settings → Library & storage: bring watch history over from Plex. */
+export function PlexImportSection() {
+  return (
+    <SettingsSection
+      title="Import from Plex"
+      description="Your watch history, where you left off, and your watchlist. What you’ve watched in opex is never overwritten."
+    >
+      <div className="py-4">
         <PlexImport />
-      </section>
-    </div>
+      </div>
+    </SettingsSection>
   );
 }
 
@@ -590,34 +597,34 @@ export function Attention() {
       Show {dismissal.count} ignored
     </button>
   ) : null;
-  const retry = (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <p className="min-w-0 flex-1 basis-60 text-sm text-fg-2">
-        {check.checking
-          ? 'Checking your libraries again: anything that’s been fixed drops off the list when the scan finishes.'
-          : 'Refresh scans your libraries again and lists only what’s still wrong. Ignore hides one for good.'}{' '}
-        {showIgnored}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<RotateCw className="size-4" />}
-          loading={check.checking}
-          onClick={check.refresh}
-          data-testid="attention-refresh"
-        >
-          {check.checking ? 'Checking…' : 'Refresh'}
-        </Button>
-        <Button
-          size="sm"
-          loading={action.isPending}
-          onClick={() => run('post', '/api/admin/matching/retry', 'Searching again for', 'titles')}
-        >
-          <RefreshCw className="size-4" /> Retry matching
-        </Button>
-      </div>
-    </div>
+  const notes = (
+    <>
+      {check.checking
+        ? 'Checking your libraries again: anything that’s been fixed drops off the list when the scan finishes.'
+        : 'Refresh scans your libraries again and lists only what’s still wrong. Ignore hides one for good.'}{' '}
+      {showIgnored}
+    </>
+  );
+  const actions = (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<RotateCw className="size-4" />}
+        loading={check.checking}
+        onClick={check.refresh}
+        data-testid="attention-refresh"
+      >
+        {check.checking ? 'Checking…' : 'Refresh'}
+      </Button>
+      <Button
+        size="sm"
+        loading={action.isPending}
+        onClick={() => run('post', '/api/admin/matching/retry', 'Searching again for', 'titles')}
+      >
+        <RefreshCw className="size-4" /> Retry matching
+      </Button>
+    </>
   );
   const [fixing, setFixing] = useState<ItemDetail | null>(null);
   const [loadingId, setLoadingId] = useState<number | null>(null);
@@ -635,13 +642,14 @@ export function Attention() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.length === 0)
     return (
-      <EmptyState icon={<AlertTriangle />} title="All clear">
-        Every item is matched and readable. {showIgnored}
-      </EmptyState>
+      <SettingsSection title="To fix" description={notes} action={actions} bare>
+        <EmptyState icon={<AlertTriangle />} title="All clear">
+          Every item is matched and readable.
+        </EmptyState>
+      </SettingsSection>
     );
   return (
-    <>
-      {retry}
+    <SettingsSection title="To fix" description={notes} action={actions} bare>
       <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
         {q.data.map((a) => (
           <li key={`${a.item.id}-${a.reason}`} className="flex items-center gap-3 p-3">
@@ -696,7 +704,7 @@ export function Attention() {
           onOpenChange={(o) => !o && (setFixing(null), void q.refetch())}
         />
       ) : null}
-    </>
+    </SettingsSection>
   );
 }
 

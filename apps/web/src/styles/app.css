@@ -364,3 +364,17 @@ html.opex-native-mini [data-app-content] {
   -webkit-mask-composite: xor;
   mask-composite: exclude;
 }
+
+/* Settings search: the setting it jumped to lights up briefly. */
+@keyframes settings-flash {
+  0%,
+  40% {
+    background-color: var(--accent-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.settings-flash {
+  animation: settings-flash 1.8s ease-out;
+}

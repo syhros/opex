@@ -26,18 +26,17 @@ import { SharingSetup } from './SharingSetup';
 import { SpeedTestButton } from '@/components/SpeedTest';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Controls';
+import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 
-const h2 = 'mb-1 text-sm font-semibold uppercase tracking-wide text-fg-2';
-
 export function SharingPanel() {
   return (
-    <div className="flex flex-col gap-10 pb-24">
+    <>
       <SharingSetup />
       <ShareSection />
       <WatchSection />
-    </div>
+    </>
   );
 }
 
@@ -85,10 +84,12 @@ function WatchSection() {
   };
 
   return (
-    <section>
-      <h2 className={h2}>Servers you can watch</h2>
-      <p className="mb-3 text-sm text-fg-2">Paste the invite a friend sent you. Their shared libraries appear under Profile → Friends for everyone on this server.</p>
-      <form onSubmit={submit} className="mb-4 flex gap-2">
+    <SettingsSection
+      title="Servers you can watch"
+      description="Paste the invite a friend sent you. Their shared libraries appear under Profile → Friends for everyone on this server."
+      bare
+    >
+      <form onSubmit={submit} className="mb-3 flex gap-2">
         <input
           className="field flex-1 font-mono text-sm"
           placeholder="opex:https://…#…"
@@ -107,7 +108,7 @@ function WatchSection() {
       ) : servers.isError ? (
         <ErrorState error={servers.error} onRetry={() => void servers.refetch()} />
       ) : servers.data.length ? (
-        <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-1" data-testid="watch-servers">
+        <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1" data-testid="watch-servers">
           {servers.data.map((s) => (
             <li key={s.id} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -144,7 +145,7 @@ function WatchSection() {
       >
         {null}
       </Dialog>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -161,16 +162,16 @@ function ShareSection() {
   const libraries = libs.data ?? [];
 
   return (
-    <section>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <h2 className={h2}>People who can watch yours</h2>
-          <p className="text-sm text-fg-2">Friends’ servers you’ve shared libraries with. They only get what you choose, and only to watch.</p>
-        </div>
-        <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => setInviting(true)} data-testid="invite-friend">
+    <SettingsSection
+      title="People who can watch yours"
+      description="Friends’ servers you’ve shared libraries with. They only get what you choose, and only to watch."
+      action={
+        <Button size="sm" variant="primary" icon={<UserPlus className="size-4" />} onClick={() => setInviting(true)} data-testid="invite-friend">
           Invite a friend
         </Button>
-      </div>
+      }
+      bare
+    >
       {sharing.isPending ? (
         <Skeleton className="h-24" />
       ) : sharing.isError ? (
@@ -178,7 +179,7 @@ function ShareSection() {
       ) : (
         <>
           {sharing.data.links.length ? (
-            <ul className="mb-4 flex flex-col divide-y divide-line-1 rounded-lg border border-line-1" data-testid="share-links">
+            <ul className="mb-4 flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1" data-testid="share-links">
               {sharing.data.links.map((l) => (
                 <li key={l.id} className="flex items-start gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
@@ -208,7 +209,7 @@ function ShareSection() {
           {sharing.data.invites.length ? (
             <>
               <p className="mb-2 text-sm font-medium">Invites waiting to be used</p>
-              <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-1">
+              <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
                 {sharing.data.invites.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                     <span className="min-w-0 flex-1">
@@ -222,7 +223,9 @@ function ShareSection() {
               </ul>
             </>
           ) : null}
-          {!sharing.data.links.length && !sharing.data.invites.length ? <p className="text-sm text-fg-2">You aren’t sharing with anyone yet.</p> : null}
+          {!sharing.data.links.length && !sharing.data.invites.length ? (
+            <p className="rounded-lg border border-line-2 bg-bg-1 px-4 py-6 text-center text-sm text-fg-2">You aren’t sharing with anyone yet.</p>
+          ) : null}
         </>
       )}
 
@@ -257,7 +260,7 @@ function ShareSection() {
       >
         {null}
       </Dialog>
-    </section>
+    </SettingsSection>
   );
 }
 

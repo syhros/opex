@@ -36,6 +36,7 @@ export function SubtitleStyleControls({
   onPeek,
   onAdjust,
   dark,
+  divided,
 }: {
   style: Style;
   onChange: (patch: Partial<Style>) => void;
@@ -47,11 +48,18 @@ export function SubtitleStyleControls({
    *  panel over the video (opened by this), so the subtitles can be seen moving. */
   onAdjust?: () => void;
   dark?: boolean;
+  /** Settings: each control on its own row with a line between, like the rest of the page. */
+  divided?: boolean;
 }) {
   const fine = onAdjust ? 'hidden lg:flex' : undefined;
   const nearestBg = BACKGROUNDS.reduce((a, b) => (Math.abs(Number(b.value) - style.background) < Math.abs(Number(a.value) - style.background) ? b : a)).value;
   return (
-    <div className="flex flex-col">
+    <div
+      className={cn(
+        'flex flex-col',
+        divided && 'divide-y divide-line-1 [&>div]:py-3.5 [&>div>p:first-child]:text-base [&>div>p:first-child]:text-fg-0',
+      )}
+    >
       {onAdjust ? (
         <div className="flex items-center justify-between gap-4 py-2.5 lg:hidden">
           <p className={cn('text-sm font-medium', dark ? 'text-white/85' : 'text-fg-1')}>Size & height</p>

@@ -11,10 +11,9 @@ import { toast } from '@/lib/toast';
 import { useSharingSetup, useUpdateSharingSetup } from '@/queries/friends';
 import { Button } from '@/components/ui/Button';
 import { Field, Segmented, Switch } from '@/components/ui/Controls';
+import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
-
-const h2 = 'mb-1 text-sm font-semibold uppercase tracking-wide text-fg-2';
 
 export function SharingSetup() {
   const q = useSharingSetup();
@@ -40,11 +39,12 @@ export function SharingSetup() {
     );
 
   return (
-    <section data-testid="sharing-setup">
-      <h2 className={h2}>How friends reach this server</h2>
-      <p className="mb-3 text-sm text-fg-2">
-        Friends’ servers connect to a separate sharing port that only answers them, with the invite you send. Your sign-in page and settings are never on it.
-      </p>
+    <SettingsSection
+      title="How friends reach this server"
+      description="Friends’ servers connect to a separate sharing port that only answers them, with the invite you send. Your sign-in page and settings are never on it."
+      testId="sharing-setup"
+      bare
+    >
       <Segmented
         label="Sharing method"
         value={shown}
@@ -73,7 +73,7 @@ export function SharingSetup() {
         ) : null}
       </div>
       {st.suggestTailscale ? <TailscaleOffer onAccept={() => choose('tailscale')} onDecline={() => choose('off', { dismissSuggestion: true })} /> : null}
-    </section>
+    </SettingsSection>
   );
 }
 

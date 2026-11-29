@@ -17,7 +17,7 @@ import { RootLayout, RouteError, NotFound, PendingBar } from '@/routes/RootLayou
 import { AuthedLayout } from '@/routes/AuthedLayout';
 import { AppShell } from '@/components/shell/AppShell';
 import { HomePage } from '@/routes/home/HomePage';
-import { ADMIN_TAB_SECTION, SECTION_IDS, type SectionId } from '@/routes/settings/sections';
+import { ADMIN_TAB_SECTION, SECTION_ALIASES, SECTION_IDS, type SectionId } from '@/routes/settings/sections';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -199,7 +199,10 @@ const settingsRoute = createRoute({
   path: '/settings',
   // ?tab=friends was the old Friends tab.
   validateSearch: (s: Record<string, unknown>): { section?: SectionId } => ({
-    section: oneOf(s.section, SECTION_IDS) ?? (s.tab === 'friends' ? 'friends' : undefined),
+    section:
+      oneOf(s.section, SECTION_IDS) ??
+      (typeof s.section === 'string' ? SECTION_ALIASES[s.section] : undefined) ??
+      (s.tab === 'friends' ? 'friends' : undefined),
   }),
   component: lazyRouteComponent(() => import('@/routes/SettingsPage'), 'SettingsPage'),
 });
