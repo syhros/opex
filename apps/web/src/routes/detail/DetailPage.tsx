@@ -3,6 +3,7 @@ import { BackButton } from '@/components/shell/BackButton';
 import { Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Download, Info, ListPlus, MoreHorizontal, Play, RefreshCw, Wrench } from 'lucide-react';
 import type { ItemDetail, PersonCredit } from '@opex/shared';
 import { imageSrcSet, imageUrl } from '@/lib/images';
+import { onePerPerson } from '@/lib/people';
 import { forwardRef, useState } from 'react';
 import { blurhashToDataUrl } from '@/lib/blurhash';
 import { cn } from '@/lib/cn';
@@ -309,10 +310,11 @@ function Detail({ item }: { item: ItemDetail }) {
 }
 
 function CrewLinks({ people }: { people: PersonCredit[] }) {
+  const unique = onePerPerson(people);
   return (
     <>
-      {people.map((p, i) => (
-        <span key={`${p.personId}-${p.job}`}>
+      {unique.map((p, i) => (
+        <span key={p.personId}>
           {i > 0 ? ', ' : ''}
           <ScopedLink to="/person/$id" params={{ id: String(p.personId) }} className="text-fg-0 hover:text-accent-text">
             {p.name}

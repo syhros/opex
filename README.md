@@ -6,17 +6,25 @@ needs no account with anyone, and nothing leaves your network unless you choose 
 
 <p>
   <img src="docs/screenshots/desktop-home.png" alt="opex home screen" width="66%">
-  <img src="docs/screenshots/phone-film-detail.png" alt="A film on a phone" width="22%">
+  <img src="docs/screenshots/phone-home.png" alt="opex home screen on a phone" width="22%">
 </p>
 
 - **Libraries**: Plex/Jellyfin naming, scene names, multi-episode files, specials, `{tmdb-…}` / `[imdbid-…]` hints, sidecar subtitles, a file watcher and a nightly scan. opex only reads your media; it never renames, moves or deletes it.
-- **Metadata**: artwork, cast, ratings, seasons and episodes from TMDB (a free key), cached and resized locally. Use Fix match for mismatches and **Needs attention → Retry matching** for anything unmatched. Local `.nfo` files and artwork work too.
+- **Metadata**: artwork, cast, ratings, seasons and episodes from TMDB (a free key), cached and resized locally. Use Fix match for mismatches and **Settings → Needs attention → Retry matching** for anything unmatched. Local `.nfo` files and artwork work too.
 - **Playback**: a decision engine picks **direct play**, **direct stream** (video copied into HLS) or **transcode** (NVIDIA NVENC/NVDEC with HDR→SDR tone mapping, or the CPU). Seek anywhere; "Stats for nerds" explains every decision.
 - **Subtitles**: text subtitles work everywhere, including iPhone fullscreen; PGS/VobSub are burnt in; ASS/SSA can render fully styled. Missing subtitles can come from **OpenSubtitles** (free key).
 - **Skip intro and credits**, Up Next, trickplay thumbnails, picture modes, keyboard shortcuts and lock-screen controls.
 - **Watch state** that follows you across devices, Continue Watching, a watchlist (including titles you don't own yet) and playlists of films and episodes.
 - **Optional download client**: off until you connect your own search provider (Prowlarr or Jackett) and torrent client in Settings. opex ships with no sources of its own.
 - **Several users** with their own libraries and history, and **sharing with friends'** opex servers.
+
+<p>
+  <img src="docs/screenshots/desktop-show.png" alt="A show's page" width="66%">
+  <img src="docs/screenshots/phone-film.png" alt="A film's page on a phone" width="22%">
+</p>
+<p>
+  <img src="docs/screenshots/desktop-settings.png" alt="Settings: every section in the sidebar, with a search box" width="66%">
+</p>
 
 ---
 
@@ -73,7 +81,7 @@ docker compose up -d
 
 Open `http://localhost:6739`. The port is bound to `127.0.0.1` unless you set `OPEX_BIND=0.0.0.0`
 (read the note in `.env.example` first). More libraries: add read-only mounts under `/media` in
-`docker-compose.yml` (e.g. `- /srv/tv:/media/tv:ro`), then add them in **Admin → Libraries**.
+`docker-compose.yml` (e.g. `- /srv/tv:/media/tv:ro`), then add them in **Settings → Library & storage**.
 
 **NVIDIA GPU:** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
 then `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d`. The image includes
@@ -111,13 +119,13 @@ On Windows, run that in an elevated terminal. Don't publish opex's main port wit
 your sign-in page on the public internet. (Friend sharing uses its own, separate port.)
 
 - **iPhone:** open the `https://….ts.net` address in Safari → Share → **Add to Home Screen**.
-- **Passwordless sign-in (optional):** turn on **Admin → Settings → Trust Tailscale identity
-  headers**, and a tailnet user whose login matches an opex username is signed in automatically.
+- **Passwordless sign-in (optional):** turn on **Settings → Remote access & security → Trust
+  Tailscale identity headers**, and a tailnet user whose login matches an opex username is signed in automatically.
   Those headers are only trusted from `tailscale serve` on the same machine.
 
 ## Users and sharing
 
-- **More people:** **Admin → Users** adds accounts and chooses which libraries each person sees
+- **More people:** **Settings → Users** adds accounts and chooses which libraries each person sees
   (for example only the family films for the kids). Everyone gets their own watch history.
 - **Friends:** link your opex with a friend's so you can watch each other's libraries, through
   your own server, with your own place kept. With Tailscale installed, opex sets up the sharing
@@ -135,12 +143,12 @@ your sign-in page on the public internet. (Friend sharing uses its own, separate
   curl -b "opex_session=…" -H 'content-type: application/json' --data @history.json http://localhost:6739/api/admin/import/history
   ```
   Add `"dryRun": true` to the JSON to preview. Nothing is marked unwatched.
-- **Admin dashboard**: active streams (play mode, transcode reason, bitrate, stop button), jobs, scans, cache usage and logs.
-- **NVENC limits**: consumer GeForce cards cap simultaneous NVENC sessions; **Admin → Settings → Max concurrent transcodes** (default 3) keeps you under it.
+- **Server overview** (**Settings → Overview**): active streams (play mode, transcode reason, bitrate, stop button), jobs, scans, cache usage and logs.
+- **NVENC limits**: consumer GeForce cards cap simultaneous NVENC sessions; **Settings → Transcoding → Max simultaneous transcodes** (default 3) keeps you under it.
 
 ## Backups and upgrading
 
-**Admin → Backup** downloads a consistent database snapshot plus settings (no media). To restore,
+**Settings → Overview → Backup** downloads a consistent database snapshot plus settings (no media). To restore,
 stop opex, put `opex.db` back in the data folder, and start it again.
 
 Upgrading keeps your data; database migrations run automatically at start-up.
@@ -175,7 +183,7 @@ bash tools/release/linux-tarball.sh   # the Linux release tarball, on Linux
 ```
 
 **End-to-end tests** run in containers against a fresh instance with a mock TMDB: `./e2e/run.sh`.
-Screenshots of every screen at phone and desktop sizes land in `docs/screenshots/`.
+They save a screenshot of every screen at phone and desktop sizes to `e2e/screenshots/`.
 
 Layout: `apps/server` (Fastify, SQLite, ffmpeg), `apps/web` (React PWA), `packages/shared` (API
 contract and playback decisions), `tools` (fixtures, mock TMDB, release scripts), `e2e`. Design notes

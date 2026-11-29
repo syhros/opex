@@ -2,6 +2,15 @@
 
 All notable changes to opex are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixes
+- A show's page lists each creator once, even when they're also credited as a director.
+
+### Repository
+- Five current screenshots replace the old set; the end-to-end tests keep theirs in
+  `e2e/screenshots/` instead.
+
 ## [1.0.1]
 
 ### Settings

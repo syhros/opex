@@ -6,7 +6,7 @@ Thanks for wanting to help. Bug reports, fixes and ideas are all welcome.
 
 Open an issue with:
 - what you did, what you expected, and what happened;
-- your opex version (Admin → Dashboard), and how you run it (Windows app, Linux, Docker);
+- your opex version (Settings → Overview), and how you run it (Windows app, Linux, Docker);
 - for playback problems: the browser or device, and the file's details from the title's
   Info panel (container, video and audio codecs).
 

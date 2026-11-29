@@ -10,7 +10,7 @@ export function device(info: TestInfo): 'phone' | 'desktop' {
   return info.project.name.includes('iphone') ? 'phone' : 'desktop';
 }
 
-/** Full-page screenshot to docs/screenshots/<device>-<name>.png. */
+/** Screenshot to e2e/screenshots/<device>-<name>.png (not committed; README images are picked by hand). */
 export async function shot(page: Page, info: TestInfo, name: string, fullPage = false): Promise<void> {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   // Not 'networkidle': the app keeps an SSE stream (and HLS fetches) open, so the

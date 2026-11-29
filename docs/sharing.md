@@ -32,7 +32,7 @@ ignored there. That is what makes it safe to put on the internet.
 
 ## 1. Choose how friends reach your server (once)
 
-Go to **Admin → Friends & sharing → How friends reach this server**.
+Go to **Settings → Friends & sharing → How friends reach this server**.
 
 ### Tailscale (easiest, recommended)
 
@@ -84,7 +84,7 @@ with the sharing port. You can limit what shared users reach with a Tailscale ac
 
 ## 2. Invite your friend (on your server)
 
-1. **Admin → Friends & sharing → Invite a friend.**
+1. **Settings → Friends & sharing → Invite a friend.**
 2. Enter your friend's name, how your server should appear to them, and the libraries to share.
    The address is filled in from step 1.
 3. Copy the invite (`opex:https://…#…`) and send it to your friend privately. It works once and
@@ -92,7 +92,7 @@ with the sharing port. You can limit what shared users reach with a Tailscale ac
 
 ## 3. Accept it (on your friend's server)
 
-Your friend goes to **Admin → Friends & sharing**, pastes the invite under **Servers you can
+Your friend goes to **Settings → Friends & sharing**, pastes the invite under **Servers you can
 watch**, and chooses **Link**. Everyone on their server can then find your libraries under
 **Profile → Friends**.
 
