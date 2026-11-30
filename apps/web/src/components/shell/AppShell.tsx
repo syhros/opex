@@ -8,6 +8,7 @@ import { pickLibrary, readLastLibrary } from '@/lib/lastLibrary';
 import { typingTarget, useDesktopFullScreen } from '@/lib/desktopWindow';
 import { Logo } from './Logo';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
+import { InstallBanner } from '@/components/InstallApp';
 
 const ProfileMenu = lazy(() => import('./ProfileMenu').then((m) => ({ default: m.ProfileMenu })));
 
@@ -51,6 +52,7 @@ export function AppShell() {
         <Outlet />
       </main>
       <TabBar />
+      <InstallBanner />
     </div>
   );
 }

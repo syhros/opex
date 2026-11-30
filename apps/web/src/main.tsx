@@ -6,6 +6,8 @@ import { isApiError, setUnauthorizedHandler } from '@/lib/api';
 import { currentScope } from '@/lib/serverScope';
 import { qk } from '@/lib/queryKeys';
 import { createAppRouter } from '@/router';
+// Early, so Android's one-off install prompt event is caught before the app has rendered.
+import '@/lib/install';
 import { meQuery, setupStatusQuery } from '@/queries/auth';
 import type { HomeResponse } from '@opex/shared';
 import '@/styles/app.css';

@@ -4,6 +4,12 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Phones
+- Add to Home Screen: a card at the top of Settings, and a banner the first time opex opens in a
+  phone browser (dismiss it and it stays gone). On Android it opens the browser's install prompt;
+  on iPhone and iPad, which don't let a page add itself, it shows the three Share-sheet steps.
+  Neither shows once opex is opened from the Home Screen.
+
 ### Fixes
 - A show's page lists each creator once, even when they're also credited as a director.
 

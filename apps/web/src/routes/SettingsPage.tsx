@@ -12,6 +12,7 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { cueLift, cuePreviewStyle, cueScale } from '@/lib/subtitles';
 import { toast } from '@/lib/toast';
 import { SubtitleStyleControls } from '@/components/SubtitleStyleControls';
+import { InstallCard } from '@/components/InstallApp';
 import { useLogout, useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
 import { useAttention } from '@/queries/admin';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -67,6 +68,7 @@ export function SettingsPage() {
               </a>
             ) : null}
           </header>
+          <InstallCard className="mb-6 lg:hidden" />
           {server ? (
             <Suspense fallback={<Skeleton className="h-96" />}>
               <ServerSection id={section} />
