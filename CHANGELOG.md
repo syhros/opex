@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.2]
+
 ### Phones
 - Add to Home Screen: a card at the top of Settings, and a banner the first time opex opens in a
   phone browser (dismiss it and it stays gone). On Android it opens the browser's install prompt;
