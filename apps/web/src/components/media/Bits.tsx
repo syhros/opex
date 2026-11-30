@@ -1,4 +1,4 @@
-import { Check, Users } from 'lucide-react';
+import { Check, Star, Users } from 'lucide-react';
 import type { ItemSummary, TechBadges } from '@opex/shared';
 import { cn } from '@/lib/cn';
 
@@ -41,15 +41,19 @@ export function CountBadge({ count, className }: { count: number; className?: st
   );
 }
 
-/** TMDB rating, "8.2", on a poster: the New tag's box, in the theme colour. */
+/** TMDB rating, "★ 8.2", on a poster: the New tag's glass box, with a star. */
 export function RatingBadge({ rating, className }: { rating: number; className?: string }) {
   return (
     <span
       data-testid="rating-badge"
-      className={cn('tabular rounded-xs bg-accent px-1.5 py-0.5 text-center text-2xs font-bold text-accent-fg shadow', className)}
+      className={cn(
+        'glass tabular inline-flex items-center gap-1 rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold tracking-wider text-fg-0',
+        className,
+      )}
       aria-label={`Rated ${rating.toFixed(1)} out of 10`}
       title="TMDB rating"
     >
+      <Star className="size-2.5 fill-current text-accent-text" aria-hidden strokeWidth={0} />
       {rating.toFixed(1)}
     </span>
   );

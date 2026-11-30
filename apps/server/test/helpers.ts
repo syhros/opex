@@ -51,6 +51,7 @@ export async function createTestEnv(overrides: Record<string, unknown> = {}): Pr
     async close() {
       await app.close();
       await ctx.playback.stop();
+      ctx.offline.stop();
       ctx.db.$client.close();
       // Background ffmpeg (e.g. subtitle chunk prefetch) may still hold a file for a moment;
       // Windows refuses to delete it until it exits (EBUSY), so retry briefly.

@@ -4,8 +4,11 @@ import { toast } from '@/lib/toast';
 /** How often an open page asks the server whether a newer version is installed. */
 const CHECK_EVERY_MS = 60_000;
 
-/** Playing something: a reload would stop it, so an update waits until the player closes. */
-const watching = () => /^\/watch(\/|$)/.test(location.pathname);
+/**
+ * Playing something (from the server or a download): a reload would stop it, so an update waits
+ * until the player closes. Downloads don't hold it up: they carry on from the last piece.
+ */
+const watching = () => /^\/(offline\/)?watch(\/|$)/.test(location.pathname);
 
 /**
  * A new version (after an install or update of the server) is applied by itself: the page

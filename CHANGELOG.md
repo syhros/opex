@@ -9,6 +9,15 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
   phone browser (dismiss it and it stays gone). On Android it opens the browser's install prompt;
   on iPhone and iPad, which don't let a page add itself, it shows the three Share-sheet steps.
   Neither shows once opex is opened from the Home Screen.
+- Downloads: save a film, an episode or a whole season to the phone (or any browser) and watch it
+  with no connection. Pick High (1080p), Standard (720p) or Data saver (480p); the server makes an
+  MP4 the phone can play (passed on as it is when the file already fits, otherwise repackaged or
+  converted), then the phone fetches it in pieces and can pause and carry on. Downloads live in a
+  page of their own, which is where opex opens when the server can't be reached; where you stop
+  watching is sent to opex when you're back online. Friends' titles can't be downloaded.
+- Opened from the iPhone Home Screen, the player has no full-screen button: the video already
+  fills the screen, and iOS's own full-screen player kept the Dynamic Island showing "now playing".
+- The rating on posters uses the New tag's style, with a star.
 
 ### Fixes
 - A show's page lists each creator once, even when they're also credited as a director.

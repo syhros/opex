@@ -50,6 +50,22 @@ function readEnv(): InstallEnv {
   };
 }
 
+/** Opened from the Home Screen: the page already fills the screen. */
+export function runningFromHomeScreen(): boolean {
+  return typeof window !== 'undefined' && readEnv().standalone;
+}
+
+/**
+ * The full-screen button would only hand the video to iOS's own player: a Home Screen app on an
+ * iPhone, which has no element full screen. That player adds nothing (opex already fills the
+ * screen) and iOS shows a "now playing" activity in the Dynamic Island over it (Apple FB17984554).
+ */
+export function fullscreenIsRedundant(): boolean {
+  if (!runningFromHomeScreen()) return false;
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: unknown };
+  return typeof el.requestFullscreen !== 'function' && typeof el.webkitRequestFullscreen !== 'function';
+}
+
 // The prompt event fires once, early, whether or not anything is listening yet: keep it.
 let deferred: InstallPromptEvent | null = null;
 let installedNow = false;

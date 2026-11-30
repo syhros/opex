@@ -41,6 +41,8 @@ export default defineConfig({
         // Pages always come from the server, so they carry its current headers (a new CSP, say)
         // and the signed-in Home shell. The precached index.html only stands in when offline.
         navigateFallback: null,
+        // Plays saved films from the phone's storage (public/offline-sw.js).
+        importScripts: ['/offline-sw.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         // hls.js is only needed by desktop browsers; the styled-subtitle renderer (JASSUB + libass
         // WASM workers) only when an ASS track plays. Keep both out of the precache.
@@ -66,7 +68,7 @@ export default defineConfig({
             urlPattern: ({ url, request }) =>
               request.method === 'GET' &&
               url.pathname.startsWith('/api/') &&
-              !/^\/api\/(stream|events|direct|playback|auth|admin\/backup)(\/|$)/.test(url.pathname),
+              !/^\/api\/(stream|events|direct|playback|auth|offline|admin\/backup)(\/|$)/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               // Cleared on sign-in and sign-out (src/lib/userCache.ts): keyed by URL, not account.

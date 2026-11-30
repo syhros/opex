@@ -1,0 +1,413 @@
+/**
+ * Offline copies for phones: one ordinary MP4 per item + quality + audio track, made on request
+ * and kept in the cache for a few days while the phone downloads it.
+ *
+ * The phone plays the file from its own storage, so it has to be something every phone plays
+ * from a file: H.264 and stereo AAC in MP4 with the index at the front. A source that already
+ * is that is handed over as it is; one with the right codecs in another container is
+ * repackaged (seconds); anything else is converted, one copy at a time.
+ */
+import crypto from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import {
+  chooseAudioTrack,
+  decidePlayback,
+  isTextSubtitle,
+  normalizeLang,
+  offlineProfile,
+  offlineQuality,
+  type Decision,
+  type OfflineJob,
+  type OfflineQuality,
+  type OfflineSubtitle,
+  type ProbedFile,
+} from '@opex/shared';
+import { HttpError, type AuthUser } from '../auth/auth';
+import type { Ctx } from '../context';
+import { items, mediaStreams, type MediaFile, type MediaStream } from '../db/schema';
+import { canAccessLibrary } from '../dto/queries';
+import { streamToProbed, trackLabel } from '../playback/manager';
+import { buildHlsCommand } from '../playback/ffmpeg';
+import { ensureVtt } from '../playback/subtitles';
+import { prefsForItem } from '../services/prefs';
+import { cacheRoot } from '../services/storage';
+
+/** Copies nobody has fetched for this long are deleted. */
+const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+const MAX_SUBTITLES = 6;
+
+interface Job {
+  key: string;
+  itemId: number;
+  quality: OfflineQuality;
+  file: MediaFile;
+  streams: MediaStream[];
+  decision: Decision;
+  durationS: number;
+  state: OfflineJob['state'];
+  progress: number;
+  error: string | null;
+  /** Users allowed to fetch it (anyone who asked for it and can see the item). */
+  users: Set<number>;
+  subtitles: MediaStream[];
+  proc: ChildProcess | null;
+}
+
+export class OfflineService {
+  private jobs = new Map<string, Job>();
+  private queue: string[] = [];
+  private running: string | null = null;
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly ctx: Ctx) {}
+
+  dir(): string {
+    return path.join(cacheRoot(this.ctx), 'offline');
+  }
+
+  private outPath(key: string): string {
+    return path.join(this.dir(), `${key}.mp4`);
+  }
+
+  start(): void {
+    this.sweep();
+    this.timer = setInterval(() => this.sweep(), 60 * 60 * 1000);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const j of this.jobs.values()) j.proc?.kill('SIGKILL');
+  }
+
+  /** Make (or find) the copy for an item. Returns straight away; poll `get` for progress. */
+  async prepare(user: AuthUser, itemId: number, quality: OfflineQuality): Promise<OfflineJob> {
+    const item = this.ctx.db.select().from(items).where(eq(items.id, itemId)).get();
+    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
+    const file = this.ctx.playback.pickFile(item);
+    this.ctx.playback.assertInLibrary(file);
+    if (!fs.existsSync(file.path)) throw new HttpError(410, 'file_missing', 'The media file is missing on disk');
+    if (this.ctx.downloads?.isPartial(file.path)) throw new HttpError(409, 'still_downloading', 'This can be saved once its download finishes');
+
+    const streams = this.ctx.db.select().from(mediaStreams).where(eq(mediaStreams.fileId, file.id)).all();
+    const probedStreams = streams.map(streamToProbed);
+    const probed: ProbedFile = {
+      id: file.id,
+      container: file.container ?? '',
+      durationS: file.duration ?? 0,
+      bitrate: file.bitrate,
+      streams: probedStreams,
+      hasKeyframeIndex: true,
+      path: file.path,
+    };
+    const prefs = prefsForItem(this.ctx, user.id, item.kind === 'episode' ? item.showId : null);
+    const audio = chooseAudioTrack(probedStreams, prefs.audioLanguage);
+    const key = crypto.createHash('sha1').update(`${file.id}:${file.mtime}:${file.size}:${quality}:${audio?.id ?? 0}`).digest('hex').slice(0, 20);
+
+    const existing = this.jobs.get(key);
+    if (existing && existing.state !== 'failed') {
+      existing.users.add(user.id);
+      return this.describe(existing);
+    }
+
+    await this.ctx.hw.ready();
+    const settings = this.ctx.settings.get();
+    const decision = planCopy(probed, quality, audio?.id ?? null, {
+      hw: this.ctx.hw.caps(),
+      hwEnabled: settings.hardwareAcceleration,
+    });
+    const job: Job = {
+      key,
+      itemId: item.id,
+      quality,
+      file,
+      streams,
+      decision,
+      durationS: file.duration ?? 0,
+      state: 'queued',
+      progress: 0,
+      error: null,
+      users: new Set([user.id]),
+      subtitles: pickSubtitles(streams, [prefs.subtitleLanguage, prefs.audioLanguage, 'eng']),
+      proc: null,
+    };
+    this.jobs.set(key, job);
+    if (decision.mode === 'direct' || fs.existsSync(this.outPath(key))) {
+      void this.finish(job);
+    } else {
+      this.queue.push(key);
+      this.pump();
+    }
+    return this.describe(job);
+  }
+
+  get(user: AuthUser, key: string): OfflineJob {
+    return this.describe(this.jobFor(user, key));
+  }
+
+  /** The finished MP4 to send (the source itself when it needed no changes). */
+  fileFor(user: AuthUser, key: string): string {
+    const job = this.jobFor(user, key);
+    if (job.state !== 'ready') throw new HttpError(409, 'not_ready', 'This copy is still being made');
+    const p = job.decision.mode === 'direct' ? job.file.path : this.outPath(key);
+    if (job.decision.mode !== 'direct') this.touch(p);
+    return p;
+  }
+
+  async subtitleFor(user: AuthUser, key: string, streamId: number): Promise<string> {
+    const job = this.jobFor(user, key);
+    const stream = job.subtitles.find((s) => s.id === streamId);
+    if (!stream) throw new HttpError(404, 'not_found', 'Subtitle not found');
+    return ensureVtt(this.ctx, stream);
+  }
+
+  /** Stop making a copy nobody wants any more. */
+  cancel(user: AuthUser, key: string): void {
+    const job = this.jobFor(user, key);
+    job.users.delete(user.id);
+    if (job.users.size > 0 || job.state === 'ready') return;
+    this.queue = this.queue.filter((k) => k !== key);
+    job.proc?.kill('SIGKILL');
+    this.jobs.delete(key);
+  }
+
+  private jobFor(user: AuthUser, key: string): Job {
+    const job = this.jobs.get(key);
+    if (!job || !job.users.has(user.id)) throw new HttpError(404, 'not_found', 'No such offline copy');
+    const item = this.ctx.db.select().from(items).where(eq(items.id, job.itemId)).get();
+    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'No such offline copy');
+    return job;
+  }
+
+  private describe(job: Job): OfflineJob {
+    const ready = job.state === 'ready';
+    let size: number | null = null;
+    if (ready) {
+      try {
+        size = fs.statSync(job.decision.mode === 'direct' ? job.file.path : this.outPath(job.key)).size;
+      } catch {
+        size = null;
+      }
+    }
+    const subtitles: OfflineSubtitle[] = job.subtitles.map((s) => ({
+      streamId: s.id,
+      label: trackLabel(s),
+      language: s.language,
+      forced: s.isForced,
+      url: `/api/offline/${job.key}/subs/${s.id}.vtt`,
+    }));
+    return {
+      key: job.key,
+      itemId: job.itemId,
+      quality: job.quality,
+      state: job.state,
+      progress: ready ? 1 : job.progress,
+      size,
+      url: ready ? `/api/offline/${job.key}/file.mp4` : null,
+      durationS: job.durationS,
+      summary: job.decision.mode === 'direct' ? 'As it is' : job.decision.mode === 'remux' ? 'Repackaged' : job.decision.summary,
+      subtitles: ready ? subtitles : [],
+      error: job.error,
+    };
+  }
+
+  private pump(): void {
+    if (this.running) return;
+    const key = this.queue.shift();
+    if (!key) return;
+    const job = this.jobs.get(key);
+    if (!job) return this.pump();
+    this.running = key;
+    void this.make(job, false).finally(() => {
+      this.running = null;
+      this.pump();
+    });
+  }
+
+  private async make(job: Job, forceCpu: boolean): Promise<void> {
+    job.state = 'preparing';
+    fs.mkdirSync(this.dir(), { recursive: true });
+    const out = this.outPath(job.key);
+    const tmp = `${out}.part.mp4`;
+    const video = job.streams.find((s) => s.type === 'video' && !s.externalPath);
+    const settings = this.ctx.settings.get();
+    const argv = buildHlsCommand({
+      input: job.file.path,
+      startS: 0,
+      segmentS: 2,
+      decision: job.decision,
+      videoIndex: video?.idx ?? 0,
+      sourceHdr: (video?.hdr as never) ?? null,
+      sourceFps: video?.fps ?? null,
+      forceCpu,
+      preset: settings.encoderPreset,
+      toneMap: settings.toneMapping,
+      burn: null,
+      toFile: tmp,
+    }).argv();
+    const log = this.ctx.log.child({ mod: 'offline', key: job.key });
+    log.info({ item: job.itemId, file: job.file.path, mode: job.decision.mode, summary: job.decision.summary }, 'making offline copy');
+    const ok = await new Promise<boolean>((resolve) => {
+      const proc = spawn(this.ctx.config.ffmpegPath, argv, { stdio: ['ignore', 'ignore', 'pipe'] });
+      job.proc = proc;
+      let tail = '';
+      proc.stderr.setEncoding('utf8');
+      proc.stderr.on('data', (chunk: string) => {
+        tail = (tail + chunk).slice(-4000);
+        const m = /out_time_us=(\d+)/g;
+        let last: RegExpExecArray | null = null;
+        for (let r = m.exec(chunk); r; r = m.exec(chunk)) last = r;
+        if (last && job.durationS > 0) job.progress = Math.min(0.99, Number(last[1]) / 1e6 / job.durationS);
+      });
+      proc.on('error', (err) => {
+        job.error = err.message;
+        resolve(false);
+      });
+      proc.on('close', (code) => {
+        job.proc = null;
+        if (code !== 0 && !job.error) {
+          job.error = `ffmpeg exited ${code}`;
+          log.warn({ code, stderr: tail.slice(-1500) }, 'offline copy failed');
+        }
+        resolve(code === 0);
+      });
+    });
+    if (!this.jobs.has(job.key)) {
+      fs.rmSync(tmp, { force: true });
+      return; // cancelled
+    }
+    if (!ok) {
+      fs.rmSync(tmp, { force: true });
+      const gpu = job.decision.video?.action === 'transcode' && job.decision.video.encoder.includes('nvenc');
+      if (gpu && !forceCpu) {
+        job.error = null;
+        job.progress = 0;
+        return this.make(job, true);
+      }
+      job.state = 'failed';
+      job.error = job.error ?? 'The copy could not be made';
+      return;
+    }
+    fs.renameSync(tmp, out);
+    await this.finish(job);
+  }
+
+  /** Ready: get the subtitles out too (one pass over the file for all of them). */
+  private async finish(job: Job): Promise<void> {
+    job.state = 'preparing';
+    job.progress = Math.max(job.progress, 0.99);
+    const first = job.subtitles[0];
+    if (first) {
+      try {
+        await ensureVtt(this.ctx, first);
+      } catch (err) {
+        this.ctx.log.warn({ err, key: job.key }, 'offline subtitles failed; saving without them');
+        job.subtitles = [];
+      }
+    }
+    for (const s of job.subtitles.slice(1)) {
+      try {
+        await ensureVtt(this.ctx, s);
+      } catch {
+        job.subtitles = job.subtitles.filter((x) => x.id !== s.id);
+      }
+    }
+    job.state = 'ready';
+    job.progress = 1;
+  }
+
+  private touch(p: string): void {
+    const now = new Date();
+    try {
+      fs.utimesSync(p, now, now);
+    } catch {
+      /* gone */
+    }
+  }
+
+  /** Delete copies nobody has fetched for a few days, and leftovers from a crash. */
+  sweep(now = Date.now()): void {
+    let names: string[];
+    try {
+      names = fs.readdirSync(this.dir());
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const p = path.join(this.dir(), name);
+      const key = name.replace(/\.part\.mp4$|\.mp4$/, '');
+      const job = this.jobs.get(key);
+      if (job && (job.state === 'queued' || job.state === 'preparing')) continue;
+      try {
+        const st = fs.statSync(p);
+        if (name.endsWith('.part.mp4') || now - st.mtimeMs > KEEP_MS) {
+          fs.rmSync(p, { force: true });
+          this.jobs.delete(key);
+        }
+      } catch {
+        /* raced */
+      }
+    }
+  }
+}
+
+/**
+ * The plan for a copy. Video is copied when it already fits (H.264 within the quality's bitrate);
+ * otherwise it's converted to the quality's height and bitrate.
+ */
+export function planCopy(
+  probed: ProbedFile,
+  quality: OfflineQuality,
+  audioStreamId: number | null,
+  hw: { hw: Parameters<typeof decidePlayback>[2]['hw']; hwEnabled: boolean },
+): Decision {
+  const step = offlineQuality(quality);
+  // One file, so no segment plan: the keyframe index doesn't matter.
+  const file = { ...probed, hasKeyframeIndex: true };
+  const decide = (maxBitrate: number) =>
+    decidePlayback(file, offlineProfile(quality), { maxBitrate, audioStreamId, subtitleStreamId: null, hw: hw.hw, hwEnabled: hw.hwEnabled });
+  // The streaming ladder step for this height decides what may be copied; a copy far above the
+  // quality's own bitrate is converted after all (it would be a much bigger download).
+  let d = decide(LADDER_FOR_HEIGHT[quality]);
+  if (d.video?.action === 'copy' && probed.bitrate && probed.bitrate > step.bitrate * 1.3) d = decide(step.bitrate);
+  const audioBitrate = quality === 'high' ? 160_000 : quality === 'standard' ? 128_000 : 96_000;
+  const audio = d.audio && d.audio.action === 'transcode' ? { ...d.audio, codec: 'aac', channels: 2, bitrate: audioBitrate } : d.audio;
+  if (d.video?.action !== 'transcode') return { ...d, audio };
+  const src = probed.streams.find((s) => s.type === 'video' && !s.external);
+  const srcW = src?.width ?? 1920;
+  const srcH = src?.height ?? 1080;
+  const maxW = Math.round((step.maxHeight * 16) / 9);
+  let h = Math.min(srcH, step.maxHeight);
+  let w = even((srcW * h) / srcH);
+  if (w > maxW) {
+    w = maxW;
+    h = even((srcH * w) / srcW);
+  }
+  h = even(h);
+  const video = { ...d.video, codec: 'h264', width: w, height: h, bitrate: step.bitrate - (audio?.bitrate ?? 0) };
+  return { ...d, video, audio };
+}
+
+/** Streaming ladder bitrates whose height cap matches each quality (1080p, 720p, 480p). */
+const LADDER_FOR_HEIGHT: Record<OfflineQuality, number> = { high: 8_000_000, standard: 4_000_000, saver: 2_000_000 };
+
+function even(n: number): number {
+  const r = Math.round(n);
+  return r % 2 === 0 ? r : r - 1;
+}
+
+/** The subtitles worth keeping: the viewer's languages and forced tracks first, a few at most. */
+export function pickSubtitles(streams: MediaStream[], langs: string[]): MediaStream[] {
+  const text = streams.filter((s) => s.type === 'subtitle' && isTextSubtitle(s.codec));
+  const norm = (l: string | null | undefined) => (l ? normalizeLang(l) : '');
+  const want = new Set(langs.map(norm).filter(Boolean));
+  const preferred = text.filter((s) => s.isForced || want.has(norm(s.language)));
+  const chosen = preferred.length > 0 ? preferred : text.slice(0, 3);
+  return chosen.slice(0, MAX_SUBTITLES);
+}
+

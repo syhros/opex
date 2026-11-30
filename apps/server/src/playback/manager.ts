@@ -229,12 +229,12 @@ export class PlaybackManager {
   }
 
   /** Validate that a file lies within one of its library's roots, following links (as the scanner does). */
-  private assertInLibrary(file: MediaFile): void {
+  assertInLibrary(file: MediaFile): void {
     const lib = this.ctx.db.select().from(libraries).where(eq(libraries.id, file.libraryId)).get();
     if (!lib || !isInsideRoots(lib.paths, file.path)) throw new HttpError(403, 'forbidden_path', 'File is outside the library roots');
   }
 
-  private pickFile(item: Item, fileId?: number): MediaFile {
+  pickFile(item: Item, fileId?: number): MediaFile {
     const files = this.ctx.db
       .select()
       .from(mediaFiles)

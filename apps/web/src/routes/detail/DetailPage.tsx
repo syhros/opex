@@ -4,7 +4,7 @@ import { Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Download, Info, 
 import type { ItemDetail, PersonCredit } from '@opex/shared';
 import { imageSrcSet, imageUrl } from '@/lib/images';
 import { onePerPerson } from '@/lib/people';
-import { forwardRef, useState } from 'react';
+import { useState } from 'react';
 import { blurhashToDataUrl } from '@/lib/blurhash';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
@@ -29,6 +29,8 @@ import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog'
 import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 import { SubtitlesPanel } from '@/components/subtitles/SubtitlesPanel';
 import { SeriesSubtitles } from './SeriesSubtitles';
+import { ActionButton } from './ActionButton';
+import { OfflineButton } from '@/components/offline/OfflineControls';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { useServerScope } from '@/components/ScopedLink';
 
@@ -180,6 +182,7 @@ function Detail({ item }: { item: ItemDetail }) {
                 onClick={() => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind })}
               />
             ) : null}
+            {item.kind === 'movie' && !remote ? <OfflineButton item={item} /> : null}
             <DropdownMenu>
               <DropdownTrigger asChild>
                 <ActionButton label="More" fullLabel="More actions" icon={<MoreHorizontal className="size-5" />} />
@@ -345,32 +348,3 @@ function DetailSkeleton() {
     </div>
   );
 }
-
-/**
- * A secondary title action: an icon with its name under it on phones (one row under Play),
- * an icon-and-name pill from sm up.
- */
-const ActionButton = forwardRef<
-  HTMLButtonElement,
-  { label: string; fullLabel: string; icon: React.ReactNode; pressed?: boolean; testId?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>
->(function ActionButton({ label, fullLabel, icon, pressed, testId, className, ...rest }, ref) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      data-testid={testId}
-      aria-label={fullLabel}
-      title={fullLabel}
-      aria-pressed={pressed}
-      className={cn(
-        'inline-flex min-w-16 flex-col items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-fg-1 transition-colors hover:text-fg-0',
-        'sm:h-12 sm:min-w-0 sm:flex-row sm:gap-2 sm:rounded-pill sm:border sm:border-line-2 sm:px-4 sm:text-sm sm:glass sm:hover:bg-bg-3',
-        className,
-      )}
-      {...rest}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-});

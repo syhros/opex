@@ -15,6 +15,7 @@ import { DropdownContent, DropdownItem, DropdownMenu, DropdownTrigger } from '@/
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { currentScope } from '@/lib/serverScope';
+import { OfflineIconButton, SeasonDownloadButton } from '@/components/offline/OfflineControls';
 
 export function EpisodeSection({ show, season, pathname }: { show: ItemDetail; season: number | null; pathname: string }) {
   const navigate = useScopedNavigate();
@@ -46,15 +47,20 @@ export function EpisodeSection({ show, season, pathname }: { show: ItemDetail; s
             {currentSeason.airYear ? ` · ${currentSeason.airYear}` : ''}
           </span>
         ) : null}
-        {currentSeason && currentSeason.unwatchedCount > 0 ? (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setWatched.mutate({ itemId: currentSeason.id, watched: true })} icon={<Check className="size-4" />}>
-            Mark season watched
-          </Button>
-        ) : currentSeason ? (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setWatched.mutate({ itemId: currentSeason.id, watched: false })} icon={<CircleCheck className="size-4" />}>
-            Mark season unwatched
-          </Button>
-        ) : null}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {currentSeason && currentSeason.unwatchedCount > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => setWatched.mutate({ itemId: currentSeason.id, watched: true })} icon={<Check className="size-4" />}>
+              Mark season watched
+            </Button>
+          ) : currentSeason ? (
+            <Button size="sm" variant="ghost" onClick={() => setWatched.mutate({ itemId: currentSeason.id, watched: false })} icon={<CircleCheck className="size-4" />}>
+              Mark season unwatched
+            </Button>
+          ) : null}
+          {currentSeason && current != null ? (
+            <SeasonDownloadButton episodes={eps.data ?? []} label={`${show.title} ${seasonLabel(current)}`} />
+          ) : null}
+        </div>
       </div>
       {seasons.length > 1 ? (
         <div
@@ -151,6 +157,7 @@ const EpisodeRow = memo(function EpisodeRow({ ep }: { ep: ItemSummary }) {
               {[inProgress && rem != null ? formatLeft(rem) : formatRuntime(ep.runtimeMin), formatDate(ep.airDate)].filter(Boolean).join(' · ')}
             </p>
           </div>
+          <OfflineIconButton item={ep} className="-mt-1" />
           <DropdownMenu>
             <DropdownTrigger asChild>
               <IconButton label={`More for ${ep.title}`} size="sm" className="-mt-1 -mr-2">

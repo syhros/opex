@@ -36,6 +36,7 @@ import { getNativeBridge, nativeSubtitleStyle } from '@/lib/native';
 import { episodeCode, formatClock } from '@/lib/format';
 import { useDocumentTitle, useLatest } from '@/lib/hooks';
 import { setMediaSession, setPositionState } from '@/lib/mediaSession';
+import { fullscreenIsRedundant } from '@/lib/install';
 import { canShiftCaptions, captionShiftCss, cueCss, cueLift, cuePlacement, cueScale, padCueText, readSubtitleOffset, readSubtitleSpeed, shiftCues, storeSubtitleOffset, storeSubtitleSpeed } from '@/lib/subtitles';
 import { seededShuffle } from '@/lib/reorder';
 import { useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
@@ -566,14 +567,18 @@ function Player({
     },
     [prefs.skipForwardS, prefs.skipBackS, seekBy],
   );
+  // Home Screen app on an iPhone: opex already fills the screen, and iOS's own player adds a
+  // Dynamic Island activity over the film, so there's no full-screen button there.
+  const showFullscreen = useMemo(() => !fullscreenIsRedundant(), []);
   const toggleFullscreen = useCallback(() => {
     const v = videoRef.current;
     const root = rootRef.current;
     if (desktopFs) return desktopFs.toggle();
+    if (!showFullscreen) return;
     if (document.fullscreenElement) return void document.exitFullscreen().catch(() => undefined);
     if (root?.requestFullscreen) return void root.requestFullscreen().catch(() => v?.webkitEnterFullscreen?.());
     v?.webkitEnterFullscreen?.(); // iPhone: native player (subtitles come from the HLS manifest)
-  }, [desktopFs]);
+  }, [desktopFs, showFullscreen]);
   const togglePip = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -1172,9 +1177,11 @@ function Player({
                 <PictureInPicture2 />
               </button>
             ) : null}
-            <button type="button" className={ctl} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}>
-              {fullscreen ? <Minimize /> : <Maximize />}
-            </button>
+            {showFullscreen ? (
+              <button type="button" className={ctl} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}>
+                {fullscreen ? <Minimize /> : <Maximize />}
+              </button>
+            ) : null}
             <span className="tabular min-w-[4.5rem] text-right text-xs text-white/85">
               <LiveClock videoRef={videoRef} duration={duration} remaining />
             </span>

@@ -14,6 +14,7 @@ needs no account with anyone, and nothing leaves your network unless you choose 
 - **Playback**: a decision engine picks **direct play**, **direct stream** (video copied into HLS) or **transcode** (NVIDIA NVENC/NVDEC with HDR→SDR tone mapping, or the CPU). Seek anywhere; "Stats for nerds" explains every decision.
 - **Subtitles**: text subtitles work everywhere, including iPhone fullscreen; PGS/VobSub are burnt in; ASS/SSA can render fully styled. Missing subtitles can come from **OpenSubtitles** (free key).
 - **Skip intro and credits**, Up Next, trickplay thumbnails, picture modes, keyboard shortcuts and lock-screen controls.
+- **Watch offline**: download a film, an episode or a season to your phone (or any browser) in 1080p, 720p or 480p, and watch it with no connection. Where you stop syncs back when you're online.
 - **Watch state** that follows you across devices, Continue Watching, a watchlist (including titles you don't own yet) and playlists of films and episodes.
 - **Optional download client**: off until you connect your own search provider (Prowlarr or Jackett) and torrent client in Settings. opex ships with no sources of its own.
 - **Several users** with their own libraries and history, and **sharing with friends'** opex servers.

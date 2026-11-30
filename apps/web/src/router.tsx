@@ -12,6 +12,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { isApiError } from '@/lib/api';
+import { hasPlayableDownloads } from '@/lib/offline';
 import { meQuery, setupStatusQuery } from '@/queries/auth';
 import { RootLayout, RouteError, NotFound, PendingBar } from '@/routes/RootLayout';
 import { AuthedLayout } from '@/routes/AuthedLayout';
@@ -68,18 +69,39 @@ const authedRoute = createRoute({
     // Both requests in parallel (index.html already preloaded them).
     const me = context.queryClient.ensureQueryData(meQuery);
     me.catch(() => undefined);
-    const status = await context.queryClient.ensureQueryData(setupStatusQuery);
-    if (!status.complete) throw redirect({ to: '/setup' });
     try {
+      const status = await context.queryClient.ensureQueryData(setupStatusQuery);
+      if (!status.complete) throw redirect({ to: '/setup' });
       await me;
     } catch (e) {
       if (isApiError(e) && e.status === 401) {
         throw redirect({ to: '/login', search: { redirect: location.href === '/' ? undefined : location.href } });
       }
+      // No connection to the server, and films saved on this device: go to them.
+      if (unreachable(e) && hasPlayableDownloads()) throw redirect({ to: '/offline' });
       throw e;
     }
   },
   component: AuthedLayout,
+});
+
+/** The server can't be reached at all (as opposed to it answering with an error). */
+function unreachable(e: unknown): boolean {
+  if (isApiError(e)) return e.isNetwork;
+  return e instanceof TypeError;
+}
+
+// ── downloads on this device: no sign-in, no server ─────────────────────
+const offlineRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/offline',
+  component: lazyRouteComponent(() => import('@/routes/offline/OfflinePage'), 'OfflinePage'),
+});
+
+const offlineWatchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/offline/watch/$key',
+  component: lazyRouteComponent(() => import('@/routes/offline/OfflinePlayerPage'), 'OfflinePlayerPage'),
 });
 
 const shellRoute = createRoute({ getParentRoute: () => authedRoute, id: 'shell', component: AppShell });
@@ -276,6 +298,8 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   streamRoute,
   loginRoute,
+  offlineRoute,
+  offlineWatchRoute,
   authedRoute.addChildren([
     shellRoute.addChildren([
       homeRoute,

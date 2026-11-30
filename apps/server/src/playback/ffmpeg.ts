@@ -26,6 +26,8 @@ export interface HlsCommandSpec {
   burn?: { index: number } | { path: string } | null;
   /** Embedded text subtitles to write as WebVTT side outputs (same read of the file). */
   textSubtitles?: { index: number; out: string }[];
+  /** Write one ordinary MP4 here (moov at the front, for downloads) instead of fMP4 to stdout. */
+  toFile?: string;
 }
 
 /** Plain value object so tests can assert on structure, then `.argv()`. */
@@ -233,6 +235,10 @@ export function buildHlsCommand(spec: HlsCommandSpec): FfmpegCommand {
     if (a.action === 'transcode') cmd.out('-af', 'aresample=async=1');
   }
 
+  if (spec.toFile) {
+    // A file to keep: moov at the front so a phone can start playing (and seek) straight away.
+    return cmd.out('-max_muxing_queue_size', '4096', '-f', 'mp4', '-movflags', '+faststart', '-y', spec.toFile);
+  }
   cmd.out(
     '-max_muxing_queue_size',
     '4096',

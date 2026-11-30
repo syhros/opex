@@ -10,3 +10,4 @@ export * from './playback/tracks';
 export * from './downloads';
 export * from './subtitles';
 export * from './native';
+export * from './offline';

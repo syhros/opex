@@ -24,6 +24,7 @@ import { imageRoutes } from './routes/images';
 import { libraryRoutes } from './routes/libraries';
 import { metadataRoutes } from './routes/metadata';
 import { playbackRoutes } from './routes/playback';
+import { offlineRoutes } from './routes/offline';
 import { playlistRoutes } from './routes/playlists';
 import { prefsRoutes } from './routes/prefs';
 import { searchRoutes } from './routes/search';
@@ -218,6 +219,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
       await prefsRoutes(api, ctx);
       await eventRoutes(api, ctx);
       await playbackRoutes(api, ctx);
+      await offlineRoutes(api, ctx);
     },
     { prefix: '/api' },
   );

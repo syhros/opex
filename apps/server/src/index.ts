@@ -8,6 +8,7 @@ import { openDb } from './db';
 import { LibraryService } from './library/service';
 import { createLogger } from './logger';
 import { HwService } from './playback/hw';
+import { OfflineService } from './offline/service';
 import { PlaybackManager } from './playback/manager';
 import { EventBus } from './services/events';
 import { DISK_HEAVY_JOBS, JobQueue } from './services/jobs';
@@ -45,6 +46,7 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   partial.downloads = new DownloadService(partial);
   partial.sharing = new SharingService(partial, () => partial.config.port);
   partial.plex = new PlexService(partial);
+  partial.offline = new OfflineService(partial);
   return partial;
 }
 
@@ -59,6 +61,7 @@ export async function start(): Promise<void> {
     if (ctx.settings.getValue<boolean>('jobs.paused')) ctx.jobs.pause();
     ctx.library.start();
     ctx.downloads.start();
+    ctx.offline.start();
     // Watchlisted titles that reached a library while opex wasn't looking.
     const adopted = adoptWantedTitles(ctx);
     if (adopted) ctx.log.info({ adopted }, 'watchlisted titles now in the library');
@@ -78,6 +81,7 @@ export async function start(): Promise<void> {
     closing = true;
     ctx.log.info({ signal }, 'shutting down');
     await ctx.playback.stop();
+    ctx.offline.stop();
     await ctx.sharing.stop().catch(() => undefined);
     ctx.downloads.stop();
     await ctx.library.stop();
