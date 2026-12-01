@@ -27,7 +27,9 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
   under "Subtitles timed for". Subtitles downloaded from OpenSubtitles use the frame rate the
   site gives, and auto sync now tries the speed fix for embedded text subtitles too.
 - A series page can sync every subtitle in the background ("Sync all subtitles"), keeping any
-  timing you set by hand, and says when files may drift.
+  timing you set by hand, and says when files may drift. The button shows how far it's got
+  ("Syncing… 3 of 6"), and when it's done opex says how many subtitles it lined up and why
+  any were left alone; it's also in the background jobs list as "Sync subtitles: <title>".
 - The series subtitles panel is laid out in two columns, with the choices "My default",
   "Always", "Only for foreign languages" and "Off".
 

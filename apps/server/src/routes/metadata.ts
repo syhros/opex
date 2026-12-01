@@ -21,7 +21,7 @@ import { enqueueArtwork, ensureImageLocal, imageRefOf, storeUploadedArtwork, ups
 import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates, type ItemHints } from '../metadata/matcher';
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
-import { queueSubtitleSync } from '../services/seriesSubtitleSync';
+import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitleSync';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
 
@@ -251,6 +251,13 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     const { id } = idParam.parse(req.params);
     const item = loadItem(ctx, id);
     return queueSubtitleSync(ctx, item.id);
+  });
+
+  /** Where "Sync all subtitles" has got to for a title, or what it did (null: not run since opex started). */
+  app.get('/items/:id/subtitles/sync', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const item = loadItem(ctx, id);
+    return subtitleSyncStatus(ctx, item.id);
   });
 
   /** What OpenSubtitles has for a film or episode (searching is free; nothing downloads). */

@@ -37,6 +37,23 @@ export interface SubtitleTrackSummary {
   title: string | null;
 }
 
+/** "Sync all subtitles" for a title: where it's got to, then what it did. */
+export interface SubtitleSyncStatus {
+  state: 'queued' | 'running' | 'done';
+  /** Episode files in the title, and how many have been looked at. */
+  files: number;
+  filesDone: number;
+  /** Subtitles tried, lined up (timing stored), and left alone because the samples didn't agree. */
+  checked: number;
+  synced: number;
+  unsure: number;
+  /** Subtitles whose timing was set by hand: kept as they are. */
+  kept: number;
+  /** Files with no text subtitle, or too short to sample. */
+  skipped: number;
+  finishedAt: number | null;
+}
+
 export interface ItemSubtitlesFile {
   fileId: number;
   itemId: number;

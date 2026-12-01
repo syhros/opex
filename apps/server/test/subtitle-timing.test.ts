@@ -120,10 +120,25 @@ describe.skipIf(!hasFfmpeg)('subtitle timing with the file', () => {
     expect(env.ctx.db.select().from(subtitleTiming).where(eq(subtitleTiming.fileId, fileId)).all()).toHaveLength(0);
   });
 
-  it('queues "Sync all subtitles" for a title', async () => {
+  it('queues "Sync all subtitles" for a title, and says where it has got to and what it did', async () => {
+    const before = await env.app.inject({ method: 'GET', url: `/api/items/${itemId}/subtitles/sync`, headers: { cookie: env.cookie } });
+    expect(before.statusCode).toBe(200);
+    expect(before.json()).toBeNull();
+
     const res = await env.app.inject({ method: 'POST', url: `/api/items/${itemId}/subtitles/sync`, headers: { cookie: env.cookie } });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toEqual({ files: 1 });
+    expect(res.json()).toMatchObject({ files: 1, status: { files: 1 } });
+    expect(['queued', 'running', 'done']).toContain(res.json().status.state);
+
+    const t0 = Date.now();
+    let after = await env.app.inject({ method: 'GET', url: `/api/items/${itemId}/subtitles/sync`, headers: { cookie: env.cookie } });
+    while (after.json()?.state !== 'done' && Date.now() - t0 < 20_000) {
+      await new Promise((r) => setTimeout(r, 100));
+      after = await env.app.inject({ method: 'GET', url: `/api/items/${itemId}/subtitles/sync`, headers: { cookie: env.cookie } });
+    }
+    // The test film is too short to sample: looked at, and skipped.
+    expect(after.json()).toMatchObject({ state: 'done', files: 1, filesDone: 1, checked: 0, synced: 0, skipped: 1 });
+    expect(after.json().finishedAt).toBeGreaterThan(0);
   });
 
   it('lists how many subtitles on a file have stored timing', async () => {

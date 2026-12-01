@@ -5,10 +5,11 @@
  * Each subtitle is sampled at two points (a third and two thirds in). The result is stored only
  * when both agree: both matched with enough confidence, the same speed, and offsets within half
  * a second. Anything else is left alone, so a wrong guess never replaces good timing. Timing set
- * by hand is kept too. Progress shows in the job list; the series panel refreshes when done.
+ * by hand is kept too. Where it's got to (and, once done, what it did) is kept in memory per
+ * title for the series panel; the job list shows it too.
  */
 import { and, eq, isNull, inArray } from 'drizzle-orm';
-import { isTextSubtitle } from '@opex/shared';
+import { isTextSubtitle, type SubtitleSyncStatus } from '@opex/shared';
 import type { Ctx } from '../context';
 import { items, mediaFiles, mediaStreams, subtitleTiming, type MediaStream } from '../db/schema';
 import type { JobContext } from './jobs';
@@ -44,20 +45,48 @@ export function filesFor(ctx: Ctx, itemId: number): number[] {
     .map((r) => r.id);
 }
 
+const statuses = new WeakMap<Ctx, Map<number, SubtitleSyncStatus>>();
+const table = (ctx: Ctx) => {
+  let m = statuses.get(ctx);
+  if (!m) statuses.set(ctx, (m = new Map()));
+  return m;
+};
+const fresh = (files: number, state: SubtitleSyncStatus['state']): SubtitleSyncStatus => ({
+  state,
+  files,
+  filesDone: 0,
+  checked: 0,
+  synced: 0,
+  unsure: 0,
+  kept: 0,
+  skipped: 0,
+  finishedAt: null,
+});
+
+/** The latest sync for a title (since opex started), or null. */
+export function subtitleSyncStatus(ctx: Ctx, itemId: number): SubtitleSyncStatus | null {
+  return table(ctx).get(itemId) ?? null;
+}
+
 export function registerSubtitleSync(ctx: Ctx): void {
   ctx.jobs.register(SUBSYNC_JOB, (p, jc) => runSync(ctx, Number(p.itemId), jc), { concurrency: 1, maxAttempts: 1 });
 }
 
-export function queueSubtitleSync(ctx: Ctx, itemId: number): { files: number } {
+export function queueSubtitleSync(ctx: Ctx, itemId: number): { files: number; status: SubtitleSyncStatus | null } {
   const files = filesFor(ctx, itemId).length;
-  if (files) ctx.jobs.enqueue(SUBSYNC_JOB, { itemId }, { dedupeKey: `subsync:${itemId}` });
-  return { files };
+  if (files) {
+    ctx.jobs.enqueue(SUBSYNC_JOB, { itemId }, { dedupeKey: `subsync:${itemId}` });
+    // Already waiting or running: that one carries on.
+    const now = table(ctx).get(itemId);
+    if (!now || now.state === 'done') table(ctx).set(itemId, fresh(files, 'queued'));
+  }
+  return { files, status: subtitleSyncStatus(ctx, itemId) };
 }
 
 async function runSync(ctx: Ctx, itemId: number, jc: JobContext): Promise<void> {
   const fileIds = filesFor(ctx, itemId);
-  let synced = 0;
-  let checked = 0;
+  const st = fresh(fileIds.length, 'running');
+  table(ctx).set(itemId, st);
   for (let i = 0; i < fileIds.length; i++) {
     if (jc.signal.aborted) break;
     const fileId = fileIds[i]!;
@@ -68,6 +97,8 @@ async function runSync(ctx: Ctx, itemId: number, jc: JobContext): Promise<void> 
     const durationS = file.duration ?? 0;
     const subs = streams.filter((s) => s.type === 'subtitle' && isTextSubtitle(s.codec));
     if (!audio || durationS < 120 || !subs.length) {
+      st.skipped++;
+      st.filesDone = i + 1;
       jc.progress((i + 1) / fileIds.length);
       continue;
     }
@@ -80,15 +111,22 @@ async function runSync(ctx: Ctx, itemId: number, jc: JobContext): Promise<void> 
         .all()
         .map((r) => r.k),
     );
-    for (const st of subs) {
+    for (const sub of subs) {
       if (jc.signal.aborted) break;
-      if (manual.has(subKey(st))) continue;
-      checked++;
-      if (await syncOne(ctx, file.path, audio.idx, st, durationS, fileId)) synced++;
+      if (manual.has(subKey(sub))) {
+        st.kept++;
+        continue;
+      }
+      st.checked++;
+      if (await syncOne(ctx, file.path, audio.idx, sub, durationS, fileId)) st.synced++;
+      else st.unsure++;
     }
+    st.filesDone = i + 1;
     jc.progress((i + 1) / fileIds.length);
   }
-  jc.log.info({ itemId, files: fileIds.length, checked, synced }, 'subtitles synced');
+  st.state = 'done';
+  st.finishedAt = Date.now();
+  jc.log.info({ itemId, files: fileIds.length, checked: st.checked, synced: st.synced }, 'subtitles synced');
   const item = ctx.db.select({ id: items.id }).from(items).where(eq(items.id, itemId)).get();
   if (item) ctx.events.broadcast({ type: 'item-changed', itemId });
 }

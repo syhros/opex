@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { CUE_PAD, cueCss, fpsForSpeed, padCueText, subtitleFpsChoices } from './subtitles';
+import type { SubtitleSyncStatus } from '@opex/shared';
+import { CUE_PAD, cueCss, fpsForSpeed, padCueText, subtitleFpsChoices, syncSummary } from './subtitles';
+
+const sync = (o: Partial<SubtitleSyncStatus>): SubtitleSyncStatus => ({
+  state: 'done',
+  files: 6,
+  filesDone: 6,
+  checked: 0,
+  synced: 0,
+  unsure: 0,
+  kept: 0,
+  skipped: 0,
+  finishedAt: 1,
+  ...o,
+});
+
+describe('syncSummary', () => {
+  it('says what was lined up, left alone and kept', () => {
+    expect(syncSummary(sync({ checked: 6, synced: 4, unsure: 2 }))).toBe('Lined up 4 of 6 subtitles. 2 were left as they were: no clear match with the speech.');
+    expect(syncSummary(sync({ checked: 1, synced: 0, unsure: 1, kept: 1 }))).toBe('Lined up 0 of 1 subtitle. 1 was left as it was: no clear match with the speech. 1 kept its hand-set timing.');
+    expect(syncSummary(sync({ checked: 3, synced: 3 }))).toBe('Lined up 3 of 3 subtitles.');
+  });
+  it('explains when nothing could be checked', () => {
+    expect(syncSummary(sync({ kept: 2 }))).toBe('Nothing changed: all 2 subtitles have timing you set by hand.');
+    expect(syncSummary(sync({ skipped: 6 }))).toMatch(/^No subtitle could be checked/);
+  });
+});
 
 describe('subtitles timed for another frame rate', () => {
   it('offers the rates that drift against the video', () => {

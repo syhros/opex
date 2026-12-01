@@ -1,13 +1,15 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AudioLines, Captions } from 'lucide-react';
-import { useState } from 'react';
-import { languageName, normalizeLang, type ItemSubtitlesFile } from '@opex/shared';
+import { useEffect, useRef, useState } from 'react';
+import { languageName, normalizeLang, type ItemSubtitlesFile, type SubtitleSyncStatus } from '@opex/shared';
 import { api, errorMessage } from '@/lib/api';
+import { syncSummary } from '@/lib/subtitles';
 import { toast } from '@/lib/toast';
 import { usePrefs } from '@/queries/auth';
 import { useSeriesSubtitles, useSetSeriesSubtitles } from '@/queries/series';
 import { useItemSubtitles } from '@/queries/subtitles';
 import { Select } from '@/components/ui/Controls';
+import { Spinner } from '@/components/ui/Button';
 
 type Mode = 'off' | 'forced' | 'always';
 
@@ -53,16 +55,34 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
   const cov = seriesCoverage(files);
   const timed = files.reduce((n, f) => n + (f.timed ?? 0), 0);
   const drifting = files.reduce((n, f) => n + (f.drifting ?? 0), 0);
+  // "Sync all subtitles": checked every couple of seconds while it waits or runs.
+  const qc = useQueryClient();
+  const syncKey = ['subtitle-sync', showId] as const;
+  const syncQ = useQuery({
+    queryKey: syncKey,
+    queryFn: () => api.get<SubtitleSyncStatus | null>(`/api/items/${showId}/subtitles/sync`),
+    enabled: isAdmin,
+    refetchInterval: (q) => (q.state.data && q.state.data.state !== 'done' ? 2000 : false),
+  });
+  const status = syncQ.data ?? null;
+  const busy = status?.state === 'queued' || status?.state === 'running';
   const sync = useMutation({
-    mutationFn: () => api.post<{ files: number }>(`/api/items/${showId}/subtitles/sync`),
-    onSuccess: (r) =>
-      toast({
-        title: r.files ? 'Syncing subtitles' : 'Nothing to sync',
-        description: r.files ? `${r.files} ${r.files === 1 ? 'file' : 'files'}, in the background. Timing you set by hand is kept.` : 'No episode file has been read yet.',
-        variant: 'success',
-      }),
+    mutationFn: () => api.post<{ files: number; status: SubtitleSyncStatus | null }>(`/api/items/${showId}/subtitles/sync`),
+    onSuccess: (r) => {
+      qc.setQueryData(syncKey, r.status);
+      if (!r.files) toast({ title: 'Nothing to sync', description: 'No episode file has been read yet.' });
+    },
     onError: (err) => toast({ title: 'Couldn’t start syncing', description: errorMessage(err), variant: 'error' }),
   });
+  // Seen running, now done: say what it did.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (busy) wasBusy.current = true;
+    else if (wasBusy.current && status?.state === 'done') {
+      wasBusy.current = false;
+      toast({ title: status.synced ? 'Subtitles synced' : 'Subtitle sync finished', description: syncSummary(status), variant: status.synced ? 'success' : undefined });
+    }
+  }, [busy, status]);
   const save = (next: { mode: Mode; language: string | null } | null) =>
     set.mutate(next, { onError: (err) => toast({ title: 'Couldn’t save', description: errorMessage(err), variant: 'error' }) });
 
@@ -190,21 +210,30 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
             {isAdmin && cov.size ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-1 pt-3">
                 <p className="min-w-0 flex-1 basis-48 text-xs text-fg-2" data-testid="series-subtitles-timing">
-                  {drifting
-                    ? `${drifting} ${drifting === 1 ? 'subtitle was' : 'subtitles were'} timed for another frame rate; ${drifting === 1 ? 'its' : 'their'} speed is corrected.`
-                    : timed
-                      ? `${timed} ${timed === 1 ? 'subtitle has' : 'subtitles have'} timing set.`
-                      : 'Out of step? Sync lines every subtitle up with the speech, in the background.'}
+                  {busy
+                    ? 'Lining each subtitle up with the speech. You can leave this page: it carries on in the background.'
+                    : status?.state === 'done'
+                      ? `Last sync: ${syncSummary(status)}`
+                      : drifting
+                        ? `${drifting} ${drifting === 1 ? 'subtitle was' : 'subtitles were'} timed for another frame rate; ${drifting === 1 ? 'its' : 'their'} speed is corrected.`
+                        : timed
+                          ? `${timed} ${timed === 1 ? 'subtitle has' : 'subtitles have'} timing set.`
+                          : 'Out of step? Sync lines every subtitle up with the speech, in the background.'}
                 </p>
                 <button
                   type="button"
                   onClick={() => sync.mutate()}
-                  disabled={sync.isPending}
+                  disabled={sync.isPending || busy}
                   className="field inline-flex h-9 min-h-0 w-auto cursor-pointer items-center gap-2 py-0 text-sm font-medium disabled:cursor-wait"
                   data-testid="series-subtitles-sync"
+                  aria-live="polite"
                 >
-                  <AudioLines className="size-4 text-fg-2" aria-hidden />
-                  Sync all subtitles
+                  {busy ? <Spinner className="size-4" /> : <AudioLines className="size-4 text-fg-2" aria-hidden />}
+                  {status?.state === 'running'
+                    ? `Syncing… ${status.filesDone} of ${status.files}`
+                    : status?.state === 'queued'
+                      ? 'Waiting to sync…'
+                      : 'Sync all subtitles'}
                 </button>
               </div>
             ) : null}

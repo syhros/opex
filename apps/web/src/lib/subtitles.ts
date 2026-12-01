@@ -1,4 +1,4 @@
-import type { UserPrefs } from '@opex/shared';
+import type { SubtitleSyncStatus, UserPrefs } from '@opex/shared';
 
 type SubtitleStyle = UserPrefs['subtitleStyle'];
 
@@ -214,4 +214,17 @@ export function canShiftCaptions(): boolean {
 /** CSS that lifts a video's caption layer by `px` (0: back in place), animated. */
 export function captionShiftCss(selector: string, px: number): string {
   return `${selector}::-webkit-media-text-track-container{transform:translateY(${-Math.max(0, Math.round(px))}px);transition:transform 200ms ease}`;
+}
+
+/** What "Sync all subtitles" did, in a sentence or two. */
+export function syncSummary(s: SubtitleSyncStatus): string {
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  if (!s.checked) {
+    if (s.kept) return `Nothing changed: ${s.kept === 1 ? 'the only subtitle has' : `all ${s.kept} subtitles have`} timing you set by hand.`;
+    return 'No subtitle could be checked: an episode needs a text subtitle (SRT, VTT or ASS) and to be at least 2 minutes long.';
+  }
+  const parts = [`Lined up ${s.synced} of ${n(s.checked, 'subtitle', 'subtitles')}.`];
+  if (s.unsure) parts.push(`${n(s.unsure, 'was', 'were')} left as ${s.unsure === 1 ? 'it was' : 'they were'}: no clear match with the speech.`);
+  if (s.kept) parts.push(`${n(s.kept, 'kept its', 'kept their')} hand-set timing.`);
+  return parts.join(' ');
 }

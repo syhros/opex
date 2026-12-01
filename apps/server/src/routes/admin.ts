@@ -89,6 +89,10 @@ function jobLabel(ctx: Ctx, job: Job): string {
     }
     case 'subtitles':
       return `Subtitles for ${fileName(p.fileId)}`;
+    case 'subtitle-sync': {
+      const it = typeof p.itemId === 'number' ? ctx.db.select({ title: items.title }).from(items).where(eq(items.id, p.itemId)).get() : undefined;
+      return `Sync subtitles: ${it?.title ?? `item ${String(p.itemId)}`}`;
+    }
     case 'match': {
       if (Array.isArray(p.personIds)) return `Fetch ${p.personIds.length} biographies`;
       const it = typeof p.itemId === 'number' ? ctx.db.select({ title: items.title }).from(items).where(eq(items.id, p.itemId)).get() : undefined;
@@ -110,6 +114,7 @@ const JOB_TYPES: Record<string, { label: string; description: string }> = {
   intro: { label: 'Intro detection', description: 'Finds the theme tune in each season for Skip Intro. Pauses while anyone is watching.' },
   credits: { label: 'Credits detection', description: 'Finds where the credits start, for Up Next.' },
   subtitles: { label: 'Subtitle downloads', description: 'Fetches missing subtitles from OpenSubtitles, within its daily limit.' },
+  'subtitle-sync': { label: 'Subtitle sync', description: 'Lines every subtitle in a series up with the speech, from Sync all subtitles.' },
 };
 
 export function jobTypeSummaries(ctx: Ctx): JobTypeSummary[] {
