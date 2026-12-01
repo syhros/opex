@@ -4,6 +4,71 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.3]
+
+### Updates
+- opex asks GitHub once a day whether there's a newer release (Settings, Overview; it can be
+  switched off) and tells admins when there is. The Windows app installs it with one click: it
+  downloads the installer, checks it against the release's checksums, installs it quietly and
+  restarts, and open pages reload on the new version. "Install updates automatically" does the
+  same while nobody is watching. Linux and Docker installs show the commands to run.
+
+### Watch together
+- Watch a film or an episode with other people on your server, each on their own screen. Start
+  a room from the player and share the link, QR code or six-letter code; when anyone plays,
+  pauses or skips, everyone's player follows, and "Wait for everyone" pauses the room while
+  someone's player is loading. The room sheet explains what it costs your upload, compared with
+  a Discord screen share. See `docs/watch-together.md`.
+
+### Subtitles
+- Subtitle timing is kept with the file on the server, so it's the same for everyone and on
+  every device (on a friend's server it stays in your browser).
+- Subtitles that drift further out as the film plays: pick the frame rate they were made for
+  under "Subtitles timed for". Subtitles downloaded from OpenSubtitles use the frame rate the
+  site gives, and auto sync now tries the speed fix for embedded text subtitles too.
+- A series page can sync every subtitle in the background ("Sync all subtitles"), keeping any
+  timing you set by hand, and says when files may drift.
+- The series subtitles panel is laid out in two columns, with the choices "My default",
+  "Always", "Only for foreign languages" and "Off".
+
+### Player
+- The captions button opens a quick menu: audio tracks, subtitles, Sync subtitles and More
+  options. The full panel is slimmer, with Audio above Subtitles and a "Find subtitles online"
+  button.
+- On a phone, the Mini player and Add to playlist buttons are gone.
+- Opened from the iPhone Home Screen, the player offers iOS's own player as an option.
+
+### Import watch history
+- One panel for Plex, Jellyfin, Emby, Kodi or a file (JSON or CSV), with a preview before
+  anything is imported. Plex lists your servers by name and tries each one's addresses, nearest
+  first. Importing the Plex watchlist is gone (it didn't work).
+
+### Library
+- Needs attention says why a file couldn't be read in plain words (incomplete or damaged,
+  permission denied, a format opex can't open, timed out), with Try again; Refresh reads such
+  files again. Files opex couldn't place, because their name doesn't say which episode they
+  are, are listed with a naming hint.
+- Specials: "Special", "SP" and "S00" in file names mean season 0, and an episode TMDB doesn't
+  have under that number is looked for by its title.
+- Partly watched films and episodes offer "Mark as unwatched" as well as "Mark as watched".
+
+### Sharing and remote access
+- QR codes for your Tailscale address, friend invites and Watch together rooms. The invite
+  dialog says plainly that an invite to yourself won't put opex on your phone: Remote access
+  does that.
+- With libraries kept separate, friends' servers are listed in the top bar after a divider.
+
+### Settings
+- Sections with a single button no longer sit in a box of their own.
+- "A key is set." lines up with the text around it.
+- The selected subtitle colour's ring isn't cut off, and the subtitle look shows two controls
+  to a row when there's room.
+- The subtitle height slider keeps its value after a drag.
+- Playlist rows leave room after the running time.
+
+### Repository
+- New tagline, "Your server, your rules", and opex no longer describes itself through Plex.
+
 ## [1.0.2]
 
 ### Phones
