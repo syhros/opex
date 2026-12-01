@@ -19,6 +19,8 @@ export interface SubtitleMatch {
   machineTranslated: boolean;
   /** Made for this exact file (matched by its hash). */
   hashMatch: boolean;
+  /** The frame rate it was timed for, when OpenSubtitles says. */
+  fps?: number | null;
   /** opex already downloaded this result for the file. */
   downloaded?: boolean;
 }
@@ -49,6 +51,10 @@ export interface ItemSubtitlesFile {
   noneFound: string[];
   /** opex couldn't read the file (still downloading, or damaged): not counted as missing. */
   unreadable: boolean;
+  /** Subtitles on this file with stored timing (a delay or a frame-rate speed). */
+  timed?: number;
+  /** …of which run at another speed (timed for another frame rate). */
+  drifting?: number;
 }
 
 /** GET /api/items/:id/subtitles: the item's files (a show's or season's episode files). */
@@ -121,6 +127,8 @@ export const subtitlePickSchema = z.object({
   osFileId: z.number().int().positive(),
   release: z.string().max(400).optional(),
   hearingImpaired: z.boolean().optional(),
+  /** The frame rate OpenSubtitles says it was timed for: sets its speed on this file. */
+  fps: z.number().positive().max(240).nullable().optional(),
 });
 export type SubtitlePick = z.infer<typeof subtitlePickSchema>;
 

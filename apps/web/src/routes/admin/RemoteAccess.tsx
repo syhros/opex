@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/States';
+import { QrCode } from '@/components/ui/QrCode';
 
 export function RemoteAccess() {
   const q = useRemoteAccess();
@@ -61,16 +62,20 @@ export function RemoteAccess() {
               <Switch checked={st.on} onCheckedChange={(v) => toggle(v)} label="Remote access with Tailscale" />
             </label>
             {st.on && st.url ? (
-              <p className="flex items-start gap-2">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent-text" />
-                <span>
-                  On your phone or laptop, open{' '}
-                  <a href={st.url} target="_blank" rel="noreferrer" className="break-all font-medium text-accent-text hover:underline">
-                    {st.url}
-                  </a>
-                  . On an iPhone, use Share → Add to Home Screen for the app.
-                </span>
-              </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <p className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent-text" />
+                  <span>
+                    On your phone or laptop, open{' '}
+                    <a href={st.url} target="_blank" rel="noreferrer" className="break-all font-medium text-accent-text hover:underline">
+                      {st.url}
+                    </a>
+                    , or scan the code with your phone’s camera. The phone needs the Tailscale app, signed in to the same account. On an iPhone, use Share → Add to
+                    Home Screen for the app.
+                  </span>
+                </p>
+                <QrCode value={st.url} label={`QR code for ${st.url}`} className="size-32 self-center sm:self-start" />
+              </div>
             ) : null}
             {!st.on && st.elsewhere ? (
               <p className="flex items-start gap-2 text-fg-2">

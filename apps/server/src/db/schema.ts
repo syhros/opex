@@ -539,6 +539,26 @@ export const remoteServers = sqliteTable('remote_servers', {
   lastError: text('last_error'),
 });
 
+/** A subtitle's timing for one file: delay and frame-rate speed, for everyone who plays it. */
+export const subtitleTiming = sqliteTable(
+  'subtitle_timing',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fileId: integer('file_id')
+      .notNull()
+      .references(() => mediaFiles.id, { onDelete: 'cascade' }),
+    /** `file:<name>` for a subtitle file, `idx:<n>` for an embedded track. */
+    subKey: text('sub_key').notNull(),
+    offsetS: real('offset_s').notNull().default(0),
+    speed: real('speed').notNull().default(1),
+    /** The frame rate the subtitle was made for, when known (OpenSubtitles says). */
+    subFps: real('sub_fps'),
+    source: text('source', { enum: ['manual', 'auto', 'download'] }).notNull().default('manual'),
+    updatedAt: text('updated_at').notNull().default(now),
+  },
+  (t) => [uniqueIndex('subtitle_timing_key_idx').on(t.fileId, t.subKey)],
+);
+
 export type ShareInvite = typeof shareInvites.$inferSelect;
 export type FederationLink = typeof federationLinks.$inferSelect;
 export type RemoteServer = typeof remoteServers.$inferSelect;

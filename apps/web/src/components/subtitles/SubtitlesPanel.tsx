@@ -225,7 +225,7 @@ function SeriesSubtitles({ data }: { data: ItemSubtitlesResponse }) {
   const started = st && st.state !== 'idle';
   const download = (entries: MissingScanEntry[]) =>
     picks.mutate(
-      { picks: entries.map((e) => ({ fileId: e.fileId, language: e.language, subtitleId: e.match!.subtitleId, osFileId: e.match!.osFileId, release: e.match!.release || undefined, hearingImpaired: e.match!.hearingImpaired })) },
+      { picks: entries.map((e) => ({ fileId: e.fileId, language: e.language, subtitleId: e.match!.subtitleId, osFileId: e.match!.osFileId, release: e.match!.release || undefined, hearingImpaired: e.match!.hearingImpaired, fps: e.match!.fps ?? undefined })) },
       {
         onSuccess: (r) => toast({ title: `Downloading ${plural(r.queued, 'subtitle')}`, description: 'They appear on each episode as they finish.', variant: 'success' }),
         onError: (e) => toast({ title: 'Couldn’t queue the downloads', description: errorMessage(e), variant: 'error' }),

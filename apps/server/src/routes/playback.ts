@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSessionSchema, isAssCodec, isTextSubtitle, normalizeContainer } from '@opex/shared';
+import { createSessionSchema, isAssCodec, isTextSubtitle, normalizeContainer, subtitleTimingSchema } from '@opex/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
@@ -12,6 +12,7 @@ import { isLocalViewer } from '../http/network';
 import type { Ctx } from '../context';
 import { streamToProbed, type Session } from '../playback/manager';
 import { syncSubtitle } from '../playback/subsync';
+import { setTiming } from '../services/subtitleTiming';
 import { ensureAss, ensureFonts, ensureVtt, ensureVttChunk, fontsDir, hasFullVtt, SUB_CHUNK_S, subtitlePlaylist, withTimestampMap } from '../playback/subtitles';
 
 const sidParams = z.object({ sid: z.string().regex(/^[a-f0-9]{32}$/) });
@@ -101,6 +102,19 @@ export async function playbackRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     }).catch((err: Error) => {
       throw err instanceof HttpError ? err : new HttpError(500, 'sync_failed', err.message);
     });
+  });
+
+  /** Keep a subtitle's delay and speed with the file, for every viewer and device. */
+  app.put('/playback/sessions/:sid/subtitle-timing', async (req) => {
+    const user = requireUser(req);
+    const { sid } = sidParams.parse(req.params);
+    const s = getSession(sid);
+    if (s.userId !== user.id) throw new HttpError(404, 'session_not_found', 'Playback session not found');
+    const body = subtitleTimingSchema.parse(req.body);
+    const st = s.streams.find((x) => x.id === body.streamId && x.type === 'subtitle');
+    if (!st) throw new HttpError(404, 'no_subtitle', 'Subtitle not found');
+    setTiming(ctx, s.file.id, st, { offsetS: body.offsetS, speed: body.speed, source: body.source });
+    return { ok: true };
   });
 
   app.get('/playback/bandwidth', async (req, reply) => {

@@ -9,8 +9,8 @@
  *
  * A subtitle file made for another release of the film can also run at the wrong speed: timed
  * against 25 fps when this copy is 23.976 fps, so it slides further out the longer it plays. For
- * a separate text file (the usual source of that) each of the common frame-rate ratios is tried
- * as well, and the one whose best shift stands out most wins. Players apply it as
+ * a text track (usually a separate file, sometimes one remuxed in) each of the common frame-rate
+ * ratios is tried as well, and the one whose best shift stands out most wins. Players apply it as
  * `shown at = cue time × speed + offset` (mpv's sub-speed and sub-delay).
  */
 import { spawn } from 'node:child_process';
@@ -280,9 +280,10 @@ export function syncSubtitle(
   const existing = running.get(key);
   if (existing) return existing;
   const job = (async (): Promise<SyncResult> => {
-    // A drifting track only comes from a separate file; an embedded one was made for this copy.
+    // Any text track can drift (a separate file, or one remuxed in from another release); the
+    // right speed wins clearly when it's 1. Styled ASS stays offset-only: its renderer can't speed up.
     const codec = (opts.subtitle.codec ?? '').toLowerCase();
-    const speeds = opts.subtitle.externalPath && codec !== 'ass' && codec !== 'ssa' ? DRIFT_SPEEDS : [1];
+    const speeds = codec !== 'ass' && codec !== 'ssa' ? DRIFT_SPEEDS : [1];
     const slowest = Math.min(...speeds);
     const fastest = Math.max(...speeds);
     const [pcm, cues] = await Promise.all([

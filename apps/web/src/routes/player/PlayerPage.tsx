@@ -24,6 +24,7 @@ import {
   RotateCw,
   ScreenShare,
   SkipForward,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -45,7 +46,9 @@ import type { WatchSearch } from '@/router';
 import { openAddToPlaylist } from '@/components/media/addToPlaylist';
 import { Button, Spinner } from '@/components/ui/Button';
 import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, DropdownRadioItem, DropdownTrigger } from '@/components/ui/Menu';
-import { QueueSheet, StatsPanel, TracksSheet, UpNextCard } from './Panels';
+import { QueueSheet, StatsPanel, TracksPopover, TracksSheet, UpNextCard } from './Panels';
+import { useParty } from './useParty';
+import { WatchTogetherSheet } from './WatchTogether';
 import { showSkipIntro } from '@/lib/intro';
 import { creditsSkip, upNextStart } from '@/lib/credits';
 import { cropTransform, PICTURE_MODES, pictureModeLabel, readPictureMode, storePictureMode, type PictureMode } from '@/lib/picture';
@@ -155,18 +158,58 @@ function Player({
   const seriesShowId = session?.item.kind === 'episode' ? session.item.showId : null;
   const seriesSubs = useSeriesSubtitles(seriesShowId);
   const setSeries = useSetSeriesSubtitles(seriesShowId);
-  const [subOffset, setSubOffsetState] = useState(() => readSubtitleOffset(itemId));
-  const setSubOffset = (v: number) => {
-    const next = Math.round(v * 10) / 10;
-    setSubOffsetState(next);
-    storeSubtitleOffset(itemId, next);
+  // Subtitle timing (delay, and speed for a file timed for another frame rate). On this server
+  // it's kept with the file, per subtitle, for every viewer and device; on a friend's server,
+  // in this browser, per title.
+  const ownServer = currentScope() === null;
+  const [subOffset, setSubOffsetState] = useState(() => (ownServer ? 0 : readSubtitleOffset(itemId)));
+  const [subSpeed, setSubSpeedState] = useState(() => (ownServer ? 1 : readSubtitleSpeed(itemId)));
+  const timingRef = useRef({ offset: subOffset, speed: subSpeed });
+  const savedTimings = useRef(new Map<string, { offset: number; speed: number }>());
+  const pendingSave = useRef<{ timer: number; run: () => void } | null>(null);
+  const flushTiming = () => {
+    const p = pendingSave.current;
+    pendingSave.current = null;
+    if (p) {
+      window.clearTimeout(p.timer);
+      p.run();
+    }
   };
-  // Auto sync's speed fix for a file timed for another frame rate (1: as timed).
-  const [subSpeed, setSubSpeedState] = useState(() => readSubtitleSpeed(itemId));
-  const setSubSpeed = (v: number) => {
-    setSubSpeedState(v);
-    storeSubtitleSpeed(itemId, v);
+  const applyTiming = (patch: { offset?: number; speed?: number }, source: 'manual' | 'auto' = 'manual') => {
+    const next = {
+      offset: patch.offset !== undefined ? Math.round(patch.offset * 10) / 10 : timingRef.current.offset,
+      speed: patch.speed ?? timingRef.current.speed,
+    };
+    timingRef.current = next;
+    setSubOffsetState(next.offset);
+    setSubSpeedState(next.speed);
+    if (!ownServer) {
+      storeSubtitleOffset(itemId, next.offset);
+      storeSubtitleSpeed(itemId, next.speed);
+      return;
+    }
+    const streamId = pb.activeSubtitle;
+    if (!session || streamId == null) return;
+    savedTimings.current.set(`${session.fileId}:${streamId}`, next);
+    const sid = session.sessionId;
+    if (pendingSave.current) window.clearTimeout(pendingSave.current.timer);
+    const run = () => {
+      void api.put(`/api/playback/sessions/${encodeURIComponent(sid)}/subtitle-timing`, { streamId, offsetS: next.offset, speed: next.speed, source }).catch(() => undefined);
+    };
+    pendingSave.current = { timer: window.setTimeout(() => { pendingSave.current = null; run(); }, 700), run };
   };
+  // Changing subtitle, or leaving: save what's pending first, then load the new one's timing.
+  const timingKey = ownServer && session && pb.activeSubtitle != null ? `${session.fileId}:${pb.activeSubtitle}` : null;
+  useEffect(() => {
+    if (!timingKey || !session) return;
+    const stored = session.subtitleTimings?.[String(pb.activeSubtitle)];
+    const t = savedTimings.current.get(timingKey) ?? (stored ? { offset: Math.round(stored.offsetS * 10) / 10, speed: stored.speed } : { offset: 0, speed: 1 });
+    timingRef.current = t;
+    setSubOffsetState(t.offset);
+    setSubSpeedState(t.speed);
+    return flushTiming;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the file and subtitle
+  }, [timingKey]);
   nativeSubtitlesRef.current = { delayS: subOffset, speed: subSpeed, style: nativeSubtitleStyle(prefs.subtitleStyle) };
   // mpv renders ASS itself (libass), so the in-page renderer is only for the browser.
   const { isStyled } = useStyledSubtitles(videoRef, session, pb.activeSubtitle, prefs.styledSubtitles && !native, pb.refreshSubtitle, subOffset);
@@ -207,8 +250,13 @@ function Player({
   // ── UI state ──
   const [controlsVisible, setControlsVisible] = useState(true);
   const [tracksOpen, setTracksOpen] = useState(false);
+  const [quickTracksOpen, setQuickTracksOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  // Watch together: this server's player in the browser (the desktop app's mpv isn't driven).
+  const partyAllowed = !native && ownServer;
+  const party = useParty(videoRef, search.party, partyAllowed);
+  const [partyOpen, setPartyOpen] = useState(false);
   const [streamOpen, setStreamOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
@@ -428,9 +476,11 @@ function Player({
       v.removeEventListener('resize', onMeta);
     };
   }, []);
-  // While the controls show, bottom subtitles are lifted clear of the control bar.
+  // While the controls show, bottom subtitles are lifted clear of the control bar. Not while
+  // the subtitle panel is open or a slider is being dragged: the height being set must show.
   const chromeUp = controlsVisible || !playing || pb.status !== 'ready';
-  const barLift = chromeUp && boxSize.h > 0 && subStyle.position !== 'top' ? Math.ceil(((mini ? 0 : barH) / boxSize.h) * 100) - 3 : 0;
+  const styling = tracksOpen || stylePreview != null;
+  const barLift = chromeUp && !styling && boxSize.h > 0 && subStyle.position !== 'top' ? Math.ceil(((mini ? 0 : barH) / boxSize.h) * 100) - 3 : 0;
   const shiftCaptions = useMemo(canShiftCaptions, []);
   const placeStyle = !shiftCaptions && barLift > cueLift(subStyle) ? { ...subStyle, lift: barLift } : subStyle;
   const captionShiftPx = shiftCaptions && barLift > cueLift(subStyle) ? ((barLift - cueLift(subStyle)) / 100) * boxSize.h : 0;
@@ -526,7 +576,7 @@ function Player({
   }, []);
 
   // ── controls auto-hide ──
-  const anyPanel = tracksOpen || queueOpen || streamOpen || menuOpen || scrubbing;
+  const anyPanel = tracksOpen || quickTracksOpen || queueOpen || streamOpen || menuOpen || scrubbing || partyOpen;
   const poke = useCallback(() => {
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -579,6 +629,23 @@ function Player({
     if (root?.requestFullscreen) return void root.requestFullscreen().catch(() => v?.webkitEnterFullscreen?.());
     v?.webkitEnterFullscreen?.(); // iPhone: native player (subtitles come from the HLS manifest)
   }, [desktopFs, showFullscreen]);
+  // Home Screen app on an iPhone: the full-screen button is gone, but iOS's own player is
+  // still offered as a choice (Apple's controls, AirPlay, plain subtitles from the manifest).
+  const [nativePlayer, setNativePlayer] = useState(false);
+  const showNativePlayer = !showFullscreen && !desktopFs;
+  const openNativePlayer = useCallback(() => videoRef.current?.webkitEnterFullscreen?.(), []);
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !showNativePlayer) return;
+    const begin = () => setNativePlayer(true);
+    const end = () => setNativePlayer(false);
+    v.addEventListener('webkitbeginfullscreen', begin);
+    v.addEventListener('webkitendfullscreen', end);
+    return () => {
+      v.removeEventListener('webkitbeginfullscreen', begin);
+      v.removeEventListener('webkitendfullscreen', end);
+    };
+  }, [showNativePlayer, session]);
   const togglePip = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -801,8 +868,7 @@ function Player({
             .then((r) => {
               if (r.matched) {
                 const speed = r.speed ?? 1;
-                setSubOffset(r.offsetS);
-                setSubSpeed(speed);
+                applyTiming({ offset: r.offsetS, speed }, 'auto');
                 const s = Math.abs(Math.round(r.offsetS * 10) / 10);
                 setNotice(
                   speed !== 1
@@ -995,10 +1061,11 @@ function Player({
             <p className="truncate text-base font-semibold">{titleTop}</p>
             {titleSub ? <p className="truncate text-sm text-white/75">{titleSub}</p> : null}
           </div>
-          {/* Moves down out of the way of the desktop app's window buttons while they show. */}
+          {/* Moves down out of the way of the desktop app's window buttons while they show.
+              Phones and tablets: no mini player or add-to-playlist buttons, to keep the bar clear. */}
           <div data-caption-dodge className="flex items-start gap-2">
           {canMinimise ? (
-            <button type="button" data-testid="player-minimise" className={ctl} onClick={minimise} aria-label="Mini player" title="Mini player: keep watching while you browse (X)">
+            <button type="button" data-testid="player-minimise" className={cn(ctl, '[@media(pointer:coarse)]:hidden')} onClick={minimise} aria-label="Mini player" title="Mini player: keep watching while you browse (X)">
               <Minimize2 />
             </button>
           ) : null}
@@ -1008,8 +1075,21 @@ function Player({
             </button>
           ) : null}
           {item && currentScope() === null ? (
-            <button type="button" className={ctl} onClick={() => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind })} aria-label="Add to playlist" title="Add to playlist">
+            <button type="button" className={cn(ctl, '[@media(pointer:coarse)]:hidden')} onClick={() => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind })} aria-label="Add to playlist" title="Add to playlist">
               <ListPlus />
+            </button>
+          ) : null}
+          {partyAllowed && item ? (
+            <button
+              type="button"
+              data-testid="player-party"
+              className={cn(ctl, 'relative', party.state && 'bg-white/20')}
+              onClick={() => setPartyOpen(true)}
+              aria-label={party.state ? `Watch together: ${party.state.members.length} watching` : 'Watch together'}
+              title="Watch together"
+            >
+              <Users />
+              {party.state ? <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-accent text-[10px] font-semibold text-white">{party.state.members.length}</span> : null}
             </button>
           ) : null}
           <button type="button" data-testid="player-stats-toggle" className={cn(ctl, statsOpen && 'bg-white/20')} onClick={() => setStatsOpen((s) => !s)} aria-label="Stats for nerds" title="Stats for nerds (I)" aria-pressed={statsOpen}>
@@ -1067,9 +1147,30 @@ function Player({
             <div className="flex-1" />
             {session ? (
               <>
-                <button type="button" data-testid="player-tracks" className={ctl} onClick={() => setTracksOpen(true)} aria-label="Audio and subtitles" title="Audio and subtitles (C toggles subtitles)">
-                  <Captions />
-                </button>
+                <TracksPopover
+                  open={quickTracksOpen}
+                  onOpenChange={setQuickTracksOpen}
+                  session={session}
+                  activeSubtitle={pb.activeSubtitle}
+                  onAudio={(id) => {
+                    setQuickTracksOpen(false);
+                    if (id !== session.selectedAudioId) pb.setAudio(id);
+                  }}
+                  onSubtitle={(id) => {
+                    pb.setSubtitle(id);
+                    if (seriesShowId && seriesSubs.data) setSeries.mutate(seriesPrefFromPick(session.subtitleTracks.find((t) => t.streamId === id) ?? null));
+                  }}
+                  autoSync={autoSync}
+                  onMore={() => {
+                    setQuickTracksOpen(false);
+                    setTracksOpen(true);
+                  }}
+                  container={rootEl}
+                >
+                  <button type="button" data-testid="player-tracks" className={ctl} aria-label="Audio and subtitles" title="Audio and subtitles (C toggles subtitles)">
+                    <Captions />
+                  </button>
+                </TracksPopover>
                 <DropdownMenu onOpenChange={setMenuOpen}>
                   <DropdownTrigger asChild>
                     <button type="button" data-testid="player-quality" className={cn(ctl, 'w-auto gap-1.5 px-3 text-xs font-semibold')} aria-label={`Quality: ${qualityLabel}`} title="Quality">
@@ -1177,6 +1278,19 @@ function Player({
                 <PictureInPicture2 />
               </button>
             ) : null}
+            {showNativePlayer ? (
+              <button
+                type="button"
+                data-testid="player-native"
+                className={ctl}
+                onClick={openNativePlayer}
+                aria-label="Open in the iPhone player"
+                aria-pressed={nativePlayer}
+                title="iPhone player: Apple's controls, with plain subtitles"
+              >
+                <Maximize />
+              </button>
+            ) : null}
             {showFullscreen ? (
               <button type="button" className={ctl} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}>
                 {fullscreen ? <Minimize /> : <Maximize />}
@@ -1238,6 +1352,19 @@ function Player({
         />
       ) : null}
 
+      <WatchTogetherSheet
+        open={partyOpen}
+        onOpenChange={setPartyOpen}
+        container={rootEl}
+        party={party.state}
+        meId={me.data?.id ?? null}
+        onStart={() => party.start(itemId)}
+        onLeave={() => {
+          party.leave();
+          setPartyOpen(false);
+        }}
+        onWaitForAll={party.setWaitForAll}
+      />
       {session ? (
         <TracksSheet
           open={tracksOpen}
@@ -1263,10 +1390,10 @@ function Player({
           offset={subOffset}
           speed={subSpeed}
           onOffset={(v) => {
-            setSubOffset(v);
             // Reset puts the track back exactly as timed.
-            if (v === 0) setSubSpeed(1);
+            applyTiming(v === 0 ? { offset: 0, speed: 1 } : { offset: v });
           }}
+          onSpeed={(v) => applyTiming({ speed: v })}
           autoSync={autoSync}
           findOnline={findOnline}
           series={

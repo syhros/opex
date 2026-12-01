@@ -12,6 +12,9 @@ import type { LibraryService } from './library/service';
 import type { DownloadService } from './downloads/service';
 import type { SharingService } from './federation/sharing';
 import type { PlexService } from './services/plex';
+import type { ImportService } from './services/imports';
+import type { UpdateService } from './services/updates';
+import type { PartyService } from './services/party';
 import type { OfflineService } from './offline/service';
 
 /** Dependency container handed to every route module and service. */
@@ -31,5 +34,8 @@ export interface Ctx {
   offline: OfflineService;
   sharing: SharingService;
   plex: PlexService;
+  imports: ImportService;
+  updates: UpdateService;
+  party: PartyService;
   startedAt: number;
 }

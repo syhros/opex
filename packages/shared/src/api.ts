@@ -761,10 +761,13 @@ export const artworkSelectSchema = z.object({
 });
 
 export interface AttentionItem {
-  item: ItemSummary;
-  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence';
+  /** Null for a file opex couldn't turn into a title at all (`unparsed`). */
+  item: ItemSummary | null;
+  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed';
   detail: string;
   path: string | null;
+  /** The file behind a `probe_failed` row, for Try again. */
+  fileId?: number | null;
 }
 
 // ── Playback ─────────────────────────────────────────────────────────────
@@ -804,6 +807,66 @@ export interface SubtitleSyncResult {
   /** Why nothing matched. */
   reason?: 'no_speech' | 'no_cues' | 'unclear';
 }
+
+/** Watch together: a room on this server where everyone's player follows the same play, pause and seek. */
+export interface PartyMember {
+  userId: number;
+  name: string;
+  isHost: boolean;
+  /** Where their player is (s), as last reported. */
+  positionS: number;
+  /** Loading: with "wait for everyone" on, the room pauses until they catch up. */
+  buffering: boolean;
+}
+
+export interface PartyState {
+  code: string;
+  itemId: number;
+  title: string;
+  hostId: number;
+  playing: boolean;
+  /** Position at `at` (server clock, ms); while playing it moves on in real time from there. */
+  positionS: number;
+  at: number;
+  /** Goes up with every play, pause or seek. */
+  rev: number;
+  /** Pause everyone while someone's player is loading. */
+  waitForAll: boolean;
+  /** The room is paused for these people to catch up. */
+  waitingFor: string[];
+  members: PartyMember[];
+  /** Server clock when this was sent (ms), to line clocks up. */
+  now: number;
+}
+
+export const partyCreateSchema = z.object({ itemId: z.number().int().positive() });
+export const partyControlSchema = z.object({
+  action: z.enum(['play', 'pause', 'seek']),
+  positionS: z.number().min(0).max(1e6),
+});
+export const partyReportSchema = z.object({
+  positionS: z.number().min(0).max(1e6),
+  buffering: z.boolean(),
+});
+export const partySettingsSchema = z.object({ waitForAll: z.boolean() });
+
+/** A subtitle's stored timing on one file: shown at `cue time × speed + offsetS`. */
+export interface SubtitleTiming {
+  offsetS: number;
+  speed: number;
+  /** Set by hand, found by auto sync, or known from the download (its frame rate). */
+  source: 'manual' | 'auto' | 'download';
+  /** The frame rate the subtitle was made for, when known. */
+  subFps: number | null;
+}
+
+/** PUT /api/playback/sessions/:sid/subtitle-timing: keep a subtitle's timing for this file. */
+export const subtitleTimingSchema = z.object({
+  streamId: z.number().int().positive(),
+  offsetS: z.number().min(-600).max(600),
+  speed: z.number().min(0.5).max(2),
+  source: z.enum(['manual', 'auto']).default('manual'),
+});
 
 export interface TrackOption {
   streamId: number;
@@ -874,6 +937,10 @@ export interface PlaybackSession {
   intro: { start: number; end: number } | null;
   /** JSON list of font URLs embedded in the file (MKV attachments), for styled ASS. */
   fontsUrl: string;
+  /** The video's frame rate, for "Subtitles timed for" (null: unknown). */
+  videoFps?: number | null;
+  /** Stored timing per subtitle stream id (keys are stream ids). */
+  subtitleTimings?: Record<string, SubtitleTiming>;
   item: ItemSummary;
   next: ItemSummary | null;
 }
@@ -968,6 +1035,26 @@ export interface DashboardResponse {
   hw: HwInfo;
   version: string;
   uptimeS: number;
+}
+
+/** How this copy of opex was installed, which decides how it updates. */
+export type UpdateInstallKind = 'windows' | 'linux' | 'docker' | 'other';
+
+export interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  checkedAt: string | null;
+  /** Release notes (Markdown) and the release page. */
+  notes: string | null;
+  notesUrl: string | null;
+  publishedAt: string | null;
+  /** The Windows installer's download link. */
+  setupUrl: string | null;
+  /** Why the last check failed. */
+  error: string | null;
+  kind: UpdateInstallKind;
+  install: { state: 'idle' | 'downloading' | 'installing' | 'error'; error: string | null };
 }
 
 export interface LogEntry {

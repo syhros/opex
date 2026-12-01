@@ -70,6 +70,9 @@ export function itemSubtitles(ctx: Ctx, itemId: number, kind: string): ItemSubti
   const none = ids.length
     ? (ctx.db.$client.prepare(`SELECT file_id AS fileId, language FROM subtitle_searches WHERE state = 'none' AND file_id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { fileId: number; language: string }[])
     : [];
+  const timing = ids.length
+    ? (ctx.db.$client.prepare(`SELECT file_id AS fileId, speed FROM subtitle_timing WHERE file_id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { fileId: number; speed: number }[])
+    : [];
   const byFile = new Map<number, SubtitleTrackSummary[]>();
   for (const s of streams) {
     const list = byFile.get(s.fileId) ?? [];
@@ -98,6 +101,8 @@ export function itemSubtitles(ctx: Ctx, itemId: number, kind: string): ItemSubti
       missing: unreadable ? [] : languages.filter((l) => !have.has(normalizeLang(l))),
       noneFound: none.filter((n) => n.fileId === r.fileId).map((n) => n.language),
       unreadable,
+      timed: timing.filter((t) => t.fileId === r.fileId).length,
+      drifting: timing.filter((t) => t.fileId === r.fileId && t.speed !== 1).length,
     };
   });
   const cov = new Map<string, { language: string | null; format: string; files: Set<number> }>();

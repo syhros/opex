@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast';
 import { openAddToPlaylist } from './addToPlaylist';
 import { useScopedNavigate } from '@/components/ScopedLink';
 import { currentScope } from '@/lib/serverScope';
+import { isInProgress } from '@/lib/format';
 
 /** Watchlist and playlists are this server's own: not offered on a friend's server's pages. */
 export function canWatchlist(item: ItemSummary) {
@@ -42,6 +43,12 @@ export function useItemActions(item: ItemSummary) {
         { onError: () => toast({ title: 'Couldn’t update watched state', variant: 'error' }) },
       );
     },
+    /** Partly watched: back to the start without marking it watched first. */
+    markUnwatched: () =>
+      watched.mutate(
+        { itemId: item.id, watched: false },
+        { onError: () => toast({ title: 'Couldn’t update watched state', variant: 'error' }) },
+      ),
     goToShow: item.showId
       ? () => void navigate({ to: '/show/$id', params: { id: String(item.showId) }, search: { season: item.seasonNumber ?? undefined } })
       : null,
@@ -88,6 +95,11 @@ export function ItemContextMenu({
         <ContextItem icon={watched ? <CircleCheck /> : <Check />} onSelect={a.toggleWatched}>
           {watched ? 'Mark as unwatched' : 'Mark as watched'}
         </ContextItem>
+        {isInProgress(item) ? (
+          <ContextItem icon={<CircleCheck />} onSelect={a.markUnwatched}>
+            Mark as unwatched
+          </ContextItem>
+        ) : null}
         {onRemoveFromRow ? (
           <>
             <ContextSeparator />

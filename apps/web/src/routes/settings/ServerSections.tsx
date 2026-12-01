@@ -12,25 +12,40 @@ import { Select, SettingRow, Switch } from '@/components/ui/Controls';
 import { SecretStatus, SettingCells, SettingsSection, SplitRow } from '@/components/ui/Settings';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { MissingSubtitlesPanel } from '@/components/subtitles/MissingSubtitlesPanel';
-import { Attention, Dashboard, Libraries, Logs, PlexImportSection, useRunAdminAction } from '@/routes/admin/AdminPanels';
+import { Attention, Dashboard, Libraries, Logs, ImportHistorySection, useRunAdminAction } from '@/routes/admin/AdminPanels';
 import { DownloadsPanel } from '@/routes/admin/DownloadsPanel';
 import { RemoteAccess } from '@/routes/admin/RemoteAccess';
 import { SharingPanel } from '@/routes/admin/SharingPanel';
 import { StorageSection } from '@/routes/admin/StorageSection';
 import { UsersPanel } from '@/routes/admin/UsersPanel';
+import { UpdatesSection } from '@/components/Updates';
 import { useServerDraft, type ServerDraft } from './serverDraft';
 import type { ServerSectionId } from './sections';
 
 export function ServerSection({ id }: { id: ServerSectionId }) {
   switch (id) {
     case 'overview':
-      return <Dashboard />;
+      return (
+        <>
+          <WithDraft
+            render={(d) => (
+              <UpdatesSection
+                checkOn={d.s.updateCheck}
+                autoOn={d.s.autoUpdate}
+                onCheck={(v) => d.set('updateCheck', v)}
+                onAuto={(v) => d.set('autoUpdate', v)}
+              />
+            )}
+          />
+          <Dashboard />
+        </>
+      );
     case 'libraries':
       return (
         <>
           <Libraries />
           <WithDraft render={(d) => <LibraryMetadata d={d} />} />
-          <PlexImportSection />
+          <ImportHistorySection />
         </>
       );
     case 'users':
@@ -345,46 +360,55 @@ function OpenSubtitles({ d }: { d: ServerDraft }) {
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="Missing subtitles" description="Find missing lists what OpenSubtitles has so you pick; Download all takes the most downloaded of each.">
-        <div className="flex flex-wrap items-center gap-2 py-3.5">
-          <p className="mr-auto min-w-0 flex-1 basis-48 text-sm text-fg-2">
-            {d.changes > 0 ? 'Save your changes first.' : ready ? 'Uses the saved key.' : 'Add an API key first.'}
-          </p>
-          <Button
-            size="sm"
-            disabled={!ready}
-            loading={testOs.isPending}
-            onClick={() =>
-              testOs.mutate(undefined, {
-                onSuccess: (r) =>
-                  toast({
-                    title: 'OpenSubtitles works',
-                    description: r.remaining != null ? `${r.remaining} downloads left today` : 'Signed in without an account',
-                    variant: 'success',
-                  }),
-                onError: (e) => toast({ title: 'OpenSubtitles failed', description: errorMessage(e), variant: 'error' }),
-              })
-            }
-          >
-            Test
-          </Button>
-          <Button
-            size="sm"
-            disabled={!ready}
-            loading={action.isPending}
-            onClick={() => run('post', '/api/admin/subtitles/download-missing', 'Queued', 'subtitle downloads')}
-          >
-            Download all missing
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            data-testid="find-missing-subtitles"
-            disabled={!ready}
-            onClick={() => setMissingOpen(true)}
-          >
-            Find missing…
-          </Button>
+      <SettingsSection
+        title="Missing subtitles"
+        description={
+          <>
+            Find missing lists what OpenSubtitles has so you pick; Download all takes the most downloaded of each.
+            <span className="mt-1 block">
+              {d.changes > 0 ? 'Save your changes first.' : ready ? 'Uses the saved key.' : 'Add an API key first.'}
+            </span>
+          </>
+        }
+        bare
+      >
+        {/* Just the buttons, no card around them. */}
+        <div className="flex flex-wrap items-center gap-2 xl:pt-2">
+            <Button
+              size="sm"
+              disabled={!ready}
+              loading={testOs.isPending}
+              onClick={() =>
+                testOs.mutate(undefined, {
+                  onSuccess: (r) =>
+                    toast({
+                      title: 'OpenSubtitles works',
+                      description: r.remaining != null ? `${r.remaining} downloads left today` : 'Signed in without an account',
+                      variant: 'success',
+                    }),
+                  onError: (e) => toast({ title: 'OpenSubtitles failed', description: errorMessage(e), variant: 'error' }),
+                })
+              }
+            >
+              Test
+            </Button>
+            <Button
+              size="sm"
+              disabled={!ready}
+              loading={action.isPending}
+              onClick={() => run('post', '/api/admin/subtitles/download-missing', 'Queued', 'subtitle downloads')}
+            >
+              Download all missing
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="find-missing-subtitles"
+              disabled={!ready}
+              onClick={() => setMissingOpen(true)}
+            >
+              Find missing…
+            </Button>
         </div>
         <MissingSubtitlesPanel open={missingOpen} onOpenChange={setMissingOpen} />
       </SettingsSection>

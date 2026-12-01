@@ -29,6 +29,7 @@ import { Field } from '@/components/ui/Controls';
 import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
+import { QrCode } from '@/components/ui/QrCode';
 
 export function SharingPanel() {
   return (
@@ -297,9 +298,15 @@ function InviteDialog({ libraries, onClose }: { libraries: Library[]; onClose: (
           <p className="text-sm text-fg-2">
             Send this to {name} privately. They paste it into their opex under Admin → Friends &amp; sharing. It works once and expires {formatUntil(created.expiresAt)}; it won’t be shown again.
           </p>
-          <code className="block break-all rounded-md border border-line-2 bg-bg-2 p-3 text-sm" data-testid="invite-text">
-            {created.invite}
-          </code>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <code className="block min-w-0 flex-1 break-all rounded-md border border-line-2 bg-bg-2 p-3 text-sm" data-testid="invite-text">
+              {created.invite}
+            </code>
+            <figure className="flex flex-col items-center gap-1">
+              <QrCode value={created.invite} label={`Invite for ${name} as a QR code`} className="size-32" />
+              <figcaption className="text-2xs text-fg-2">Scan to copy it on a phone</figcaption>
+            </figure>
+          </div>
           <div className="flex justify-end gap-2">
             <Button icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} onClick={() => void copy()}>
               {copied ? 'Copied' : 'Copy'}
@@ -311,6 +318,10 @@ function InviteDialog({ libraries, onClose }: { libraries: Library[]; onClose: (
         </div>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-4">
+          <p className="text-sm text-fg-2">
+            An invite links a friend’s opex server to this one. To watch on your own phone or laptop away from home, turn on Remote access instead: an invite to yourself won’t
+            put opex on your phone.
+          </p>
           <Field label="Friend’s name" htmlFor="inv-name">
             <input id="inv-name" className="field" value={name} onChange={(e) => setName(e.target.value)} required maxLength={64} placeholder="Sam" />
           </Field>

@@ -241,3 +241,15 @@ describe('isTypoVariant (file-name fallback for folder typos)', () => {
     expect(isTypoVariant('THDU', 'The Hollow Dead Universe')).toBe(false);
   });
 });
+
+describe('specials in file names', () => {
+  it('reads "Special 2" and "SP03" as season 0', () => {
+    expect(episode('Show (2019)/Show - Special 2 - Behind the Scenes.mkv')).toMatchObject({ season: 0, episode: 2 });
+    expect(episode('Show (2019)/Show.SP03.720p.mkv')).toMatchObject({ season: 0, episode: 3 });
+    expect(episode('Show (2019)/Specials/Show - Specials 01.mkv')).toMatchObject({ season: 0, episode: 1 });
+  });
+  it('leaves words that only contain "sp" alone', () => {
+    const r = episode('Show (2019)/Season 01/Show - S01E04 - Spectre.mkv');
+    expect(r).toMatchObject({ season: 1, episode: 4 });
+  });
+});

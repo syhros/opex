@@ -1,12 +1,12 @@
-import { Captions } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { AudioLines, Captions } from 'lucide-react';
 import { useState } from 'react';
 import { languageName, normalizeLang, type ItemSubtitlesFile } from '@opex/shared';
-import { errorMessage } from '@/lib/api';
+import { api, errorMessage } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { usePrefs } from '@/queries/auth';
 import { useSeriesSubtitles, useSetSeriesSubtitles } from '@/queries/series';
 import { useItemSubtitles } from '@/queries/subtitles';
-import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Controls';
 
 type Mode = 'off' | 'forced' | 'always';
@@ -51,6 +51,18 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
   const files = have.data?.files ?? [];
   const total = files.length;
   const cov = seriesCoverage(files);
+  const timed = files.reduce((n, f) => n + (f.timed ?? 0), 0);
+  const drifting = files.reduce((n, f) => n + (f.drifting ?? 0), 0);
+  const sync = useMutation({
+    mutationFn: () => api.post<{ files: number }>(`/api/items/${showId}/subtitles/sync`),
+    onSuccess: (r) =>
+      toast({
+        title: r.files ? 'Syncing subtitles' : 'Nothing to sync',
+        description: r.files ? `${r.files} ${r.files === 1 ? 'file' : 'files'}, in the background. Timing you set by hand is kept.` : 'No episode file has been read yet.',
+        variant: 'success',
+      }),
+    onError: (err) => toast({ title: 'Couldn’t start syncing', description: errorMessage(err), variant: 'error' }),
+  });
   const save = (next: { mode: Mode; language: string | null } | null) =>
     set.mutate(next, { onError: (err) => toast({ title: 'Couldn’t save', description: errorMessage(err), variant: 'error' }) });
 
@@ -74,75 +86,81 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
 
   return (
     <section className="page-x relative mt-8" aria-labelledby="series-subs-h" data-testid="series-subtitles-section">
-      <div className="max-w-3xl rounded-lg border border-line-2 bg-bg-1/70 p-4 lg:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 basis-64">
-            <h2 id="series-subs-h" className="text-lg font-semibold">
-              Subtitles
-            </h2>
-            <p className="text-sm text-fg-2" data-testid="series-subtitles-summary">
-              {pref
-                ? `Episodes start with ${modeSentence(pref.mode, lang)}.`
-                : `Episodes follow your default: ${modeSentence(prefs.subtitleMode, myLang)}.`}
-              {short ? ` ${count(lang).replace(/^all/, 'All')} ${cov.get(lang)?.episodes === 1 ? 'has' : 'have'} ${languageName(lang)}.` : ''}
-            </p>
+      {/* Two columns from laptop width up, like Settings: how episodes start on the left,
+          what the series has on the right. */}
+      <div className="grid max-w-5xl grid-cols-1 gap-4 rounded-lg border border-line-2 bg-bg-1/70 p-4 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-line-1 lg:p-0">
+        <div className="min-w-0 lg:p-5">
+          <h2 id="series-subs-h" className="text-lg font-semibold">
+            Subtitles
+          </h2>
+          <p className="text-sm text-fg-2" data-testid="series-subtitles-summary">
+            {pref
+              ? `Episodes start with ${modeSentence(pref.mode, lang)}.`
+              : `Episodes follow your default: ${modeSentence(prefs.subtitleMode, myLang)}.`}
+            {short ? ` ${count(lang).replace(/^all/, 'All')} ${cov.get(lang)?.episodes === 1 ? 'has' : 'have'} ${languageName(lang)}.` : ''}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Select
+              id="series-subs"
+              aria-label="Subtitles for this series"
+              data-testid="series-subtitles"
+              uiSize="sm"
+              className="w-auto min-w-52"
+              value={pref ? pref.mode : 'default'}
+              disabled={q.isPending || set.isPending}
+              onChange={(e) => {
+                const v = e.target.value;
+                save(v === 'default' ? null : { mode: v as Mode, language: pref?.language ?? null });
+              }}
+            >
+              <option value="default">My default</option>
+              <option value="always">Always</option>
+              <option value="forced">Only for foreign languages</option>
+              <option value="off">Off</option>
+            </Select>
+            {pref && pref.mode !== 'off' ? (
+              <>
+                <label htmlFor="series-subs-lang" className="text-sm text-fg-1">
+                  in
+                </label>
+                <Select
+                  id="series-subs-lang"
+                  data-testid="series-subtitles-language"
+                  uiSize="sm"
+                  className="w-auto min-w-40"
+                  value={lang}
+                  disabled={set.isPending}
+                  onChange={(e) => save({ mode: pref.mode, language: e.target.value === myLang ? null : e.target.value })}
+                >
+                  {langChoices.map((l) => (
+                    <option key={l} value={l}>
+                      {languageName(l)}
+                      {total ? ` (${cov.get(l)?.episodes ?? 0} of ${total})` : ''}
+                    </option>
+                  ))}
+                </Select>
+              </>
+            ) : null}
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label htmlFor="series-subs" className="text-sm text-fg-1">
-            Show
-          </label>
-          <Select
-            id="series-subs"
-            data-testid="series-subtitles"
-            uiSize="sm"
-            className="w-auto min-w-52"
-            value={pref ? pref.mode : 'default'}
-            disabled={q.isPending || set.isPending}
-            onChange={(e) => {
-              const v = e.target.value;
-              save(v === 'default' ? null : { mode: v as Mode, language: pref?.language ?? null });
-            }}
-          >
-            <option value="default">As my default</option>
-            <option value="always">Always</option>
-            <option value="forced">Only for foreign-language parts</option>
-            <option value="off">Off</option>
-          </Select>
-          {pref && pref.mode !== 'off' ? (
-            <>
-              <label htmlFor="series-subs-lang" className="text-sm text-fg-1">
-                in
-              </label>
-              <Select
-                id="series-subs-lang"
-                data-testid="series-subtitles-language"
-                uiSize="sm"
-                className="w-auto min-w-40"
-                value={lang}
-                disabled={set.isPending}
-                onChange={(e) => save({ mode: pref.mode, language: e.target.value === myLang ? null : e.target.value })}
-              >
-                {langChoices.map((l) => (
-                  <option key={l} value={l}>
-                    {languageName(l)}
-                    {total ? ` (${cov.get(l)?.episodes ?? 0} of ${total})` : ''}
-                  </option>
-                ))}
-              </Select>
-            </>
-          ) : null}
-        </div>
-
         {total ? (
-          <div className="mt-4 border-t border-line-1 pt-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-2">In this series</h3>
-            {isAdmin ? (
-              <Button size="sm" variant="secondary" icon={<Captions className="size-4" />} onClick={onDetails} className="mb-3" data-testid="series-subtitles-details">
-                {files.some((f) => f.missing.length) ? 'Find missing subtitles' : 'Subtitles by episode'}
-              </Button>
-            ) : null}
+          <div className="min-w-0 border-t border-line-1 pt-3 lg:border-t-0 lg:p-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-2">In this series</h3>
+              {isAdmin ? (
+                // Same shape and colour as the dropdowns beside it.
+                <button
+                  type="button"
+                  onClick={onDetails}
+                  className="field inline-flex h-9 min-h-0 w-auto cursor-pointer items-center gap-2 py-0 text-sm font-medium"
+                  data-testid="series-subtitles-details"
+                >
+                  <Captions className="size-4 text-fg-2" aria-hidden />
+                  {files.some((f) => f.missing.length) ? 'Find missing subtitles' : 'Subtitles by episode'}
+                </button>
+              ) : null}
+            </div>
             {cov.size ? (
               <ul className="flex flex-col gap-1" data-testid="subtitle-coverage">
                 {shown.map((l) => (
@@ -168,6 +186,27 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
                   ? 'Show fewer languages'
                   : `+ ${others.length} more ${others.length === 1 ? 'language' : 'languages'} (${others.slice(0, 3).map(languageName).join(', ')}${others.length > 3 ? '…' : ''})`}
               </button>
+            ) : null}
+            {isAdmin && cov.size ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-1 pt-3">
+                <p className="min-w-0 flex-1 basis-48 text-xs text-fg-2" data-testid="series-subtitles-timing">
+                  {drifting
+                    ? `${drifting} ${drifting === 1 ? 'subtitle was' : 'subtitles were'} timed for another frame rate; ${drifting === 1 ? 'its' : 'their'} speed is corrected.`
+                    : timed
+                      ? `${timed} ${timed === 1 ? 'subtitle has' : 'subtitles have'} timing set.`
+                      : 'Out of step? Sync lines every subtitle up with the speech, in the background.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => sync.mutate()}
+                  disabled={sync.isPending}
+                  className="field inline-flex h-9 min-h-0 w-auto cursor-pointer items-center gap-2 py-0 text-sm font-medium disabled:cursor-wait"
+                  data-testid="series-subtitles-sync"
+                >
+                  <AudioLines className="size-4 text-fg-2" aria-hidden />
+                  Sync all subtitles
+                </button>
+              </div>
             ) : null}
           </div>
         ) : null}

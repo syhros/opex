@@ -349,20 +349,20 @@ function DownloadSettingsForm({ d }: { d: DownloadsDraft }) {
       <SettingsSection
         title="Check"
         description="Saves your changes, then checks opex can reach the search and the torrent client."
+        action={
+          <Button size="sm" onClick={runTest} loading={d.saving || test.isPending}>
+            Save and test
+          </Button>
+        }
+        bare
       >
-        <div className="flex flex-col gap-3 py-3.5">
-          <div>
-            <Button size="sm" onClick={runTest} loading={d.saving || test.isPending}>
-              Save and test
-            </Button>
+        {/* The button sits under the notes; a card only appears once there's a result to show. */}
+        {result ? (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-line-2 bg-bg-1 px-4 py-3.5" data-testid="download-test-result">
+            <TestLine {...result.prowlarr} />
+            <TestLine {...result.qbit} />
           </div>
-          {result ? (
-            <div className="flex flex-col gap-1.5" data-testid="download-test-result">
-              <TestLine {...result.prowlarr} />
-              <TestLine {...result.qbit} />
-            </div>
-          ) : null}
-        </div>
+        ) : null}
       </SettingsSection>
     </>
   );

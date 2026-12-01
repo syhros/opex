@@ -35,7 +35,7 @@ export function useDownloadSubtitle() {
     mutationFn: ({ itemId, language, match }: { itemId: number; language: string; match: SubtitleMatch }) =>
       api.post<{ results: { state: string; until?: string }[] }>(`/api/items/${itemId}/subtitles`, {
         language,
-        pick: { subtitleId: match.subtitleId, osFileId: match.osFileId, release: match.release || undefined, hearingImpaired: match.hearingImpaired },
+        pick: { subtitleId: match.subtitleId, osFileId: match.osFileId, release: match.release || undefined, hearingImpaired: match.hearingImpaired, fps: match.fps ?? undefined },
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['item-subtitles'] });

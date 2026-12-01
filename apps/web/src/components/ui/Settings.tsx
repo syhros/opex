@@ -114,8 +114,10 @@ export function SplitRow({
 export function SecretStatus({ set, setText, unsetText }: { set: boolean; setText: string; unsetText: ReactNode }) {
   return set ? (
     <>
-      <span className="inline-flex items-center gap-1 font-medium text-accent-text">
-        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+      {/* Inline, not inline-flex: a flex box takes its baseline from the icon, which sat the
+          text off the line of the sentence after it. */}
+      <span className="font-medium text-accent-text">
+        <CheckCircle2 className="mr-1 inline-block size-3.5 align-[-0.15em]" aria-hidden />
         {setText}
       </span>{' '}
       Type a new one to replace it.

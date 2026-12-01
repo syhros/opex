@@ -1,13 +1,15 @@
-import { AudioLines, Check, ChevronDown, ImageIcon, LoaderCircle, Play, Search, X } from 'lucide-react';
+import { AudioLines, Check, ChevronDown, ImageIcon, LoaderCircle, Play, Search, SlidersHorizontal, X } from 'lucide-react';
 import { channelLabel, friendlyCodec, type ItemSummary, type PlaybackSession, type QueueItem, type TrackOption, type UserPrefs } from '@opex/shared';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import * as Popover from '@radix-ui/react-popover';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 import { episodeCode, formatBitrate, formatRuntime, itemSubtitle } from '@/lib/format';
 import { Artwork } from '@/components/media/Artwork';
 import { Sheet } from '@/components/ui/Sheet';
-import { Switch } from '@/components/ui/Controls';
+import { Select, Switch } from '@/components/ui/Controls';
+import { fpsForSpeed, subtitleFpsChoices } from '@/lib/subtitles';
 import { SubtitleAdjustPanel, SubtitleStyleControls } from '@/components/SubtitleStyleControls';
 import { FindSubtitlesOnline } from '@/components/subtitles/SubtitlesPanel';
 
@@ -72,6 +74,7 @@ export function TracksSheet({
   offset,
   onOffset,
   speed = 1,
+  onSpeed,
   autoSync,
   findOnline,
 }: {
@@ -93,6 +96,8 @@ export function TracksSheet({
   onOffset: (v: number) => void;
   /** Auto sync's speed fix (1: none); Reset clears it with the offset. */
   speed?: number;
+  /** "Subtitles timed for": set the speed by hand (null hides the picker). */
+  onSpeed?: ((v: number) => void) | null;
   /** Match the subtitles to the speech (text subtitles only; null hides the button). */
   autoSync?: { busy: boolean; run: () => void } | null;
   /** Search OpenSubtitles for what's playing (admins on their own server; null hides it). */
@@ -120,8 +125,9 @@ export function TracksSheet({
           container ?? document.body,
         )
       : null}
-    <Sheet open={open} onOpenChange={onOpenChange} title="Audio & subtitles" side="auto" overlayStyle="media" container={container} className="lg:!max-w-2xl" peek={peek}>
-      <div className="grid grid-cols-1 gap-6 landscape:grid-cols-2 lg:grid-cols-2">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Audio & subtitles" side="auto" overlayStyle="media" container={container} className="lg:!max-w-md" peek={peek}>
+      {/* One column: Audio, then Subtitles, so the panel stays slim beside the picture. */}
+      <div className="flex flex-col gap-6">
         <section>
           <h3 className="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-fg-2">Audio</h3>
           <TrackList label="Audio track">
@@ -169,22 +175,22 @@ export function TracksSheet({
             </label>
           ) : null}
           {findOnline ? (
-            <button
-              type="button"
-              data-testid="find-subtitles-toggle"
-              aria-expanded={findOpen}
-              onClick={() => setFindOpen((o) => !o)}
-              className="mt-3 flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm font-medium hover:bg-white/6"
-            >
-              <span className="inline-flex items-center gap-2">
+            <div className="mt-3 px-3">
+              <Button
+                data-testid="find-subtitles-toggle"
+                aria-expanded={findOpen}
+                onClick={() => setFindOpen((o) => !o)}
+                variant="glass"
+                size="sm"
+              >
                 <Search className="size-4" /> Find subtitles online
-              </span>
-              <ChevronDown className={cn('size-4 transition-transform', findOpen && 'rotate-180')} />
-            </button>
+                <ChevronDown className={cn('size-4 transition-transform', findOpen && 'rotate-180')} />
+              </Button>
+            </div>
           ) : null}
         </section>
         {findOnline && findOpen ? (
-          <section className="px-3 landscape:col-span-2 lg:col-span-2">
+          <section className="px-3">
             <FindSubtitlesOnline itemId={findOnline.itemId} onAdded={findOnline.onAdded} />
           </section>
         ) : null}
@@ -218,6 +224,31 @@ export function TracksSheet({
             ) : null}
           </div>
         </div>
+        {onSpeed && subtitleFpsChoices(session.videoFps).length ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-3">
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="text-sm font-medium">Subtitles timed for</p>
+              <p className="text-xs text-fg-2">If they drift further out as it plays, pick the frame rate they were made for.</p>
+            </div>
+            <Select
+              uiSize="sm"
+              aria-label="Subtitles timed for"
+              data-testid="subtitle-fps"
+              value={String(fpsForSpeed(speed, session.videoFps) ?? '')}
+              onChange={(e) => {
+                const fps = Number(e.target.value);
+                onSpeed(fps && session.videoFps ? fps / session.videoFps : 1);
+              }}
+            >
+              <option value="">Same as the video ({(session.videoFps ?? 0).toFixed(3).replace(/\.?0+$/, '')} fps)</option>
+              {subtitleFpsChoices(session.videoFps).map((c) => (
+                <option key={c.label} value={String(c.fps)}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
         {autoSync ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-3">
             <p className="text-xs text-fg-2">Listens to the speech around this point and lines the subtitles up with it.</p>
@@ -261,6 +292,94 @@ export function TracksSheet({
       </section>
     </Sheet>
     </>
+  );
+}
+
+/**
+ * The quick choice that opens from the Captions button: audio (when there's more than one
+ * track), subtitles, a one-tap sync, and the way into the full panel for timing and style.
+ */
+export function TracksPopover({
+  open,
+  onOpenChange,
+  session,
+  activeSubtitle,
+  onAudio,
+  onSubtitle,
+  autoSync,
+  onMore,
+  container,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  session: PlaybackSession;
+  activeSubtitle: number | null;
+  onAudio: (id: number) => void;
+  onSubtitle: (id: number | null) => void;
+  autoSync?: { busy: boolean; run: () => void } | null;
+  onMore: () => void;
+  container: HTMLElement | null;
+  /** The button it opens from. */
+  children: ReactNode;
+}) {
+  const item = (active: boolean) =>
+    cn('flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors', active ? 'bg-white/12 text-fg-0' : 'text-fg-1 hover:bg-white/6');
+  const heading = 'px-2.5 pt-1 pb-1 text-2xs font-semibold uppercase tracking-wide text-fg-2';
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Popover.Portal container={container ?? undefined}>
+        <Popover.Content
+          side="top"
+          align="end"
+          sideOffset={10}
+          collisionPadding={12}
+          data-testid="tracks-popover"
+          className="glass z-[65] flex max-h-[min(28rem,70dvh)] w-72 flex-col overflow-hidden rounded-lg border border-line-2 bg-glass-strong p-1.5 shadow-pop animate-pop-in"
+        >
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {session.audioTracks.length > 1 ? (
+              <div role="radiogroup" aria-label="Audio track" className="mb-1.5">
+                <p className={heading}>Audio</p>
+                {session.audioTracks.map((t) => (
+                  <button key={t.streamId} type="button" role="radio" aria-checked={session.selectedAudioId === t.streamId} className={item(session.selectedAudioId === t.streamId)} onClick={() => onAudio(t.streamId)}>
+                    <Check className={cn('size-4 shrink-0 text-accent-text', session.selectedAudioId !== t.streamId && 'invisible')} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div role="radiogroup" aria-label="Subtitles">
+              <p className={heading}>Subtitles</p>
+              <button type="button" role="radio" aria-checked={activeSubtitle == null} className={item(activeSubtitle == null)} onClick={() => onSubtitle(null)}>
+                <Check className={cn('size-4 shrink-0 text-accent-text', activeSubtitle != null && 'invisible')} aria-hidden />
+                Off
+              </button>
+              {session.subtitleTracks.map((t) => (
+                <button key={t.streamId} type="button" role="radio" aria-checked={activeSubtitle === t.streamId} className={item(activeSubtitle === t.streamId)} onClick={() => onSubtitle(t.streamId)}>
+                  <Check className={cn('size-4 shrink-0 text-accent-text', activeSubtitle !== t.streamId && 'invisible')} aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                  {t.isForced ? <span className="text-2xs text-fg-2">Forced</span> : t.isSdh ? <span className="text-2xs text-fg-2">SDH</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-white/10 pt-1.5">
+            {autoSync ? (
+              <button type="button" data-testid="tracks-popover-sync" className={cn(item(false), 'disabled:cursor-wait')} onClick={autoSync.run} disabled={autoSync.busy}>
+                {autoSync.busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <AudioLines className="size-4" aria-hidden />}
+                {autoSync.busy ? 'Listening…' : 'Sync subtitles'}
+              </button>
+            ) : null}
+            <button type="button" data-testid="tracks-popover-more" className={item(false)} onClick={onMore}>
+              <SlidersHorizontal className="size-4" aria-hidden />
+              More options
+            </button>
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

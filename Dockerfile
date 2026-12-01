@@ -43,6 +43,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \
+    OPEX_HOST=docker \
     PORT=6739 \
     DATA_DIR=/data \
     CACHE_DIR=/cache \

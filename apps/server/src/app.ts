@@ -15,6 +15,7 @@ import { adminRoutes } from './routes/admin';
 import { userRoutes } from './routes/users';
 import { federationRoutes } from './routes/federation';
 import { plexRoutes } from './routes/plex';
+import { partyRoutes } from './routes/party';
 import { linkMayCall, remoteProxyRoutes } from './federation/proxy';
 import { linkForToken, shadowUser } from './federation/service';
 import { authRoutes } from './routes/auth';
@@ -215,6 +216,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
       await userRoutes(api, ctx);
       await federationRoutes(api, ctx);
       await plexRoutes(api, ctx);
+      await partyRoutes(api, ctx);
       await remoteProxyRoutes(api, ctx);
       await prefsRoutes(api, ctx);
       await eventRoutes(api, ctx);

@@ -171,6 +171,12 @@ const EpisodeRow = memo(function EpisodeRow({ ep }: { ep: ItemSummary }) {
               <DropdownItem icon={watched ? <CircleCheck /> : <Check />} onSelect={() => setWatched.mutate({ itemId: ep.id, watched: !watched })}>
                 {watched ? 'Mark as unwatched' : 'Mark as watched'}
               </DropdownItem>
+              {inProgress ? (
+                // Partly watched: start again without marking it watched first.
+                <DropdownItem icon={<CircleCheck />} onSelect={() => setWatched.mutate({ itemId: ep.id, watched: false })}>
+                  Mark as unwatched
+                </DropdownItem>
+              ) : null}
               {currentScope() === null ? (
                 <DropdownItem icon={<ListPlus />} onSelect={() => openAddToPlaylist({ itemIds: [ep.id], label: `${ep.showTitle ?? ''} · ${ep.title}`, kind: 'episode' })}>
                   Add to playlist…

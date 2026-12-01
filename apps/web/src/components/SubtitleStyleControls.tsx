@@ -24,7 +24,32 @@ function Row({ label, children, dark, className }: { label: string; children: Re
   return (
     <div className={cn('flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4', className)}>
       <p className={cn('text-sm font-medium', dark ? 'text-white/85' : 'text-fg-1')}>{label}</p>
-      <div className="no-scrollbar -mx-1 overflow-x-auto px-1">{children}</div>
+      {/* overflow-x also clips vertically: the padding leaves room for the selected swatch's
+          enlarged ring. */}
+      <div className="no-scrollbar -mx-1.5 -my-1.5 overflow-x-auto px-1.5 py-1.5">{children}</div>
+    </div>
+  );
+}
+
+/** Settings: two controls to a row once the card is wide enough (its own width, not the window's:
+ * the settings sidebar takes some), with lines between, like the rest of the page's cards. */
+function Pairs({ cells }: { cells: React.ReactNode[] }) {
+  const rows: React.ReactNode[][] = [];
+  for (let i = 0; i < cells.length; i += 2) rows.push(cells.slice(i, i + 2));
+  return (
+    <div className="@container divide-y divide-line-1" data-testid="subtitle-style-pairs">
+      {rows.map((pair, i) => (
+        <div key={i} className="-mx-4 grid grid-cols-1 divide-y divide-line-1 @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
+          {pair.map((c, j) => (
+            <div
+              key={j}
+              className="min-w-0 px-4 [&>div]:py-3.5 [&>div]:sm:flex-col [&>div]:sm:items-start [&>div]:@5xl:flex-row [&>div]:@5xl:items-center [&>div>p:first-child]:text-base [&>div>p:first-child]:text-fg-0"
+            >
+              {c}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -48,38 +73,24 @@ export function SubtitleStyleControls({
    *  panel over the video (opened by this), so the subtitles can be seen moving. */
   onAdjust?: () => void;
   dark?: boolean;
-  /** Settings: each control on its own row with a line between, like the rest of the page. */
+  /** Settings: two controls to a row with lines between, like the rest of the page. */
   divided?: boolean;
 }) {
   const fine = onAdjust ? 'hidden lg:flex' : undefined;
   const nearestBg = BACKGROUNDS.reduce((a, b) => (Math.abs(Number(b.value) - style.background) < Math.abs(Number(a.value) - style.background) ? b : a)).value;
-  return (
-    <div
-      className={cn(
-        'flex flex-col',
-        divided && 'divide-y divide-line-1 [&>div]:py-3.5 [&>div>p:first-child]:text-base [&>div>p:first-child]:text-fg-0',
-      )}
-    >
-      {onAdjust ? (
-        <div className="flex items-center justify-between gap-4 py-2.5 lg:hidden">
-          <p className={cn('text-sm font-medium', dark ? 'text-white/85' : 'text-fg-1')}>Size & height</p>
-          <Button onClick={onAdjust} data-testid="subtitle-adjust-open" variant={dark ? 'glass' : 'secondary'} size="sm">
-            Adjust size & height
-          </Button>
-        </div>
-      ) : null}
-      <Row label="Size" dark={dark} className={fine}>
+  const cells = [
+      <Row key="size" label="Size" dark={dark} className={fine}>
         <FineControl label="Subtitle size" unit="%" min={50} max={300} step={5} value={Math.round(cueScale(style) * 100)}
           onChange={(v) => onChange({ scale: v / 100 })}
           onDraft={onPreview ? (v) => onPreview(v == null ? null : { scale: v / 100 }) : undefined}
           onPeek={onPeek}
           dark={dark}
         />
-      </Row>
-      <Row label="Font" dark={dark}>
+      </Row>,
+      <Row key="font" label="Font" dark={dark}>
         <Segmented label="Subtitle font" value={style.font} onChange={(v) => onChange({ font: v })} options={(Object.keys(CUE_FONTS) as Style['font'][]).map((k) => ({ value: k, label: CUE_FONTS[k].label }))} />
-      </Row>
-      <Row label="Colour" dark={dark}>
+      </Row>,
+      <Row key="colour" label="Colour" dark={dark}>
         <div role="radiogroup" aria-label="Subtitle colour" className="flex gap-2">
           {(Object.keys(CUE_COLORS) as Style['color'][]).map((c) => (
             <button
@@ -94,11 +105,11 @@ export function SubtitleStyleControls({
             />
           ))}
         </div>
-      </Row>
-      <Row label="Background" dark={dark}>
+      </Row>,
+      <Row key="background" label="Background" dark={dark}>
         <Segmented label="Subtitle background" value={nearestBg} onChange={(v) => onChange({ background: Number(v) })} options={BACKGROUNDS} />
-      </Row>
-      <Row label="Edge" dark={dark}>
+      </Row>,
+      <Row key="edge" label="Edge" dark={dark}>
         <Segmented
           label="Subtitle edge"
           value={style.edge}
@@ -111,8 +122,8 @@ export function SubtitleStyleControls({
             { value: 'raised', label: 'Raised' },
           ]}
         />
-      </Row>
-      <Row label="Position" dark={dark}>
+      </Row>,
+      <Row key="position" label="Position" dark={dark}>
         <Segmented
           label="Subtitle position"
           value={style.position === 'top' ? 'top' : 'bottom'}
@@ -122,9 +133,9 @@ export function SubtitleStyleControls({
             { value: 'top', label: 'Top' },
           ]}
         />
-      </Row>
-      {style.position !== 'top' ? (
-        <Row label="Height above bottom" dark={dark} className={fine}>
+      </Row>,
+      style.position !== 'top' ? (
+        <Row key="height" label="Height above bottom" dark={dark} className={fine}>
           <FineControl label="Subtitle height" unit="%" min={0} max={40} step={1} value={cueLift(style)}
             onChange={(v) => onChange({ position: 'bottom', lift: v })}
             onDraft={onPreview ? (v) => onPreview(v == null ? null : { position: 'bottom', lift: v }) : undefined}
@@ -132,10 +143,23 @@ export function SubtitleStyleControls({
             dark={dark}
           />
         </Row>
-      ) : null}
-      <Row label="Bold" dark={dark}>
+      ) : null,
+      <Row key="bold" label="Bold" dark={dark}>
         <Switch label="Bold subtitles" checked={style.bold} onCheckedChange={(v) => onChange({ bold: v })} />
       </Row>
+  ].filter(Boolean);
+  if (divided) return <Pairs cells={cells} />;
+  return (
+    <div className="flex flex-col">
+      {onAdjust ? (
+        <div className="flex items-center justify-between gap-4 py-2.5 lg:hidden">
+          <p className={cn('text-sm font-medium', dark ? 'text-white/85' : 'text-fg-1')}>Size & height</p>
+          <Button onClick={onAdjust} data-testid="subtitle-adjust-open" variant={dark ? 'glass' : 'secondary'} size="sm">
+            Adjust size & height
+          </Button>
+        </div>
+      ) : null}
+      {cells}
     </div>
   );
 }
@@ -225,6 +249,13 @@ export function FineControl({
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  // The saved value. While a slider is dragged with a live preview, `value` follows the
+  // preview, so comparing against it on release would skip the save and snap back.
+  const dragging = useRef(false);
+  const saved = useRef(value);
+  useEffect(() => {
+    if (!dragging.current) saved.current = value;
+  }, [value]);
   const peekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(peekTimer.current), []);
   const peekFor = (ms: number) => {
@@ -236,9 +267,12 @@ export function FineControl({
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step));
   const commit = (v: number) => {
     const c = clamp(v);
+    const base = saved.current;
+    dragging.current = false;
+    saved.current = c;
     setDraft(c);
+    if (c !== base) onChange(c);
     onDraft?.(null);
-    if (c !== value) onChange(c);
   };
   const btn = cn('grid size-9 shrink-0 place-items-center rounded-pill border text-lg leading-none disabled:opacity-40', dark ? 'border-white/15 hover:bg-white/10' : 'border-line-2 hover:bg-bg-3');
   return (
@@ -267,6 +301,7 @@ export function FineControl({
         }}
         onValueChange={([v]) => {
           const d = v ?? draft;
+          dragging.current = true;
           setDraft(d);
           onDraft?.(d);
         }}

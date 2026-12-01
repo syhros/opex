@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { CUE_PAD, cueCss, padCueText } from './subtitles';
+import { CUE_PAD, cueCss, fpsForSpeed, padCueText, subtitleFpsChoices } from './subtitles';
+
+describe('subtitles timed for another frame rate', () => {
+  it('offers the rates that drift against the video', () => {
+    expect(subtitleFpsChoices(24000 / 1001).map((c) => c.label)).toEqual(['24 fps', '25 fps']);
+    expect(subtitleFpsChoices(25).map((c) => c.label)).toEqual(['23.976 fps', '24 fps']);
+    expect(subtitleFpsChoices(30000 / 1001).map((c) => c.label)).toEqual(['30 fps']);
+    expect(subtitleFpsChoices(50)).toEqual([]);
+    expect(subtitleFpsChoices(null)).toEqual([]);
+  });
+
+  it('reads a stored speed back as the rate it stands for', () => {
+    const v = 24000 / 1001;
+    expect(fpsForSpeed(25 / v, v)).toBe(25);
+    expect(fpsForSpeed(1, v)).toBeNull();
+    expect(fpsForSpeed(1.3, v)).toBeNull();
+  });
+});
 
 const rules = (css: string) => css.split('\n');
 

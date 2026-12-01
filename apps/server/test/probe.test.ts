@@ -207,3 +207,16 @@ describe.skipIf(!fs.existsSync(cfg.ffprobePath))('ffprobe errors', () => {
     await expect(probeFile(cfg.ffprobePath, path.join(__dirname, 'does-not-exist.mkv'), { timeoutMs: 30_000 })).rejects.toThrow();
   });
 });
+
+describe('probeErrorLine', () => {
+  it('picks the telling line and drops the decoder prefix', async () => {
+    const { probeErrorLine } = await import('../src/library/probe');
+    const stderr = [
+      'ffprobe version 7.0 Copyright (c) 2007-2024',
+      '[mov,mp4,m4a,3gp,3g2,mj2 @ 0x55d0c1a2b3c0] moov atom not found',
+      '/media/Extraordinary/S01E01.mp4: Invalid data found when processing input',
+    ].join('\n');
+    expect(probeErrorLine(stderr)).toMatch(/moov atom not found|Invalid data/);
+    expect(probeErrorLine(stderr)).not.toContain('@ 0x');
+  });
+});

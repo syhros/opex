@@ -11,6 +11,7 @@ Group=opex
 # For VA-API (Intel/AMD) hardware transcoding, give opex the GPU device groups:
 #   sudo usermod -aG video,render opex
 Environment=DATA_DIR=/var/lib/opex
+Environment=OPEX_HOST=systemd
 EnvironmentFile=-/etc/opex/opex.env
 ExecStart=/opt/opex/opex
 Restart=on-failure

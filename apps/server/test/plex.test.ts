@@ -2,7 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { items, libraries, userItemState, wanted, watchlist } from '../src/db/schema';
+import { items, libraries, userItemState } from '../src/db/schema';
 import { PlexService, tmdbIdOf } from '../src/services/plex';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -13,13 +13,8 @@ let plex: PlexService;
 let filmId: number;
 let episodeId: number;
 
-const twoOnTheList = [
-  { type: 'movie', title: 'Unseen', year: 2021, Guid: [{ id: 'tmdb://900004' }] },
-  { type: 'show', title: 'Not Here', year: 2020, Guid: [{ id: 'tmdb://700099' }] },
-];
-let watchlistEntries: unknown[] = twoOnTheList;
-
 const meta = (path: string): unknown => {
+  if (path === '/identity') return { MediaContainer: { machineIdentifier: 'abc' } };
   if (path === '/library/sections') return { MediaContainer: { Directory: [{ key: '1', type: 'movie' }, { key: '2', type: 'show' }] } };
   if (path.startsWith('/library/sections/1/all'))
     return {
@@ -53,17 +48,24 @@ beforeAll(async () => {
       return res.end(JSON.stringify({ id: 5, authToken: 'tok' }));
     }
     const path = req.url!.replace(/[?&]X-Plex-Container-(Start|Size)=\d+/g, '');
-    // Like plex.tv's watchlist: pages of at most 100, and a 400 for a bigger page.
-    if (path.startsWith('/discover/library/sections/watchlist/all')) {
-      const q = new URL(req.url!, base).searchParams;
-      const start = Number(q.get('X-Plex-Container-Start') ?? 0);
-      const size = Number(q.get('X-Plex-Container-Size') ?? 20);
-      if (size > 100) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ Error: { error: 'Bad Request', statusCode: 400 } }));
-      }
+    // plex.tv's list of servers: a friend's, and the person's own with a dead local address first.
+    if (path.startsWith('/api/v2/resources')) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ MediaContainer: { totalSize: watchlistEntries.length, size: Math.min(size, watchlistEntries.length - start), Metadata: watchlistEntries.slice(start, start + size) } }));
+      return res.end(
+        JSON.stringify([
+          { name: 'Friend', provides: 'server', owned: false, connections: [{ uri: 'http://127.0.0.1:9', local: false }] },
+          { name: 'Player', provides: 'player' },
+          {
+            name: 'syhr-OS',
+            provides: 'server',
+            owned: true,
+            connections: [
+              { uri: base, local: false },
+              { uri: 'http://127.0.0.1:9', local: true },
+            ],
+          },
+        ]),
+      );
     }
     const body = meta(path);
     res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
@@ -73,7 +75,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   env = await createTestEnv();
-  plex = new PlexService(env.ctx, fetch, base, `${base}/discover`);
+  plex = new PlexService(env.ctx, fetch, base);
   const films = env.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [env.dir] }).returning().get().id;
   const tv = env.ctx.db.insert(libraries).values({ name: 'TV', type: 'shows', paths: [env.dir] }).returning().get().id;
   filmId = env.ctx.db.insert(items).values({ libraryId: films, kind: 'movie', title: 'Orbit', sortTitle: 'Orbit', tmdbId: 900003, matchState: 'matched' }).returning().get().id;
@@ -107,34 +109,32 @@ describe('Plex import', () => {
     expect(plex.token()).toBe('tok');
   });
 
-  it('brings over watched films and episodes and the watchlist, keeping the rest for later', async () => {
-    const { history, watchlist: list } = await plex.read(base);
+  it('lists servers by name only, owned first', async () => {
+    expect(await plex.servers()).toEqual([
+      { name: 'syhr-OS', owned: true },
+      { name: 'Friend', owned: false },
+    ]);
+  });
+
+  it('finds an address of a named server that answers, trying local ones first', async () => {
+    expect(await plex.resolveServer('syhr-OS')).toBe(base);
+    await expect(plex.resolveServer('Nope')).rejects.toThrow(/no server called/);
+  });
+
+  it('brings over watched films and episodes, keeping the rest for later', async () => {
+    const { history } = await plex.read(base);
     expect(history.map((h) => [h.kind, h.tmdbId, h.watched])).toEqual([
       ['movie', 900003, true],
       ['movie', 900005, false],
       ['episode', 700001, true],
     ]);
-    expect(list).toHaveLength(2);
 
-    plex.start(env.adminId, base);
+    plex.start(env.adminId, { server: 'syhr-OS' });
     await expect.poll(() => plex.status().state).toBe('done');
     expect(stateOf(filmId)).toMatchObject({ watched: true, playCount: 2 });
     expect(stateOf(episodeId)).toMatchObject({ watched: true });
-    // "Later" isn't in opex yet: it waits. The watchlist goes to the watchlist or "wanted".
-    expect(plex.status()).toMatchObject({ found: { watched: 2, inProgress: 1, watchlist: 2 }, waiting: 1 });
-    expect(env.ctx.db.select().from(watchlist).all()).toHaveLength(1);
-    expect(env.ctx.db.select().from(wanted).all().map((w) => w.tmdbId)).toEqual([700099]);
-  });
-
-  it('reads a watchlist longer than one plex.tv page', async () => {
-    watchlistEntries = Array.from({ length: 130 }, (_, i) => ({ type: 'movie', title: `Film ${i}`, year: 2000, Guid: [{ id: `tmdb://${800000 + i}` }] }));
-    try {
-      const { watchlist: list } = await plex.read(base);
-      expect(list).toHaveLength(130);
-      expect(new Set(list.map((w) => w.tmdbId)).size).toBe(130);
-    } finally {
-      watchlistEntries = twoOnTheList;
-    }
+    // "Later" isn't in opex yet: it waits.
+    expect(plex.status()).toMatchObject({ found: { watched: 2, inProgress: 1 }, waiting: 1, server: 'syhr-OS' });
   });
 
   it('applies waiting history once the title is matched, without overwriting opex progress', async () => {
@@ -145,7 +145,7 @@ describe('Plex import', () => {
 
     // Something already started in opex stays as it is.
     env.ctx.db.update(userItemState).set({ watched: false, positionS: 30 }).where(eq(userItemState.itemId, filmId)).run();
-    env.ctx.settings.setValue(`plex_pending_${env.adminId}`, { history: [{ kind: 'movie', tmdbId: 900003, title: 'Orbit', watched: true, positionS: 0, durationS: 0, playCount: 1, lastViewedAt: null }], watchlist: [] });
+    env.ctx.settings.setValue(`plex_pending_${env.adminId}`, { history: [{ kind: 'movie', tmdbId: 900003, title: 'Orbit', watched: true, positionS: 0, durationS: 0, playCount: 1, lastViewedAt: null }] });
     plex.applyPending(env.adminId);
     expect(stateOf(filmId)).toMatchObject({ watched: false, positionS: 30 });
   });

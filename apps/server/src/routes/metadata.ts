@@ -21,10 +21,30 @@ import { enqueueArtwork, ensureImageLocal, imageRefOf, storeUploadedArtwork, ups
 import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates, type ItemHints } from '../metadata/matcher';
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
+import { queueSubtitleSync } from '../services/seriesSubtitleSync';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
+
+/** ffprobe's error, with what it most likely means in plain words first. */
+export function explainProbeError(raw: string | null): string {
+  const e = raw ?? '';
+  const why = /moov atom not found|end of file|truncat|partial file/i.test(e)
+    ? 'The file looks incomplete: still copying, or a download that didn’t finish.'
+    : /invalid data found|EBML|corrupt|error reading header/i.test(e)
+      ? 'The file looks damaged, or isn’t really a video file.'
+      : /permission denied|EACCES|EPERM/i.test(e)
+        ? 'opex isn’t allowed to read it: check the permissions of the file and its folder.'
+        : /timed out/i.test(e)
+          ? 'Reading it took too long: a slow, busy or sleeping drive?'
+          : /no such file|ENOENT/i.test(e)
+            ? 'The file wasn’t there when opex tried to read it.'
+            : /outside the library/i.test(e)
+              ? 'The file is outside the library’s folders.'
+              : 'opex couldn’t read this file.';
+  return e ? `${why} (ffprobe: ${e})` : why;
+}
 
 function loadItem(ctx: Ctx, id: number): Item {
   const row = ctx.db.select().from(items).where(eq(items.id, id)).get();
@@ -226,6 +246,13 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     return itemSubtitles(ctx, item.id, item.kind);
   });
 
+  /** Line every text subtitle of a title (a show's: every episode's) up with the speech, in the background. */
+  app.post('/items/:id/subtitles/sync', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const item = loadItem(ctx, id);
+    return queueSubtitleSync(ctx, item.id);
+  });
+
   /** What OpenSubtitles has for a film or episode (searching is free; nothing downloads). */
   app.get('/items/:id/subtitles/search', admin, async (req) => {
     const { id } = idParam.parse(req.params);
@@ -286,7 +313,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   });
 
   const buildAttention = (user: AuthUser): AttentionItem[] => {
-    type Row = { itemId: number; reason: AttentionItem['reason']; detail: string; path: string | null };
+    type Row = { itemId: number; reason: AttentionItem['reason']; detail: string; path: string | null; fileId?: number };
     const rows: Row[] = [];
     const firstPath = (itemId: number, kind: Item['kind']): string | null => {
       if (kind === 'movie' || kind === 'episode') {
@@ -317,7 +344,8 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
         reason: 'unmatched',
         detail:
           it.kind === 'episode'
-            ? `S${String(it.seasonNumber ?? 0).padStart(2, '0')}E${String(it.episodeNumber ?? 0).padStart(2, '0')} wasn't found on TMDB`
+            ? `S${String(it.seasonNumber ?? 0).padStart(2, '0')}E${String(it.episodeNumber ?? 0).padStart(2, '0')} wasn't found on TMDB.` +
+              (it.seasonNumber === 0 ? '' : ' If it’s a special, name it S00E… or put it in a "Specials" folder; otherwise check its season and episode numbers.')
             : `No confident TMDB match for "${it.title}"${it.year ? ` (${it.year})` : ''}`,
         path: firstPath(it.id, it.kind),
       });
@@ -334,13 +362,13 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     }
 
     const failed = ctx.db
-      .select({ itemId: mediaFiles.itemId, path: mediaFiles.path, error: mediaFiles.probeError })
+      .select({ id: mediaFiles.id, itemId: mediaFiles.itemId, path: mediaFiles.path, error: mediaFiles.probeError })
       .from(mediaFiles)
       .where(and(eq(mediaFiles.probeState, 'failed'), isNotNull(mediaFiles.itemId)))
       .limit(500)
       .all();
     for (const f of failed) {
-      rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: f.error ? `ffprobe failed: ${f.error}` : 'ffprobe failed', path: f.path });
+      rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: explainProbeError(f.error), path: f.path, fileId: f.id });
     }
 
     const low = ctx.db
@@ -363,7 +391,23 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     const out: AttentionItem[] = [];
     for (const r of rows) {
       const item = summaries.get(r.itemId);
-      if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path });
+      if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path, ...(r.fileId ? { fileId: r.fileId } : {}) });
+    }
+    // Files the scan couldn't read a title or episode from: no item to show, just the file.
+    for (const lib of ctx.db.select({ id: libraries.id, type: libraries.type }).from(libraries).all()) {
+      for (const u of ctx.settings.getValue<{ path: string; reason: string }[]>(`scan_unparsed_${lib.id}`) ?? []) {
+        out.push({
+          item: null,
+          reason: 'unparsed',
+          detail:
+            lib.type === 'shows'
+              ? u.reason === 'no show title'
+                ? 'Couldn’t tell which show this is. Put it in a folder named after the show, e.g. "Show Name/Season 1/Show Name - S01E07.mkv".'
+                : 'Couldn’t tell which episode this is. Name it like "Show Name - S01E07.mkv" (or S00E07 for a special).'
+              : 'Couldn’t read a title from the name. Name it like "Film Title (2019).mkv".',
+          path: u.path,
+        });
+      }
     }
     return out;
   };
@@ -371,7 +415,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   // Ignored ("dismissed") issues stay hidden until something about them changes (another
   // reason or file), so a refresh or rescan doesn't bring them back.
   const DISMISSED = 'attention_dismissed';
-  const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item.id}:${a.path ?? ''}`;
+  const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item?.id ?? 0}:${a.path ?? ''}`;
   const dismissed = () => new Set(ctx.settings.getValue<string[]>(DISMISSED) ?? []);
 
   app.get('/admin/attention', admin, async (req) => {
@@ -394,8 +438,18 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
 
   /** Check again: a quick (incremental) scan of every library. Returns the scan statuses. */
   app.post('/admin/attention/refresh', admin, async () => {
+    // Files that couldn't be read get another go (a lock or a half-copied file may have
+    // cleared although size and date are the same); a routine quick scan leaves them be.
+    ctx.library.reprobeFailed();
     ctx.library.scanAll('incremental');
     return ctx.library.scanStatus();
+  });
+
+  /** Read a file again now (a "Couldn't read file" row's Try again). */
+  app.post('/admin/attention/reprobe/:id', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    if (!ctx.library.reprobe(id)) throw new HttpError(404, 'not_found', 'No such file');
+    return { ok: true };
   });
 
   app.delete('/admin/attention/dismissed', admin, async () => {

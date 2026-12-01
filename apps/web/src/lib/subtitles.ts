@@ -93,6 +93,26 @@ export function padCueText(text: string): string {
     .join('\n');
 }
 
+/**
+ * "Subtitles timed for": the frame rates a subtitle can be made for that drift against this
+ * video (film and PAL rates together, NTSC rates together). Empty when the video's rate is
+ * unknown or unusual. 29.97 vs 25 doesn't drift: time-based cues don't count frames.
+ */
+export function subtitleFpsChoices(videoFps: number | null | undefined): { fps: number; label: string }[] {
+  if (!videoFps) return [];
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+  const film = [{ fps: 24000 / 1001, label: '23.976 fps' }, { fps: 24, label: '24 fps' }, { fps: 25, label: '25 fps' }];
+  const ntsc = [{ fps: 30000 / 1001, label: '29.97 fps' }, { fps: 30, label: '30 fps' }];
+  const list = film.some((f) => near(f.fps, videoFps)) ? film : ntsc.some((f) => near(f.fps, videoFps)) ? ntsc : [];
+  return list.filter((f) => !near(f.fps, videoFps));
+}
+
+/** Which of those a speed stands for (null: as the video, or none of them). */
+export function fpsForSpeed(speed: number, videoFps: number | null | undefined): number | null {
+  if (!videoFps || Math.abs(speed - 1) < 0.0005) return null;
+  return subtitleFpsChoices(videoFps).find((c) => Math.abs(c.fps / videoFps - speed) < 0.0005)?.fps ?? null;
+}
+
 /** Subtitle delay remembered per title (seconds; positive = later). */
 export function readSubtitleOffset(itemId: number): number {
   try {

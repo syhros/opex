@@ -446,7 +446,7 @@ function SortableEntry({
         ) : (
           <span className="tabular w-6 shrink-0 text-center text-sm text-fg-2">{index + 1}</span>
         )}
-        <button type="button" onClick={editing ? onToggleSelect : onPlay} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left hover:bg-bg-2/60" aria-label={editing ? `Select ${it.title}` : `Play ${it.title}`}>
+        <button type="button" onClick={editing ? onToggleSelect : onPlay} className="flex min-w-0 flex-1 items-center gap-3 rounded-md pr-3 text-left hover:bg-bg-2/60" aria-label={editing ? `Select ${it.title}` : `Play ${it.title}`}>
           <div className={cn('relative shrink-0', landscape ? 'w-24 sm:w-32' : 'w-12 sm:w-14')}>
             <Artwork image={image} alt="" aspect={landscape ? 'landscape' : 'poster'} sizes={landscape ? '128px' : '56px'} width={landscape ? 240 : 160} widths={[160, 240, 320]} />
             {!editing ? (
@@ -500,6 +500,15 @@ function SortableEntry({
               >
                 {watched ? 'Mark as unwatched' : 'Mark as watched'}
               </DropdownItem>
+              {progress > 0.01 && !watched ? (
+                // Partly watched: start it again from the beginning without marking it watched first.
+                <DropdownItem
+                  icon={<CircleCheck />}
+                  onSelect={() => markWatched.mutate({ entryIds: [entry.id], watched: false }, { onError: onErr })}
+                >
+                  Mark as unwatched
+                </DropdownItem>
+              ) : null}
               {index > 0 ? (
                 <DropdownItem
                   icon={<CheckCheck />}

@@ -82,6 +82,10 @@ export const serverSettingsSchema = z.object({
   subtitleHearingImpaired: z.enum(['include', 'exclude', 'only']).default('include'),
   /** Download missing subtitles for newly added files automatically. */
   subtitleAutoDownload: z.boolean().default(false),
+  /** Ask GitHub once a day whether a newer opex is out. */
+  updateCheck: z.boolean().default(true),
+  /** Windows: install a new version by itself when nobody is watching. */
+  autoUpdate: z.boolean().default(false),
 });
 export type ServerSettings = z.infer<typeof serverSettingsSchema>;
 export const DEFAULT_SETTINGS: ServerSettings = serverSettingsSchema.parse({});

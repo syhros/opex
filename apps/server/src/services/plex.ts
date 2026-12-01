@@ -1,10 +1,10 @@
 /**
- * Bring watch history and the watchlist over from Plex.
+ * Bring watch history over from Plex.
  *
  * Sign-in is Plex's own PIN flow (the person approves opex on plex.tv; opex never sees their
- * password) or a pasted token. opex then reads, from their Plex server, which films and
- * episodes were watched or are part-watched, and their plex.tv watchlist, matched to opex by
- * TMDB id. Titles opex hasn't matched yet are kept and applied as they are matched, so the
+ * password) or a pasted token. The person picks one of their Plex servers by name; opex tries
+ * its addresses (local ones first) and reads which films and episodes were watched or are
+ * part-watched, matched to opex by TMDB id. Titles opex hasn't matched yet are kept and applied as they are matched, so the
  * import can run right after the first scan starts.
  *
  * Opex's own progress always wins: something watched or started in opex isn't overwritten.
@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
-import { items, userItemState, wanted, watchlist } from '../db/schema';
+import { items, userItemState } from '../db/schema';
 import { HttpError } from '../auth/auth';
 
 const CLIENT_ID_KEY = 'plex_client_id';
@@ -34,31 +34,28 @@ export interface PlexHistoryEntry {
   lastViewedAt: string | null;
 }
 
-export interface PlexWatchlistEntry {
-  kind: 'movie' | 'show';
-  tmdbId: number;
-  title: string;
-  year: number | null;
-}
-
 export interface PlexImportStatus {
   state: 'idle' | 'running' | 'done' | 'error';
   startedAt: string | null;
   finishedAt: string | null;
   error: string | null;
   /** What Plex had, and how much of it opex has applied so far (the rest waits for matching). */
-  found: { watched: number; inProgress: number; watchlist: number };
-  applied: { history: number; watchlist: number };
+  found: { watched: number; inProgress: number };
+  applied: { history: number };
   waiting: number;
-  /** Why the plex.tv watchlist couldn't be read (the history still came over). */
-  watchlistError?: string | null;
+  /** The server it read from, by name. */
+  server?: string | null;
 }
 
-export interface PlexServerInfo {
+/** A Plex server as the person sees it: just its name (opex finds a working address). */
+export interface PlexServerSummary {
   name: string;
+  owned: boolean;
+}
+
+interface PlexServerInfo extends PlexServerSummary {
   /** Addresses to try, local ones first. */
   urls: string[];
-  owned: boolean;
 }
 
 type Fetch = typeof fetch;
@@ -94,7 +91,6 @@ export class PlexService {
     private readonly ctx: Ctx,
     private readonly http: Fetch = fetch,
     private readonly plexTv = 'https://plex.tv',
-    private readonly discover = 'https://discover.provider.plex.tv',
   ) {}
 
   // ── Sign-in ──────────────────────────────────────────────────────────
@@ -164,8 +160,14 @@ export class PlexService {
     return { done: true };
   }
 
+  /** The person's Plex servers by name (owned ones first). */
+  async servers(): Promise<PlexServerSummary[]> {
+    const list = await this.resources();
+    return list.map(({ name, owned }) => ({ name, owned })).sort((a, b) => Number(b.owned) - Number(a.owned));
+  }
+
   /** The person's Plex servers (from plex.tv), with local addresses first. */
-  async servers(): Promise<PlexServerInfo[]> {
+  private async resources(): Promise<PlexServerInfo[]> {
     const token = this.token();
     if (!token) throw new HttpError(409, 'plex_signed_out', 'Sign in with Plex first');
     const list = await this.get<{ name: string; provides: string; owned?: boolean; connections?: { uri: string; local: boolean; relay?: boolean }[] }[]>(
@@ -200,8 +202,32 @@ export class PlexService {
     }
   }
 
-  /** Watched and part-watched films and episodes on a Plex server, and the plex.tv watchlist. */
-  async read(serverUrl: string): Promise<{ history: PlexHistoryEntry[]; watchlist: PlexWatchlistEntry[]; watchlistError: string | null }> {
+  /**
+   * The first of a named server's addresses that answers, local ones first: plex.tv lists
+   * addresses the server has seen (LAN, public, plex.direct), and only some work from here.
+   */
+  async resolveServer(name: string): Promise<string> {
+    const token = this.token();
+    if (!token) throw new HttpError(409, 'plex_signed_out', 'Sign in with Plex first');
+    const server = (await this.resources()).find((s) => s.name === name);
+    if (!server) throw new HttpError(404, 'plex_no_server', `Your Plex account has no server called “${name}”`);
+    for (const url of server.urls) {
+      try {
+        const res = await this.http(`${url.replace(/\/+$/, '')}/identity`, { headers: this.headers(token), signal: AbortSignal.timeout(5000) });
+        if (res.ok) return url;
+      } catch {
+        // Try the next address.
+      }
+    }
+    throw new HttpError(
+      502,
+      'plex_unreachable',
+      `Couldn’t reach “${name}” at any of its addresses. Is Plex running, and can this computer reach it?`,
+    );
+  }
+
+  /** Watched and part-watched films and episodes on a Plex server. */
+  async read(serverUrl: string): Promise<{ history: PlexHistoryEntry[] }> {
     const token = this.token();
     if (!token) throw new HttpError(409, 'plex_signed_out', 'Sign in with Plex first');
     const base = serverUrl.replace(/\/+$/, '');
@@ -237,30 +263,7 @@ export class PlexService {
         }
       }
     }
-    // The watchlist lives on plex.tv; a failure there doesn't spoil the history.
-    let list: PlexWatchlistEntry[] = [];
-    let watchlistError: string | null = null;
-    try {
-      // plex.tv serves the watchlist in pages of at most 100 (a bigger page is a 400).
-      const entries: PlexMeta[] = [];
-      for (let start = 0; ; start += 100) {
-        const wl = await this.get<{ MediaContainer: { Metadata?: PlexMeta[]; totalSize?: number } }>(
-          `${this.discover}/library/sections/watchlist/all?includeGuids=1&X-Plex-Container-Start=${start}&X-Plex-Container-Size=100`,
-          token,
-        );
-        const got = wl.MediaContainer.Metadata ?? [];
-        entries.push(...got);
-        if (got.length < 100 || entries.length >= (wl.MediaContainer.totalSize ?? entries.length)) break;
-      }
-      list = entries.flatMap((m) => {
-        const id = tmdbIdOf(m);
-        return id && (m.type === 'movie' || m.type === 'show') ? [{ kind: m.type, tmdbId: id, title: m.title ?? '', year: m.year ?? null }] : [];
-      });
-    } catch (err) {
-      watchlistError = (err as Error).message;
-      this.ctx.log.warn({ err: watchlistError }, 'plex watchlist not read');
-    }
-    return { history, watchlist: list, watchlistError };
+    return { history };
   }
 
   // ── Applying it ──────────────────────────────────────────────────────
@@ -272,8 +275,8 @@ export class PlexService {
         startedAt: null,
         finishedAt: null,
         error: null,
-        found: { watched: 0, inProgress: 0, watchlist: 0 },
-        applied: { history: 0, watchlist: 0 },
+        found: { watched: 0, inProgress: 0 },
+        applied: { history: 0 },
         waiting: 0,
       }
     );
@@ -283,27 +286,31 @@ export class PlexService {
     this.ctx.settings.setValue(STATUS_KEY, { ...this.status(), ...patch });
   }
 
-  /** Read Plex in the background and apply what can be applied now. */
-  start(userId: number, serverUrl: string): PlexImportStatus {
+  /**
+   * Read Plex in the background and apply what can be applied now. `server` is a server's
+   * name from servers(); `serverUrl` an address typed by hand (when plex.tv lists none).
+   */
+  start(userId: number, target: { server?: string; serverUrl?: string }): PlexImportStatus {
     if (!this.token()) throw new HttpError(409, 'plex_signed_out', 'Sign in with Plex first');
+    if (!target.server && !target.serverUrl) throw new HttpError(400, 'bad_request', 'Pick a Plex server');
     if (this.status().state === 'running') return this.status();
-    this.setStatus({ state: 'running', startedAt: new Date().toISOString(), finishedAt: null, error: null });
-    void this.run(userId, serverUrl);
+    this.setStatus({ state: 'running', startedAt: new Date().toISOString(), finishedAt: null, error: null, server: target.server ?? target.serverUrl ?? null });
+    void this.run(userId, target);
     return this.status();
   }
 
-  private async run(userId: number, serverUrl: string): Promise<void> {
+  private async run(userId: number, target: { server?: string; serverUrl?: string }): Promise<void> {
     try {
-      const { history, watchlist: list, watchlistError } = await this.read(serverUrl);
-      this.ctx.settings.setValue(pendingKey(userId), { history, watchlist: list });
+      const url = target.server ? await this.resolveServer(target.server) : target.serverUrl!;
+      const { history } = await this.read(url);
+      this.ctx.settings.setValue(pendingKey(userId), { history });
       this.setStatus({
-        found: { watched: history.filter((h) => h.watched).length, inProgress: history.filter((h) => !h.watched).length, watchlist: list.length },
-        applied: { history: 0, watchlist: 0 },
-        watchlistError,
+        found: { watched: history.filter((h) => h.watched).length, inProgress: history.filter((h) => !h.watched).length },
+        applied: { history: 0 },
       });
       this.applyPending(userId);
       this.setStatus({ state: 'done', finishedAt: new Date().toISOString() });
-      this.ctx.log.info({ history: history.length, watchlist: list.length }, 'plex import read');
+      this.ctx.log.info({ history: history.length }, 'plex import read');
     } catch (err) {
       this.setStatus({ state: 'error', finishedAt: new Date().toISOString(), error: (err as Error).message });
       this.ctx.log.warn({ err: (err as Error).message }, 'plex import failed');
@@ -326,13 +333,12 @@ export class PlexService {
   }
 
   /** Apply what matches now; keep the rest for later. Returns how much was applied. */
-  applyPending(userId: number): { history: number; watchlist: number } {
-    const pending = this.ctx.settings.getValue<{ history: PlexHistoryEntry[]; watchlist: PlexWatchlistEntry[] }>(pendingKey(userId));
-    if (!pending) return { history: 0, watchlist: 0 };
+  applyPending(userId: number): { history: number } {
+    const pending = this.ctx.settings.getValue<{ history: PlexHistoryEntry[] }>(pendingKey(userId));
+    if (!pending) return { history: 0 };
     const db = this.ctx.db;
     const now = new Date().toISOString();
     let appliedHistory = 0;
-    let appliedList = 0;
     const left: PlexHistoryEntry[] = [];
     db.$client.transaction(() => {
       for (const h of pending.history) {
@@ -376,20 +382,13 @@ export class PlexService {
         }
         appliedHistory++;
       }
-      // Watchlist: in the library → the watchlist; not (yet) → "wanted", which opex adopts on arrival.
-      for (const w of pending.watchlist) {
-        const item = db.select({ id: items.id }).from(items).where(and(eq(items.kind, w.kind), eq(items.tmdbId, w.tmdbId))).orderBy(items.id).get();
-        if (item) db.insert(watchlist).values({ userId, itemId: item.id }).onConflictDoNothing().run();
-        else db.insert(wanted).values({ userId, kind: w.kind, tmdbId: w.tmdbId, title: w.title || 'Untitled', year: w.year }).onConflictDoNothing().run();
-        appliedList++;
-      }
     })();
-    // The watchlist is done in one go; history not matched yet waits.
-    if (left.length) this.ctx.settings.setValue(pendingKey(userId), { history: left, watchlist: [] });
+    // History not matched yet waits.
+    if (left.length) this.ctx.settings.setValue(pendingKey(userId), { history: left });
     else this.ctx.db.$client.prepare('DELETE FROM settings WHERE key = ?').run(pendingKey(userId));
     const st = this.status();
-    this.setStatus({ applied: { history: st.applied.history + appliedHistory, watchlist: st.applied.watchlist + appliedList }, waiting: left.length });
-    if (appliedHistory || appliedList) this.ctx.events.broadcast({ type: 'continue-changed' });
-    return { history: appliedHistory, watchlist: appliedList };
+    this.setStatus({ applied: { history: (st.applied?.history ?? 0) + appliedHistory }, waiting: left.length });
+    if (appliedHistory) this.ctx.events.broadcast({ type: 'continue-changed' });
+    return { history: appliedHistory };
   }
 }

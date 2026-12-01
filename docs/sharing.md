@@ -54,7 +54,7 @@ machine with Tailscale, for example
 
 ### Your router (no Tailscale)
 
-opex can ask your home router to forward the sharing port (UPnP), the way Plex and game
+opex can ask your home router to forward the sharing port (UPnP), the way game
 consoles do:
 
 1. Get a free name at [DuckDNS](https://www.duckdns.org): sign in, add a name (for example

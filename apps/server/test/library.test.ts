@@ -232,7 +232,7 @@ describe('library pipeline (synthetic tree + fake TMDB)', () => {
     expect(res.statusCode).toBe(200);
     const list = res.json<AttentionItem[]>();
     const unmatched = list.filter((a) => a.reason === 'unmatched');
-    expect(unmatched.map((a) => a.item.title)).toEqual(['Untitled Home Video']);
+    expect(unmatched.map((a) => a.item?.title)).toEqual(['Untitled Home Video']);
     expect(unmatched[0]!.path).toMatch(/clip01\.mp4$/);
     // Dummy files can't be probed.
     expect(list.filter((a) => a.reason === 'probe_failed').length).toBeGreaterThan(10);
@@ -289,7 +289,7 @@ describe('library pipeline (synthetic tree + fake TMDB)', () => {
     expect(files.find((f) => f.path.endsWith('.mp4'))!.missingSince).toBeTruthy();
     expect(files.find((f) => f.path.endsWith('.mkv'))!.missingSince).toBeNull();
     const att = (await env.app.inject({ method: 'GET', url: '/api/admin/attention', headers: { cookie: env.cookie } })).json<AttentionItem[]>();
-    expect(att.some((a) => a.reason === 'missing_file' && a.item.id === item.id)).toBe(true);
+    expect(att.some((a) => a.reason === 'missing_file' && a.item?.id === item.id)).toBe(true);
 
     // Grace period over → the missing file is pruned; the item and its state stay.
     ctx.settings.setValue('missingGraceDays', 0);
@@ -527,7 +527,7 @@ describe.skipIf(!realComplete)('library pipeline (generated fixtures + ffprobe)'
 
   it('shows only the unmatched home video in attention', async () => {
     const list = (await env.app.inject({ method: 'GET', url: '/api/admin/attention', headers: { cookie: env.cookie } })).json<AttentionItem[]>();
-    expect(list.map((a) => [a.reason, a.item.title])).toEqual([['unmatched', 'Untitled Home Video']]);
+    expect(list.map((a) => [a.reason, a.item?.title])).toEqual([['unmatched', 'Untitled Home Video']]);
   });
 
   it('generates trickplay sprites for a short file', async () => {

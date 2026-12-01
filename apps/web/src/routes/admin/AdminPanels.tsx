@@ -5,6 +5,7 @@ import {
   Film,
   HardDrive,
   EyeOff,
+  FileQuestion,
   Pencil,
   Plus,
   RefreshCw,
@@ -44,6 +45,7 @@ import {
   useHwInfo,
   useKillStream,
   useLogs,
+  useReprobe,
   useScanLibrary,
   useScans,
   useUpdateLibrary,
@@ -59,7 +61,7 @@ import { Dialog } from '@/components/ui/Sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { FixMatchDialog } from '../detail/FixMatchDialog';
-import { PlexImport } from '@/components/PlexImport';
+import { ImportHistory } from '@/components/ImportHistory';
 import { JobsOverview } from './JobsCard';
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
@@ -542,15 +544,15 @@ export function Libraries() {
   );
 }
 
-/** Settings → Library & storage: bring watch history over from Plex. */
-export function PlexImportSection() {
+/** Settings → Library & storage: bring watch history over from another app. */
+export function ImportHistorySection() {
   return (
     <SettingsSection
-      title="Import from Plex"
-      description="Your watch history, where you left off, and your watchlist. What you’ve watched in opex is never overwritten."
+      title="Import watch history"
+      description="What you’ve watched and where you left off, from Plex, Jellyfin, Emby, Kodi or a file. Nothing is marked unwatched, and what you’ve watched in opex is never overwritten."
     >
       <div className="py-4">
-        <PlexImport />
+        <ImportHistory />
       </div>
     </SettingsSection>
   );
@@ -561,7 +563,10 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   missing_file: 'Missing file',
   probe_failed: 'Couldn’t read file',
   low_confidence: 'Low-confidence match',
+  unparsed: 'Name not recognised',
 };
+
+const fileName = (p: string | null) => (p ? (p.split(/[\\/]/).pop() ?? p) : 'Unknown file');
 
 export function useRunAdminAction() {
   const action = useAdminAction();
@@ -587,6 +592,7 @@ export function Attention() {
   const { action, run } = useRunAdminAction();
   const dismissal = useAttentionDismissal();
   const check = useAttentionRefresh();
+  const reprobe = useReprobe();
   const showIgnored = dismissal.count ? (
     <button
       type="button"
@@ -652,18 +658,24 @@ export function Attention() {
     <SettingsSection title="To fix" description={notes} action={actions} bare>
       <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
         {q.data.map((a) => (
-          <li key={`${a.item.id}-${a.reason}`} className="flex items-center gap-3 p-3">
-            <Artwork
-              image={a.item.poster}
-              alt=""
-              aspect="poster"
-              sizes="40px"
-              width={160}
-              widths={[160]}
-              className="w-10 shrink-0"
-            />
+          <li key={attentionKey(a)} className="flex items-center gap-3 p-3" data-testid="attention-row" data-reason={a.reason}>
+            {a.item ? (
+              <Artwork
+                image={a.item.poster}
+                alt=""
+                aspect="poster"
+                sizes="40px"
+                width={160}
+                widths={[160]}
+                className="w-10 shrink-0"
+              />
+            ) : (
+              <span className="grid aspect-[2/3] w-10 shrink-0 place-items-center rounded-md bg-bg-3 text-fg-2" aria-hidden>
+                <FileQuestion className="size-4" />
+              </span>
+            )}
             <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{a.item.title}</p>
+              <p className="truncate font-medium">{a.item?.title ?? fileName(a.path)}</p>
               <p className="text-xs [overflow-wrap:anywhere]">
                 <span className="text-danger">{REASONS[a.reason]}</span>{' '}
                 <span className="text-fg-2">· {a.detail}</span>
@@ -675,20 +687,34 @@ export function Attention() {
               ) : null}
             </div>
             {/* A file that can't be read or is gone isn't fixed by choosing another match. */}
-            {a.reason === 'unmatched' || a.reason === 'low_confidence' ? (
+            {a.item && (a.reason === 'unmatched' || a.reason === 'low_confidence') ? (
               <Button
                 size="sm"
                 loading={loadingId === a.item.id}
-                onClick={() => void openFix(a.item.id)}
+                onClick={() => void openFix(a.item!.id)}
               >
                 Fix match
+              </Button>
+            ) : null}
+            {a.reason === 'probe_failed' && a.fileId ? (
+              <Button
+                size="sm"
+                loading={reprobe.isPending && reprobe.variables === a.fileId}
+                onClick={() =>
+                  reprobe.mutate(a.fileId!, {
+                    onSuccess: () => toast({ title: 'Reading the file again', description: 'It drops off the list if it works.' }),
+                    onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+                  })
+                }
+              >
+                Try again
               </Button>
             ) : null}
             <Button
               size="sm"
               variant="ghost"
               icon={<EyeOff className="size-4" />}
-              aria-label={`Ignore ${a.item.title}: stop listing it here`}
+              aria-label={`Ignore ${a.item?.title ?? fileName(a.path)}: stop listing it here`}
               loading={dismissal.dismiss.isPending && dismissal.dismiss.variables?.[0] === attentionKey(a)}
               onClick={() => dismissal.dismiss.mutate([attentionKey(a)])}
             >

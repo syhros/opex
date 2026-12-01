@@ -1,4 +1,6 @@
 import { PlexService } from './services/plex';
+import { ImportService } from './services/imports';
+import { UpdateService } from './services/updates';
 import fs from 'node:fs';
 import { buildApp } from './app';
 import { AuthService } from './auth/auth';
@@ -12,6 +14,8 @@ import { OfflineService } from './offline/service';
 import { PlaybackManager } from './playback/manager';
 import { EventBus } from './services/events';
 import { DISK_HEAVY_JOBS, JobQueue } from './services/jobs';
+import { registerSubtitleSync } from './services/seriesSubtitleSync';
+import { PartyService } from './services/party';
 import { SettingsService } from './services/settings';
 import { adoptWantedTitles } from './services/watchlist';
 import { DownloadService } from './downloads/service';
@@ -46,7 +50,11 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   partial.downloads = new DownloadService(partial);
   partial.sharing = new SharingService(partial, () => partial.config.port);
   partial.plex = new PlexService(partial);
+  partial.imports = new ImportService(partial);
+  partial.updates = new UpdateService(partial);
+  partial.party = new PartyService(partial);
   partial.offline = new OfflineService(partial);
+  registerSubtitleSync(partial);
   return partial;
 }
 
@@ -62,6 +70,7 @@ export async function start(): Promise<void> {
     ctx.library.start();
     ctx.downloads.start();
     ctx.offline.start();
+    ctx.updates.start();
     // Watchlisted titles that reached a library while opex wasn't looking.
     const adopted = adoptWantedTitles(ctx);
     if (adopted) ctx.log.info({ adopted }, 'watchlisted titles now in the library');
@@ -82,6 +91,8 @@ export async function start(): Promise<void> {
     ctx.log.info({ signal }, 'shutting down');
     await ctx.playback.stop();
     ctx.offline.stop();
+    ctx.updates.stop();
+    ctx.party.stop();
     await ctx.sharing.stop().catch(() => undefined);
     ctx.downloads.stop();
     await ctx.library.stop();

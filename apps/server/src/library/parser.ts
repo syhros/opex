@@ -1,5 +1,5 @@
 /**
- * Path parser for Plex/Jellyfin-style libraries and scene-named releases.
+ * Path parser for the usual "Title (Year)" / "Show/Season 1" library layouts and scene-named releases.
  *
  * Pure functions only: no filesystem access. Paths are given relative to the
  * library root with either separator.
@@ -85,6 +85,8 @@ const SPECIALS_DIR_RE = /^(?:specials?|extras? season)$/i;
 const SE_RE = /(^|[^a-z0-9])s(\d{1,3})[ ._]?e(\d{1,4})((?:[ ._]?-?[ ._]?e\d{1,4}|-\d{1,4}(?![\dpi]))*)/i;
 const X_RE = /(^|[^a-z0-9])(\d{1,2})x(\d{2,3})((?:-(?:\d{1,2}x)?\d{2,3})*)(?![a-z0-9])/i;
 const E_ONLY_RE = /(^|[^a-z0-9])(?:e|ep|episode)[ ._-]?(\d{1,3})(?![0-9])/i;
+/** "Special 2", "SP02": a special, which TMDB keeps in season 0. */
+const SPECIAL_RE = /(^|[^a-z0-9])(?:specials?|sp)[ ._-]?(\d{1,3})(?![0-9])/i;
 
 const MAX_YEAR = new Date().getFullYear() + 2;
 const plausibleYear = (y: number) => y >= 1888 && y <= MAX_YEAR;
@@ -108,7 +110,7 @@ export function parseIdHints(s: string): IdHints {
   return out;
 }
 
-/** Scene names use dots/underscores as spaces; Plex names use real spaces. */
+/** Scene names use dots/underscores as spaces; tidy library names use real spaces. */
 function normalizeSeparators(s: string): string {
   let out = s.replace(/_/g, ' ');
   const dots = (out.match(/\./g) ?? []).length;
@@ -162,7 +164,7 @@ export function parseName(raw: string): NameParse {
   const ids = parseIdHints(raw);
   let s = raw.replace(ID_RE, ' ');
 
-  // Plex style: "Title (2010)".
+  // Library style: "Title (2010)".
   const paren = /^(.*?)[\s._-]*\((\d{4})\)/.exec(s);
   if (paren && paren[1]!.trim() && plausibleYear(Number(paren[2]))) {
     const title = cleanTitle(normalizeSeparators(paren[1]!.replace(/\[[^\]]*\]/g, ' ')));
@@ -274,6 +276,11 @@ export function matchEpisode(stem: string, seasonHint: number | null): EpisodeMa
     const ep = Number(x[3]);
     const tail = (x[4] ?? '').replace(/\d{1,2}x/g, '');
     return { season: Number(x[2]), episode: ep, episodeEnd: rangeEnd(ep, tail), start, end: x.index + x[0].length };
+  }
+  const sp = SPECIAL_RE.exec(stem);
+  if (sp) {
+    const start = sp.index + sp[1]!.length;
+    return { season: 0, episode: Number(sp[2]), episodeEnd: null, start, end: sp.index + sp[0].length };
   }
   const e = E_ONLY_RE.exec(stem);
   if (e) {

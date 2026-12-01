@@ -20,16 +20,16 @@ import { ErrorState } from '@/components/ui/States';
 import { FolderList } from '@/components/LibraryForm';
 import { HwPanel } from '@/components/HwPanel';
 import { Logo } from '@/components/shell/Logo';
-import { PlexImport } from '@/components/PlexImport';
+import { ImportHistory } from '@/components/ImportHistory';
 
-type Step = SetupStatus['step'] | 'plex';
+type Step = SetupStatus['step'] | 'import';
 const STEPS: { id: Step; label: string; icon: ReactNode }[] = [
   { id: 'admin', label: 'Account', icon: <UserRound /> },
   { id: 'tmdb', label: 'Metadata', icon: <KeyRound /> },
   { id: 'libraries', label: 'Libraries', icon: <Film /> },
   { id: 'transcoding', label: 'Playback', icon: <Settings2 /> },
   { id: 'scan', label: 'Scan', icon: <ScanLine /> },
-  { id: 'plex', label: 'Plex', icon: <History /> },
+  { id: 'import', label: 'Import', icon: <History /> },
   { id: 'done', label: 'Done', icon: <PartyPopper /> },
 ];
 
@@ -69,7 +69,7 @@ export function SetupPage() {
           {current === 'libraries' && <LibrariesStep onDone={next} />}
           {current === 'transcoding' && <TranscodingStep onDone={next} />}
           {current === 'scan' && <ScanStep onDone={next} />}
-          {current === 'plex' && <PlexStep onDone={next} />}
+          {current === 'import' && <ImportStep onDone={next} />}
           {current === 'done' && <DoneStep />}
         </>
       ) : null}
@@ -265,7 +265,7 @@ function LibrariesStep({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <StepFrame id="libraries" title="Add your libraries" lead="Put film folders under Films and TV folders under TV shows. Each can have several folders. Plex/Jellyfin-style naming gives the best matches.">
+    <StepFrame id="libraries" title="Add your libraries" lead="Put film folders under Films and TV folders under TV shows. Each can have several folders. Names like “Film (2019)” and “Show/Season 1/Show - S01E01” give the best matches.">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {drafts.slice(0, 2).map((d) => (
           <LibraryCard key={d.key} lib={d} onChange={update} />
@@ -459,16 +459,16 @@ function ScanStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function PlexStep({ onDone }: { onDone: () => void }) {
+function ImportStep({ onDone }: { onDone: () => void }) {
   return (
     <StepFrame
-      id="plex"
-      title="Coming from Plex?"
-      lead="Bring over what you’ve watched, where you left off, and your watchlist. Titles are matched as opex finishes scanning, so you can do this now. Optional."
+      id="import"
+      title="Coming from another app?"
+      lead="Bring over what you’ve watched and where you left off from Plex, Jellyfin, Emby or Kodi, or from a file. Titles are matched as opex finishes scanning, so you can do this now. Optional."
     >
-      <PlexImport />
+      <ImportHistory />
       <div className="mt-6 flex justify-end">
-        <Button variant="secondary" size="lg" onClick={onDone} data-testid="setup-plex-continue">
+        <Button variant="secondary" size="lg" onClick={onDone} data-testid="setup-import-continue">
           Continue
         </Button>
       </div>

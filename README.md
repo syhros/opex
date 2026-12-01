@@ -1,15 +1,15 @@
 # opex
 
-A self-hosted film and TV server for your own library. Run it on your PC or a home server, then
-watch from any browser, your phone (installable as an app) or the opex Player on Windows. It
-needs no account with anyone, and nothing leaves your network unless you choose to share it.
+**Your server, your rules.** Free and open source. Run it on your own machine, and watch your
+collection anywhere you have a browser, from your pocket to the big screen. It needs no account
+with anyone, and nothing leaves your network unless you choose to share it.
 
 <p>
   <img src="docs/screenshots/desktop-home.png" alt="opex home screen" width="66%">
   <img src="docs/screenshots/phone-home.png" alt="opex home screen on a phone" width="22%">
 </p>
 
-- **Libraries**: Plex/Jellyfin naming, scene names, multi-episode files, specials, `{tmdb-…}` / `[imdbid-…]` hints, sidecar subtitles, a file watcher and a nightly scan. opex only reads your media; it never renames, moves or deletes it.
+- **Libraries**: common folder naming and scene names, multi-episode files, specials, `{tmdb-…}` / `[imdbid-…]` hints, sidecar subtitles, a file watcher and a nightly scan. opex only reads your media; it never renames, moves or deletes it.
 - **Metadata**: artwork, cast, ratings, seasons and episodes from TMDB (a free key), cached and resized locally. Use Fix match for mismatches and **Settings → Needs attention → Retry matching** for anything unmatched. Local `.nfo` files and artwork work too.
 - **Playback**: a decision engine picks **direct play**, **direct stream** (video copied into HLS) or **transcode** (NVIDIA NVENC/NVDEC with HDR→SDR tone mapping, or the CPU). Seek anywhere; "Stats for nerds" explains every decision.
 - **Subtitles**: text subtitles work everywhere, including iPhone fullscreen; PGS/VobSub are burnt in; ASS/SSA can render fully styled. Missing subtitles can come from **OpenSubtitles** (free key).
@@ -31,7 +31,7 @@ needs no account with anyone, and nothing leaves your network unless you choose 
 
 ## Install
 
-opex runs on its own, like Plex or Jellyfin: no Docker needed. Pick one:
+opex runs on its own: no Docker needed. Pick one:
 
 | | |
 |---|---|
@@ -136,14 +136,14 @@ your sign-in page on the public internet. (Friend sharing uses its own, separate
 ## Everyday use
 
 - **Quality**: Auto adapts to your connection. You can also pick Original or a fixed bitrate in the player.
-- **Audio & subtitles**: preferred languages are remembered. The player's Audio & subtitles sheet has subtitle timing (remembered per title), subtitle style, and **Use for every episode** for a whole series.
+- **Audio & subtitles**: preferred languages are remembered. The player's Audio & subtitles sheet has subtitle timing (kept with the file, for everyone: a delay, and the frame rate a subtitle was made for if it drifts), subtitle style, and **Use for every episode** for a whole series. **Sync all subtitles** on a series lines every episode's subtitles up with the speech.
+- **Watch together**: start a room from the player and share the link; everyone's player plays, pauses and skips together. See [docs/watch-together.md](docs/watch-together.md).
 - **Playlists**: mix films and single episodes, and split a season into its episodes to interleave series in your own watch order.
-- **Import watch history from Plex**: copy Plex's database (with its `-wal`/`-shm` files) from `%LOCALAPPDATA%\Plex Media Server\Plug-in Support\Databases\`, then
+- **Import watch history** (**Settings → Library & storage → Import watch history**, or the setup step): bring over what you've watched and where you left off from Plex (sign in, pick a server by name), Jellyfin or Emby (address, user name and password), Kodi (its web server's address), or a JSON/CSV file. You see what will be imported before anything changes, and nothing is ever marked unwatched. Titles not in your library yet are kept and matched as scans find them.
+  The JSON shape is the one `POST /api/admin/import/history` takes, so a Plex database can still be exported by hand:
   ```bash
   node tools/plex-import/export-plex-history.mjs <copy of com.plexapp.plugins.library.db> > history.json
-  curl -b "opex_session=…" -H 'content-type: application/json' --data @history.json http://localhost:6739/api/admin/import/history
   ```
-  Add `"dryRun": true` to the JSON to preview. Nothing is marked unwatched.
 - **Server overview** (**Settings → Overview**): active streams (play mode, transcode reason, bitrate, stop button), jobs, scans, cache usage and logs.
 - **NVENC limits**: consumer GeForce cards cap simultaneous NVENC sessions; **Settings → Transcoding → Max simultaneous transcodes** (default 3) keeps you under it.
 

@@ -44,7 +44,7 @@ opex is a self-hosted film and TV streaming server: a Node server that scans you
 
 **Key flows**
 
-- *Scan*: walk the library roots → parse the path (Plex/Jellyfin conventions, scene names, `{tmdb-}`/`[imdbid-]` hints) → upsert `media_files` (mtime+size short-circuit) → enqueue `probe` (ffprobe → streams, chapters, keyframe index) → enqueue `match` (TMDB) → enqueue `artwork` (download, blurhash) → optional `trickplay`.
+- *Scan*: walk the library roots → parse the path (common folder naming, scene names, `{tmdb-}`/`[imdbid-]` hints) → upsert `media_files` (mtime+size short-circuit) → enqueue `probe` (ffprobe → streams, chapters, keyframe index) → enqueue `match` (TMDB) → enqueue `artwork` (download, blurhash) → optional `trickplay`.
 - *Play*: client sends its capability profile + quality → `POST /api/playback/sessions` → decision engine → `direct` (range URL + VTT tracks) or `hls` (master playlist with an fMP4 video rendition + WebVTT subtitle renditions). The response carries the human-readable reasons.
 - *Watch state*: the client reports progress every 10s and on pause/seek/close. The server persists it and broadcasts `progress` over SSE to the user's other devices, which update Continue Watching via TanStack Query cache invalidation.
 

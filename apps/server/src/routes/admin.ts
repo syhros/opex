@@ -310,6 +310,12 @@ export async function adminRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
     return { queued: queuePicks(ctx, body) };
   });
 
+  // ── Updates ──
+  app.get('/admin/update', admin, async () => ctx.updates.info());
+  app.post('/admin/update/check', admin, async () => ctx.updates.check());
+  /** Windows: download, verify and run the installer (opex restarts on the new version). */
+  app.post('/admin/update/install', admin, async () => ctx.updates.installNow());
+
   /** Import watch state exported from another server (tools/plex-import). */
   app.post('/admin/import/history', { ...admin, bodyLimit: 32 * 1024 * 1024 }, async (req) => {
     const user = requireAdmin(req);

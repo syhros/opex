@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { subtitlePickSchema, type ScanStatus } from '@opex/shared';
 import { watch, type FSWatcher } from 'chokidar';
-import { and, eq, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { items, libraries, mediaFiles, mediaStreams } from '../db/schema';
 import { artworkJob } from '../metadata/artwork';
@@ -198,6 +198,8 @@ export class LibraryService {
         { libraryId, mode, total: report.filesTotal, added: report.added, changed: report.changed, missing: report.missing, pruned: report.pruned, skipped: report.skipped },
         'scan finished',
       );
+      // Names that couldn't be read: listed in Needs attention until the next scan.
+      this.ctx.settings.setValue(`scan_unparsed_${libraryId}`, report.unparsed);
       const t = this.tracker(libraryId);
       for (const fileId of report.probeFileIds) {
         if (!t.probe.has(fileId)) t.probeTotal++;
@@ -223,6 +225,26 @@ export class LibraryService {
         setImmediate(() => this.scan(libraryId, again));
       }
     }
+  }
+
+  /** Read a file again (Needs attention's Try again). False if there's no such file. */
+  /** Every present file whose probe failed goes back in the probe queue. */
+  reprobeFailed(): number {
+    const failed = this.ctx.db
+      .select({ id: mediaFiles.id })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.probeState, 'failed'), isNull(mediaFiles.missingSince)))
+      .all();
+    for (const f of failed) this.reprobe(f.id);
+    return failed.length;
+  }
+
+  reprobe(fileId: number): boolean {
+    const file = this.ctx.db.select({ id: mediaFiles.id, libraryId: mediaFiles.libraryId }).from(mediaFiles).where(eq(mediaFiles.id, fileId)).get();
+    if (!file) return false;
+    this.ctx.db.update(mediaFiles).set({ probeState: 'pending', probeError: null }).where(eq(mediaFiles.id, fileId)).run();
+    this.ctx.jobs.enqueue('probe', { fileId, libraryId: file.libraryId }, { dedupeKey: `probe:${fileId}`, priority: 8 });
+    return true;
   }
 
   private async runProbe(payload: Record<string, unknown>, jc: JobContext): Promise<void> {
@@ -298,8 +320,9 @@ export class LibraryService {
     try {
       const mode = (['auto', 'refresh', 'manual', 'reidentify'].includes(String(payload.mode)) ? payload.mode : 'auto') as MatchMode;
       await matchItem(this.ctx, itemId, { mode, signal: jc.signal });
-      // Plex history waiting for this title can land now.
+      // Imported history waiting for this title can land now.
       this.ctx.plex?.schedulePending();
+      this.ctx.imports?.schedulePending();
     } finally {
       if (libraryId) {
         this.tracker(libraryId).match.delete(itemId);

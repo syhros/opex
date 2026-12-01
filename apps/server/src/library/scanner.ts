@@ -55,6 +55,8 @@ export interface ScanReport {
   probeFileIds: number[];
   /** Top-level item ids (movies/shows) needing a TMDB match. */
   matchItemIds: number[];
+  /** Video files whose names couldn't be read as a film or episode (shown in Needs attention). */
+  unparsed: { path: string; reason: string }[];
   rootsOk: boolean;
 }
 
@@ -68,6 +70,8 @@ const SKIP_NAMES = /^(?:\..*|@eadir|\$recycle\.bin|system volume information|#re
 const MAX_DEPTH = 12;
 const iso = () => new Date().toISOString();
 export const DEFAULT_MISSING_GRACE_DAYS = 7;
+/** Parser reasons that mean "the name couldn't be read" (not extras, samples or system files). */
+const UNPARSED_REASONS = new Set(['no season/episode marker', 'no show title', 'no title']);
 
 /** Walk one library root. `unreadable` collects folders we couldn't list. */
 async function walkRoot(root: string, signal: AbortSignal | undefined, unreadable: string[]): Promise<WalkedFile[] | null> {
@@ -418,6 +422,7 @@ export async function scanLibrary(
     pruned: 0,
     probeFileIds: [],
     matchItemIds: [],
+    unparsed: [],
     rootsOk: true,
   };
   const progress = opts.onProgress ?? (() => {});
@@ -455,6 +460,10 @@ export async function scanLibrary(
     }
     const parsed = parseMediaPath(relPath(w.root, w.path), lib.type);
     if (parsed.kind !== 'movie' && parsed.kind !== 'episode') {
+      // A video that isn't an extra but whose name says nothing usable: worth telling about.
+      if (parsed.kind === 'ignored' && UNPARSED_REASONS.has(parsed.reason) && report.unparsed.length < 500) {
+        report.unparsed.push({ path: w.path, reason: parsed.reason });
+      }
       report.skipped++;
       continue;
     }

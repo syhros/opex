@@ -2,13 +2,16 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { Bookmark, Home, Library, Maximize, Minimize, Search, User } from 'lucide-react';
 import { forwardRef, lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
-import { useMe } from '@/queries/auth';
+import { useMe, usePrefs } from '@/queries/auth';
+import { useFriendServers } from '@/queries/friends';
+import { scopeFromPath } from '@/lib/serverScope';
 import { useLibraries } from '@/queries/items';
 import { pickLibrary, readLastLibrary } from '@/lib/lastLibrary';
 import { typingTarget, useDesktopFullScreen } from '@/lib/desktopWindow';
 import { Logo } from './Logo';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { InstallBanner } from '@/components/InstallApp';
+import { UpdateBanner } from '@/components/Updates';
 
 const ProfileMenu = lazy(() => import('./ProfileMenu').then((m) => ({ default: m.ProfileMenu })));
 
@@ -53,6 +56,7 @@ export function AppShell() {
       </main>
       <TabBar />
       <InstallBanner />
+      <UpdateBanner />
     </div>
   );
 }
@@ -120,6 +124,11 @@ function TopNav() {
   const isActive = useActive();
   const libraries = useLibraries();
   const me = useMe();
+  // "Separate" friends' libraries: each friend's server gets its own place in the bar.
+  const prefs = usePrefs();
+  const friends = useFriendServers();
+  const scope = useRouterState({ select: (st) => scopeFromPath(st.location.pathname) });
+  const friendServers = prefs.joinedLibraries ? [] : (friends.data ?? []);
   const navigate = useScopedNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [q, setQ] = useState('');
@@ -201,6 +210,23 @@ function TopNav() {
         <Link to="/lists" search={{ tab: 'playlists' }} className={linkCls(isActive('/playlists'))} aria-current={isActive('/playlists') ? 'page' : undefined}>
           Playlists
         </Link>
+        {friendServers.length ? (
+          <>
+            <span aria-hidden className="mx-2 h-5 w-px bg-line-2" data-testid="nav-friends-divider" />
+            {friendServers.map((f) => (
+              <Link
+                key={f.id}
+                to="/s/$serverId"
+                params={{ serverId: String(f.id) }}
+                className={linkCls(scope === f.id)}
+                aria-current={scope === f.id ? 'page' : undefined}
+                data-testid="nav-friend-server"
+              >
+                {f.name}
+              </Link>
+            ))}
+          </>
+        ) : null}
       </nav>
       <div className="flex-1" />
       {/* Moves down out of the way of the desktop app's window buttons while they show. */}

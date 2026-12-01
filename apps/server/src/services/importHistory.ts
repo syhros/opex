@@ -16,7 +16,14 @@ interface Top {
   imdb_id: string | null;
 }
 
-export function importWatchHistory(ctx: Pick<Ctx, 'db'>, userId: number, entries: HistoryEntry[], dryRun = false): HistoryImportResult {
+/** `unmatchedOut`, when given, collects the entries no title matched (to try again later). */
+export function importWatchHistory(
+  ctx: Pick<Ctx, 'db'>,
+  userId: number,
+  entries: HistoryEntry[],
+  dryRun = false,
+  unmatchedOut?: HistoryEntry[],
+): HistoryImportResult {
   const sqlite = ctx.db.$client;
   const tops = sqlite.prepare(`SELECT id, kind, title, year, tmdb_id, imdb_id FROM items WHERE kind IN ('movie', 'show')`).all() as Top[];
   const index = (kind: string) => {
@@ -65,6 +72,7 @@ export function importWatchHistory(ctx: Pick<Ctx, 'db'>, userId: number, entries
         if (showId) itemId = (episodeOf.get(showId, e.season, e.episode, e.episode, e.episode) as { id: number } | undefined)?.id;
       }
       if (!itemId) {
+        unmatchedOut?.push(e);
         if (res.unmatched.length < 200) res.unmatched.push(e.kind === 'movie' ? `${e.title}${e.year ? ` (${e.year})` : ''}` : `${e.showTitle} S${e.season}E${e.episode}`);
         continue;
       }

@@ -54,6 +54,7 @@ import { Transcoder } from './transcoder';
 import { playlistResumePosition } from '../services/playlists';
 import { canAccessLibrary } from '../dto/queries';
 import { cacheRoot } from '../services/storage';
+import { timingsFor } from '../services/subtitleTiming';
 
 export interface Session {
   id: string;
@@ -520,6 +521,8 @@ export class PlaybackManager {
       credits: credits ? { start: credits.start, scenes: credits.scenes } : null,
       pictureArea: s.file.pictureArea ?? null,
       fontsUrl: `${base}/fonts`,
+      videoFps: s.streams.find((x) => x.type === 'video')?.fps ?? null,
+      subtitleTimings: timingsFor(this.ctx, s.file.id, s.streams),
       intro: s.file.intro ? { start: s.file.intro.start, end: s.file.intro.end } : null,
       item: summaries.get(s.itemId) ?? this.fallbackSummary(s.itemId),
       next: nextSummary,

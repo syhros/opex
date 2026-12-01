@@ -41,7 +41,16 @@ export function useAttention() {
   });
 }
 
-export const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item.id}:${a.path ?? ''}`;
+export const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item?.id ?? 0}:${a.path ?? ''}`;
+
+/** Read a file again (a "Couldn't read file" row); the list refreshes once it's had a moment. */
+export function useReprobe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (fileId: number) => api.post<{ ok: true }>(`/api/admin/attention/reprobe/${fileId}`),
+    onSuccess: () => setTimeout(() => void qc.invalidateQueries({ queryKey: qk.attention }), 4000),
+  });
+}
 
 /** How many Needs-attention issues are hidden, and dismiss / restore them. */
 export function useAttentionDismissal() {

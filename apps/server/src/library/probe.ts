@@ -142,7 +142,7 @@ export function runFfprobe(
     child.on('error', (e) => finish(() => reject(new ProbeError(`ffprobe failed to start: ${e.message}`))));
     child.on('close', (code) => {
       finish(() => {
-        if (code !== 0) return reject(new ProbeError(err.trim().split('\n').pop() || `ffprobe exited with ${code}`));
+        if (code !== 0) return reject(new ProbeError(probeErrorLine(err) || `ffprobe exited with ${code}`));
         try {
           resolve(JSON.parse(Buffer.concat(out).toString('utf8')) as FfprobeJson);
         } catch {
@@ -311,4 +311,21 @@ export async function probeFile(
   opts: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ProbeResult> {
   return mapProbe(await runFfprobe(ffprobePath, file, opts));
+}
+
+/**
+ * The line of ffprobe's stderr that says what went wrong. The last line is often just the
+ * file name and a generic error; the cause ("moov atom not found", "Permission denied") is
+ * usually a line or two above it.
+ */
+export function probeErrorLine(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines.length) return '';
+  const telling = /moov atom not found|invalid data found|permission denied|no such file|end of file|truncat|could not find codec|unsupported|corrupt|EBML|error reading/i;
+  const line = [...lines].reverse().find((l) => telling.test(l)) ?? lines.at(-1)!;
+  // Drop the "[mov,mp4,m4a @ 0x…]" prefix.
+  return line.replace(/^\[[^\]]*@ 0x[0-9a-f]+\]\s*/i, '').slice(0, 500);
 }

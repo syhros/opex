@@ -35,6 +35,7 @@ import {
   type TmdbImage,
   type TmdbImages,
   type TmdbMovie,
+  type TmdbEpisode,
   type TmdbSeason,
   type TmdbTv,
 } from './tmdb';
@@ -579,8 +580,17 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
       .run();
     result.itemIds.push(season.id);
     const byNum = new Map((s.episodes ?? []).map((e) => [e.episode_number, e]));
+    // Numbered differently from TMDB (a special slotted in, a double episode split): a file
+    // named with the episode's title still finds it. Only for real titles, not "Episode 7".
+    const titleKey = (t: string | null | undefined) => (t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const byTitle = new Map<string, TmdbEpisode>();
+    for (const e of s.episodes ?? []) {
+      const k = titleKey(e.name);
+      if (k.length >= 4 && !/^episode\d+$/.test(k)) byTitle.set(k, e);
+    }
     for (const ep of eps) {
-      const first = byNum.get(ep.episodeNumber ?? -1);
+      const k = titleKey(ep.title);
+      const first = byNum.get(ep.episodeNumber ?? -1) ?? (k.length >= 4 ? byTitle.get(k) : undefined);
       if (!first) {
         if (ep.matchState !== 'locked') ctx.db.update(items).set({ matchState: 'unmatched', updatedAt: iso() }).where(eq(items.id, ep.id)).run();
         result.itemIds.push(ep.id);

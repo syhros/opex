@@ -14,6 +14,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { isWithin } from '../library/paths';
 import { items, mediaFiles, mediaStreams, subtitleSearches, type Item } from '../db/schema';
+import { setTiming, speedForFps, videoFps } from '../services/subtitleTiming';
 
 const KEY_API = 'os_api_key';
 const KEY_USER = 'os_username';
@@ -61,6 +62,8 @@ export interface OsSubtitle {
   machineTranslated: boolean;
   hashMatch: boolean;
   release: string;
+  /** The frame rate it was timed for (0 or missing: unknown). */
+  fps?: number | null;
 }
 
 interface OsSearchResponse {
@@ -75,6 +78,7 @@ interface OsSearchResponse {
       machine_translated?: boolean;
       moviehash_match?: boolean;
       release?: string;
+      fps?: number;
       files?: { file_id: number; file_name?: string }[];
     };
   }[];
@@ -189,6 +193,7 @@ class Client {
           machineTranslated: !!(a.ai_translated || a.machine_translated),
           hashMatch: !!a.moviehash_match,
           release: a.release ?? '',
+          fps: a.fps && a.fps > 0 ? a.fps : null,
         },
       ];
     });
@@ -328,6 +333,7 @@ export function toMatch(s: OsSubtitle): SubtitleMatch {
     hearingImpaired: s.hearingImpaired,
     machineTranslated: s.machineTranslated,
     hashMatch: s.hashMatch,
+    fps: s.fps ?? null,
   };
 }
 
@@ -398,6 +404,7 @@ export async function fetchSubtitle(ctx: Ctx, fileId: number, lang: string, opts
       machineTranslated: false,
       hashMatch: false,
       release: opts.pick.release ?? '',
+      fps: opts.pick.fps ?? null,
     };
   } else {
     const params = searchParamsFor(ctx, item, lang);
@@ -456,6 +463,11 @@ export async function fetchSubtitle(ctx: Ctx, fileId: number, lang: string, opts
         externalPath: out,
       })
       .run();
+    // Timed for another frame rate (25 fps on a 23.976 copy, say): store the speed that fixes it.
+    if (best.fps) {
+      const speed = speedForFps(best.fps, videoFps(ctx, fileId));
+      setTiming(ctx, fileId, { idx: -1, externalPath: out }, { offsetS: 0, speed, source: 'download', subFps: best.fps });
+    }
   })();
   record(ctx, fileId, lang, 'found', best.release || null);
   ctx.events.broadcast({ type: 'item-changed', itemId: file.itemId });
