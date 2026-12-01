@@ -29,7 +29,7 @@ to opex. Each package that includes them also includes their licence text.
 - **sharp / libvips** (server image resizing): Apache-2.0 and LGPL-3.0-or-later, as prebuilt shared
   libraries loaded at runtime.
 
-## npm packages in production builds (227)
+## npm packages in production builds (254)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -116,6 +116,8 @@ to opex. Each package that includes them also includes their licence text.
 | abstract-logging | 2.0.1 | MIT |
 | ajv | 8.20.0 | MIT |
 | ajv-formats | 3.0.1 | MIT |
+| ansi-regex | 5.0.1 | MIT |
+| ansi-styles | 4.3.0 | MIT |
 | aria-hidden | 1.2.6 | MIT |
 | atomic-sleep | 1.0.0 | MIT |
 | avvio | 9.3.1 | MIT |
@@ -127,8 +129,10 @@ to opex. Each package that includes them also includes their licence text.
 | blurhash | 2.0.5 | MIT |
 | brace-expansion | 5.1.0 | MIT |
 | buffer | 5.7.1 | MIT |
+| camelcase | 5.3.1 | MIT |
 | chokidar | 4.0.3 | MIT |
 | chownr | 1.1.4 | ISC |
+| cliui | 6.0.0 | ISC |
 | clsx | 2.1.1 | MIT |
 | color | 4.2.3 | MIT |
 | color-convert | 2.0.1 | MIT |
@@ -139,13 +143,16 @@ to opex. Each package that includes them also includes their licence text.
 | cookie-es | 3.1.1 | MIT |
 | cross-spawn | 7.0.6 | MIT |
 | csstype | 3.2.4 | MIT |
+| decamelize | 1.2.0 | MIT |
 | decompress-response | 6.0.0 | MIT |
 | deep-extend | 0.6.0 | MIT |
 | depd | 2.0.0 | MIT |
 | dequal | 2.0.3 | MIT |
 | detect-libc | 2.1.2 | Apache-2.0 |
 | detect-node-es | 1.1.0 | MIT |
+| dijkstrajs | 1.0.3 | MIT |
 | drizzle-orm | 0.38.4 | Apache-2.0 |
+| emoji-regex | 8.0.0 | MIT |
 | end-of-stream | 1.4.5 | MIT |
 | escape-html | 1.0.3 | MIT |
 | expand-template | 2.0.3 | (MIT OR WTFPL) |
@@ -161,9 +168,11 @@ to opex. Each package that includes them also includes their licence text.
 | fastq | 1.20.3 | ISC |
 | file-uri-to-path | 1.0.0 | MIT |
 | find-my-way | 9.10.2 | MIT |
+| find-up | 4.1.0 | MIT |
 | foreground-child | 3.3.1 | ISC |
 | framer-motion | 11.18.2 | MIT |
 | fs-constants | 1.0.0 | MIT |
+| get-caller-file | 2.0.5 | ISC |
 | get-nonce | 1.0.1 | MIT |
 | github-from-package | 0.0.0 | MIT |
 | glob | 11.1.0 | BlueOak-1.0.0 |
@@ -174,6 +183,7 @@ to opex. Each package that includes them also includes their licence text.
 | ini | 1.3.8 | ISC |
 | ipaddr.js | 2.5.0 | MIT |
 | is-arrayish | 0.3.4 | MIT |
+| is-fullwidth-code-point | 3.0.0 | MIT |
 | isbot | 5.2.4 | Unlicense |
 | isexe | 2.0.0 | ISC |
 | jackspeak | 4.2.3 | BlueOak-1.0.0 |
@@ -183,6 +193,7 @@ to opex. Each package that includes them also includes their licence text.
 | koffi | 3.3.8 | MIT |
 | lfa-ponyfill | 1.1.1 | MIT |
 | light-my-request | 6.8.1 | BSD-3-Clause |
+| locate-path | 5.0.0 | MIT |
 | lru-cache | 11.5.3 | BlueOak-1.0.0 |
 | lucide-react | 0.469.0 | ISC |
 | mime | 3.0.0 | MIT |
@@ -198,15 +209,21 @@ to opex. Each package that includes them also includes their licence text.
 | node-abi | 3.104.0 | MIT |
 | on-exit-leak-free | 2.1.2 | MIT |
 | once | 1.4.0 | ISC |
+| p-limit | 2.3.0 | MIT |
+| p-locate | 4.1.0 | MIT |
+| p-try | 2.2.0 | MIT |
 | package-json-from-dist | 1.0.1 | BlueOak-1.0.0 |
+| path-exists | 4.0.0 | MIT |
 | path-key | 3.1.1 | MIT |
 | path-scurry | 2.0.2 | BlueOak-1.0.0 |
 | pino | 9.14.0 | MIT |
 | pino-abstract-transport | 2.0.0 | MIT |
 | pino-std-serializers | 7.1.0 | MIT |
+| pngjs | 5.0.0 | MIT |
 | prebuild-install | 7.1.3 | MIT |
 | process-warning | 5.1.1 | MIT |
 | pump | 3.0.4 | MIT |
+| qrcode | 1.5.4 | MIT |
 | quick-format-unescaped | 4.0.4 | MIT |
 | rc | 1.2.8 | (BSD-2-Clause OR MIT OR Apache-2.0) |
 | react | 19.3.1 | MIT |
@@ -217,7 +234,9 @@ to opex. Each package that includes them also includes their licence text.
 | readable-stream | 3.6.2 | MIT |
 | readdirp | 4.1.2 | MIT |
 | real-require | 0.2.0 | MIT |
+| require-directory | 2.1.1 | MIT |
 | require-from-string | 2.0.2 | MIT |
+| require-main-filename | 2.0.0 | ISC |
 | ret | 0.5.1 | MIT |
 | reusify | 1.1.0 | MIT |
 | rfdc | 1.4.1 | MIT |
@@ -230,6 +249,7 @@ to opex. Each package that includes them also includes their licence text.
 | semver | 7.8.6 | ISC |
 | seroval | 1.8.2 | MIT |
 | seroval-plugins | 1.8.0 | MIT |
+| set-blocking | 2.0.0 | ISC |
 | set-cookie-parser | 3.2.3 | MIT |
 | setprototypeof | 1.2.0 | ISC |
 | sharp | 0.33.5 | Apache-2.0 |
@@ -243,6 +263,8 @@ to opex. Each package that includes them also includes their licence text.
 | split2 | 4.2.0 | ISC |
 | statuses | 2.0.2 | MIT |
 | string_decoder | 1.3.0 | MIT |
+| string-width | 4.2.3 | MIT |
+| strip-ansi | 6.0.1 | MIT |
 | strip-json-comments | 2.0.1 | MIT |
 | tar-fs | 2.1.6 | MIT |
 | tar-stream | 2.2.0 | MIT |
@@ -258,5 +280,10 @@ to opex. Each package that includes them also includes their licence text.
 | use-sync-external-store | 1.7.0 | MIT |
 | util-deprecate | 1.0.2 | MIT |
 | which | 2.0.2 | ISC |
+| which-module | 2.0.1 | ISC |
+| wrap-ansi | 6.2.0 | MIT |
 | wrappy | 1.0.2 | ISC |
+| y18n | 4.0.3 | ISC |
+| yargs | 15.4.1 | MIT |
+| yargs-parser | 18.1.3 | ISC |
 | zod | 3.25.76 | MIT |
