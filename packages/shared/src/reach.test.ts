@@ -4,10 +4,10 @@ import { addressReach, partyInviteUrl } from './reach';
 describe('addressReach', () => {
   it('keeps this computer and its network local', () => {
     for (const a of [
-      'http://127.0.0.1:8180',
+      'http://127.0.0.1:6739',
       'http://localhost:6739',
       'http://[::1]:6739',
-      'http://192.168.1.20:8180',
+      'http://192.168.1.20:6739',
       'http://10.0.0.5',
       'http://172.20.1.1',
       'http://my-pc:6739',
@@ -19,7 +19,7 @@ describe('addressReach', () => {
   });
 
   it('knows Tailscale addresses', () => {
-    expect(addressReach('https://my-pc.tail1234.ts.net')).toBe('tailnet');
+    expect(addressReach('https://box.tailnet.ts.net')).toBe('tailnet');
     expect(addressReach('http://100.101.102.103:6739')).toBe('tailnet');
   });
 
@@ -37,15 +37,15 @@ describe('addressReach', () => {
 
 describe('partyInviteUrl', () => {
   it('uses your own address when it reaches past this network', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: 'https://opex.example.com/', tailnetUrl: 'https://my-pc.tail1234.ts.net' })).toEqual({
+    expect(partyInviteUrl('ABC234', { publicUrl: 'https://opex.example.com/', tailnetUrl: 'https://box.tailnet.ts.net' })).toEqual({
       url: 'https://opex.example.com/party/ABC234',
       reach: 'public',
     });
   });
 
   it('falls back to the Tailscale address', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: '', tailnetUrl: 'https://my-pc.tail1234.ts.net' })).toEqual({
-      url: 'https://my-pc.tail1234.ts.net/party/ABC234',
+    expect(partyInviteUrl('ABC234', { publicUrl: '', tailnetUrl: 'https://box.tailnet.ts.net' })).toEqual({
+      url: 'https://box.tailnet.ts.net/party/ABC234',
       reach: 'tailnet',
     });
   });
@@ -55,7 +55,7 @@ describe('partyInviteUrl', () => {
   });
 
   it('gives no link when the only address is this computer or its network', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: 'http://127.0.0.1:8180' })).toEqual({ url: null, reach: null });
-    expect(partyInviteUrl('ABC234', { publicUrl: 'http://192.168.1.20:8180', tailnetUrl: null })).toEqual({ url: null, reach: null });
+    expect(partyInviteUrl('ABC234', { publicUrl: 'http://127.0.0.1:6739' })).toEqual({ url: null, reach: null });
+    expect(partyInviteUrl('ABC234', { publicUrl: 'http://192.168.1.20:6739', tailnetUrl: null })).toEqual({ url: null, reach: null });
   });
 });
