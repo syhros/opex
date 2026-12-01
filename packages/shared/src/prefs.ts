@@ -68,6 +68,14 @@ export const serverSettingsSchema = z.object({
   cacheLimitGb: z.number().min(1).max(2000).default(50),
   markWatchedPercent: z.number().int().min(50).max(100).default(90),
   trustTailscaleHeaders: z.boolean().default(false),
+  /**
+   * The address people use to reach opex from other networks (your own domain, a reverse proxy,
+   * Tailscale Funnel). Empty: the Tailscale address, when Remote access is on. Used for links
+   * opex hands out, such as Watch together rooms.
+   */
+  publicUrl: z
+    .union([z.literal(''), z.string().max(300).regex(/^https?:\/\/[^\s/]+(\/[^\s]*)?$/, 'Start with https:// (or http://)')])
+    .default(''),
   /** Find TV intros (chapters, then audio fingerprints across a season) for "Skip intro". */
   introDetection: z.boolean().default(true),
   /** OpenSubtitles: languages to download (ISO 639-1, comma-separated, e.g. "en" or "en,fr"). */

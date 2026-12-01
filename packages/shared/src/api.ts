@@ -839,6 +839,13 @@ export interface PartyState {
   now: number;
 }
 
+/** A room's link for other people: null when nobody off this network could open it. */
+export interface PartyLink {
+  url: string | null;
+  /** 'tailnet': only people on your Tailscale network can open it. */
+  reach: 'public' | 'tailnet' | null;
+}
+
 export const partyCreateSchema = z.object({ itemId: z.number().int().positive() });
 export const partyControlSchema = z.object({
   action: z.enum(['play', 'pause', 'seek']),

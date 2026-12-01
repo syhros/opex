@@ -29,6 +29,3 @@ export function clockOffset(t0: number, t1: number, serverNow: number): number {
   return serverNow - (t0 + t1) / 2;
 }
 
-export function partyLink(code: string, origin = window.location.origin): string {
-  return `${origin}/party/${code}`;
-}

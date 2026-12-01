@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { QUALITY_OPTIONS, type ServerSettings } from '@opex/shared';
+import { QUALITY_OPTIONS, addressReach, type ServerSettings } from '@opex/shared';
 import { api, errorMessage } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/Button';
@@ -416,6 +416,16 @@ function OpenSubtitles({ d }: { d: ServerDraft }) {
   );
 }
 
+/** What the address field will do: used, ignored (only works here), or not an address. */
+function PublicUrlHint({ value }: { value: string }) {
+  if (!value) return <>Empty: the Tailscale address above, when it’s on (people on your Tailscale network).</>;
+  const reach = addressReach(value);
+  if (!reach) return <span className="text-danger">Start with https:// (or http://).</span>;
+  if (reach === 'local') return <span className="text-warning">That address only works on this computer or its network, so links won’t use it.</span>;
+  if (reach === 'tailnet') return <>A Tailscale address: only people on your Tailscale network can open links to it.</>;
+  return <>Links opex hands out use this address.</>;
+}
+
 function RemoteSecurity({ d }: { d: ServerDraft }) {
   const { s, set } = d;
   return (
@@ -426,6 +436,40 @@ function RemoteSecurity({ d }: { d: ServerDraft }) {
         bare
       >
         <RemoteAccess />
+      </SettingsSection>
+      <SettingsSection
+        title="Friends on other networks"
+        description="Links opex hands out, such as Watch together rooms, need an address the other person can open. The address you use at home (127.0.0.1, 192.168…) only works here."
+      >
+        <SplitRow title="Your own address" htmlFor="st-public-url" description={<PublicUrlHint value={s.publicUrl} />}>
+          <input
+            id="st-public-url"
+            type="url"
+            inputMode="url"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="https://opex.example.com"
+            className="field w-full"
+            value={s.publicUrl}
+            onChange={(e) => set('publicUrl', e.target.value.trim())}
+          />
+        </SplitRow>
+        <div className="py-3 text-sm text-fg-2" data-testid="remote-options">
+          <p className="font-medium text-fg-1">Three ways to give friends an address</p>
+          <ul className="mt-1.5 flex list-disc flex-col gap-1.5 pl-5">
+            <li>
+              <span className="text-fg-1">Tailscale sharing:</span> share this computer with them in Tailscale. They install Tailscale and open your private
+              address above. Nothing is public; leave this field empty.
+            </li>
+            <li>
+              <span className="text-fg-1">Tailscale Funnel:</span> a public https address, no app for them to install. Anyone with the address reaches your
+              sign-in page, so give everyone a strong password. Turn Funnel on in Tailscale, then enter its address here.
+            </li>
+            <li>
+              <span className="text-fg-1">Your own domain:</span> a reverse proxy (Caddy, nginx, a Cloudflare Tunnel) in front of opex. Enter its address here.
+            </li>
+          </ul>
+        </div>
       </SettingsSection>
       <SettingsSection title="Sign-in" description="How people prove who they are.">
         <SettingRow

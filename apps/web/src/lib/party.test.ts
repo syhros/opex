@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockOffset, driftAction, partyLink, partyPosition } from './party';
+import { clockOffset, driftAction, partyPosition } from './party';
 
 describe('watch together sync', () => {
   it('moves the room on in real time while it plays', () => {
@@ -21,7 +21,4 @@ describe('watch together sync', () => {
     expect(clockOffset(1000, 1200, 5100)).toBe(4000);
   });
 
-  it('links to the room', () => {
-    expect(partyLink('ABC234', 'https://opex.example')).toBe('https://opex.example/party/ABC234');
-  });
 });

@@ -4,6 +4,7 @@ export * from './events';
 export * from './media';
 export * from './prefs';
 export * from './quality';
+export * from './reach';
 export * from './playback/decide';
 export * from './playback/segments';
 export * from './playback/tracks';

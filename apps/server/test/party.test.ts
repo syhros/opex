@@ -103,3 +103,49 @@ describe('watch together', () => {
     expect((await call(env, 'POST', '/api/party', { itemId: s.shows.bb })).status).toBeGreaterThanOrEqual(400);
   });
 });
+
+describe('room links for people elsewhere', () => {
+  type Remote = Awaited<ReturnType<TestEnv['ctx']['sharing']['remoteAccess']>>;
+  const tailnet = (on: boolean): Remote =>
+    ({ installed: true, running: true, dnsName: 'my-pc.tail1234.ts.net', on, url: on ? 'https://my-pc.tail1234.ts.net' : null, elsewhere: false, error: null }) as unknown as Remote;
+
+  async function room(): Promise<string> {
+    return (await call<PartyState>(env, 'POST', '/api/party', { itemId: s.movies.inception })).body.code;
+  }
+
+  it('uses your own address when one is set', async () => {
+    env.ctx.sharing.remoteAccess = async () => tailnet(true);
+    const saved = await call(env, 'PUT', '/api/settings', { publicUrl: 'https://opex.example.com/' });
+    expect(saved.status).toBe(200);
+    const code = await room();
+    const link = await call<{ url: string | null; reach: string | null }>(env, 'GET', `/api/party/${code}/link`);
+    expect(link.body).toEqual({ url: `https://opex.example.com/party/${code}`, reach: 'public' });
+    // Members get the same link; strangers don't get one.
+    await call(env, 'POST', `/api/party/${code}/join`, undefined, sam);
+    expect((await call(env, 'GET', `/api/party/${code}/link`, undefined, sam)).status).toBe(200);
+  });
+
+  it('falls back to the Tailscale address when Remote access is on', async () => {
+    env.ctx.sharing.remoteAccess = async () => tailnet(true);
+    const code = await room();
+    const link = await call<{ url: string | null; reach: string | null }>(env, 'GET', `/api/party/${code}/link`);
+    expect(link.body).toEqual({ url: `https://my-pc.tail1234.ts.net/party/${code}`, reach: 'tailnet' });
+  });
+
+  it('gives no link without a remote address', async () => {
+    env.ctx.sharing.remoteAccess = async () => tailnet(false);
+    const code = await room();
+    const link = await call<{ url: string | null }>(env, 'GET', `/api/party/${code}/link`);
+    expect(link.body).toEqual({ url: null, reach: null });
+  });
+
+  it('gives no link when the only address is this computer', async () => {
+    env.ctx.sharing.remoteAccess = async () => {
+      throw new Error('tailscale not installed');
+    };
+    await call(env, 'PUT', '/api/settings', { publicUrl: 'http://127.0.0.1:8180' });
+    const code = await room();
+    const link = await call<{ url: string | null }>(env, 'GET', `/api/party/${code}/link`);
+    expect(link.body).toEqual({ url: null, reach: null });
+  });
+});

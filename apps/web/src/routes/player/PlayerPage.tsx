@@ -1358,6 +1358,7 @@ function Player({
         container={rootEl}
         party={party.state}
         meId={me.data?.id ?? null}
+        isAdmin={me.data?.isAdmin ?? false}
         onStart={() => party.start(itemId)}
         onLeave={() => {
           party.leave();

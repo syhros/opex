@@ -2,14 +2,79 @@
  * The player's Watch together sheet: start a room, share its link or QR code, see who's in
  * and who's loading, and what it costs your upload.
  */
-import { Check, Copy, LoaderCircle, LogOut, Users } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { Check, Copy, Globe, LoaderCircle, LogOut, Users } from 'lucide-react';
 import { useState } from 'react';
-import type { PartyState } from '@opex/shared';
+import type { PartyLink, PartyState } from '@opex/shared';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Controls';
 import { QrCode } from '@/components/ui/QrCode';
 import { Sheet } from '@/components/ui/Sheet';
-import { partyLink } from '@/lib/party';
+
+/**
+ * Who can use the room's link. It's built on the server from an address other people can reach
+ * (Settings → Remote access), never this browser's own address, which may be the server
+ * computer itself (127.0.0.1) or only work at home.
+ */
+function RoomLink({ code, isAdmin }: { code: string; isAdmin: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const q = useQuery({
+    queryKey: ['party-link', code],
+    queryFn: () => api.get<PartyLink>(`/api/party/${code}/link`),
+    staleTime: 0, // The server keeps Tailscale's answer for a minute; settings changes show at once.
+  });
+  const link = q.data?.url ?? null;
+  return (
+    <section className="flex items-start gap-4" data-testid="party-link">
+      {link ? <QrCode value={link} label="QR code for the room link" className="size-28" /> : null}
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-fg-2">Room code</p>
+        <p className="font-mono text-2xl font-semibold tracking-widest" data-testid="party-code">
+          {code}
+        </p>
+        {q.isPending ? null : link ? (
+          <>
+            <p className="mt-1 text-xs text-fg-2">
+              {q.data?.reach === 'tailnet'
+                ? 'For people on your Tailscale network. They sign in to opex, then open the link or scan the code.'
+                : 'They sign in to opex, then open the link or scan the code.'}
+            </p>
+            <Button
+              variant="glass"
+              size="sm"
+              className="mt-2"
+              icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+              onClick={() => {
+                void navigator.clipboard.writeText(link).catch(() => undefined);
+                setCopied(true);
+              }}
+              data-testid="party-copy"
+            >
+              {copied ? 'Link copied' : 'Copy link'}
+            </Button>
+          </>
+        ) : (
+          <div className="mt-2 rounded-md bg-white/5 p-3 text-xs leading-relaxed text-fg-1" data-testid="party-no-link">
+            <p className="flex items-start gap-2">
+              <Globe className="mt-0.5 size-4 shrink-0 text-fg-2" aria-hidden />
+              <span>
+                There’s no link to send yet: opex only has an address that works on this computer or this network.{' '}
+                {isAdmin ? 'Set up remote access so friends elsewhere can join.' : 'Ask whoever runs this server to set up remote access so friends elsewhere can join.'}
+              </span>
+            </p>
+            {isAdmin ? (
+              <Link to="/settings" search={{ section: 'remote' }} className="mt-2 inline-block font-medium text-accent-text hover:underline" data-testid="party-setup-remote">
+                Set up remote access
+              </Link>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function BandwidthNote() {
   return (
@@ -33,6 +98,7 @@ export function WatchTogetherSheet({
   onStart,
   onLeave,
   onWaitForAll,
+  isAdmin = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -42,11 +108,10 @@ export function WatchTogetherSheet({
   onStart: () => Promise<unknown>;
   onLeave: () => void;
   onWaitForAll: (on: boolean) => void;
+  isAdmin?: boolean;
 }) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const link = party ? partyLink(party.code) : '';
   const isHost = !!party && party.hostId === meId;
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="Watch together" side="auto" overlayStyle="media" container={container} className="lg:!max-w-md" testId="party-sheet">
@@ -75,29 +140,7 @@ export function WatchTogetherSheet({
         </div>
       ) : (
         <div className="flex flex-col gap-5 px-3" data-testid="party-room">
-          <section className="flex items-start gap-4">
-            <QrCode value={link} label="QR code for the room link" className="size-28" />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-fg-2">Room code</p>
-              <p className="font-mono text-2xl font-semibold tracking-widest" data-testid="party-code">
-                {party.code}
-              </p>
-              <p className="mt-1 text-xs text-fg-2">They sign in to this server, then open the link or scan the code.</p>
-              <Button
-                variant="glass"
-                size="sm"
-                className="mt-2"
-                icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-                onClick={() => {
-                  void navigator.clipboard.writeText(link).catch(() => undefined);
-                  setCopied(true);
-                }}
-                data-testid="party-copy"
-              >
-                {copied ? 'Link copied' : 'Copy link'}
-              </Button>
-            </div>
-          </section>
+          <RoomLink code={party.code} isAdmin={isAdmin} />
           {party.waitingFor.length ? (
             <p className="rounded-md bg-white/5 px-3 py-2 text-sm" role="status">
               Waiting for {party.waitingFor.join(', ')}…

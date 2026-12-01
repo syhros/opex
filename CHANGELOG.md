@@ -4,6 +4,16 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.4]
+
+### Fixed
+- Watch together links no longer hand out the address your browser uses (such as
+  http://127.0.0.1:8180), which only worked on the server computer. The link is built from an
+  address people elsewhere can open: the new "Your own address" setting (Settings, Remote access:
+  your own domain, a reverse proxy or Tailscale Funnel), else the Tailscale address when Remote
+  access is on. Home-network and local addresses are never used. With neither, the room shows its
+  code and a pointer to Remote access instead of a link that can't work.
+
 ## [1.0.3]
 
 ### Updates
