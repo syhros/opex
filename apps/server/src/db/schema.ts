@@ -580,6 +580,8 @@ export const usageSamples = sqliteTable('usage_samples', {
   netOutSys: real('net_out_sys'),
   netInOpex: real('net_in_opex'),
   netOutOpex: real('net_out_opex'),
-  gpuSys: real('gpu_sys'),
-  gpuOpex: real('gpu_opex'),
+  gpuEncSys: real('gpu_enc_sys'),
+  gpuEncOpex: real('gpu_enc_opex'),
+  gpuDecSys: real('gpu_dec_sys'),
+  gpuDecOpex: real('gpu_dec_opex'),
 });

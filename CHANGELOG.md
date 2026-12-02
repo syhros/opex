@@ -4,6 +4,13 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.6]
+
+### Changed
+- Usage: GPU is now two charts, video encode and video decode (what transcoding uses), for the
+  machine and for opex, instead of overall load. These need an NVIDIA card. Each chart's averages
+  for the range sit under it, with the live values at the top.
+
 ## [1.0.5]
 
 ### Updates

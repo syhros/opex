@@ -82,7 +82,8 @@ export function UsageSection() {
             t={d.t}
             series={{ system: add(d.netIn.system, d.netOut.system), opex: add(d.netIn.opex, d.netOut.opex) }}
             format={rate}
-            note={d.machine.systemNet ? 'In and out together; hover for each.' : 'Only opex’s traffic can be read on this system.'}
+            wide
+            note={d.machine.systemNet ? undefined : 'Only opex’s traffic can be read on this system.'}
             detail={(i) => (
               <>
                 <TipRow label="This machine" value={d.machine.systemNet ? `↓ ${rate(d.netIn.system[i] ?? null)}  ↑ ${rate(d.netOut.system[i] ?? null)}` : '—'} color={SYSTEM} />
@@ -91,11 +92,14 @@ export function UsageSection() {
             )}
           />
           {d.gpu ? (
-            <UsageChart title="GPU" t={d.t} series={d.gpu} max={100} format={percent} note="opex’s counts only its own transcodes (the busiest of 3D, encoder and decoder), not other apps such as OBS or games." />
+            <>
+              <UsageChart title="GPU video encode" testId="usage-gpu-encode" t={d.t} series={d.gpu.encode} max={100} format={percent} />
+              <UsageChart title="GPU video decode" testId="usage-gpu-decode" t={d.t} series={d.gpu.decode} max={100} format={percent} />
+            </>
           ) : (
-            <div className="flex min-h-60 flex-col rounded-xl border border-line-1 bg-bg-1 p-4">
+            <div className="flex min-h-40 flex-col rounded-xl border border-line-1 bg-bg-1 p-4 lg:col-span-2">
               <h3 className="text-sm font-semibold">GPU</h3>
-              <p className="mt-auto mb-auto text-center text-sm text-fg-2">GPU use can’t be read on this machine. opex can show it for NVIDIA cards, and for AMD cards on Linux.</p>
+              <p className="mt-auto mb-auto text-center text-sm text-fg-2">GPU video encode and decode can’t be read on this machine. opex can show them for NVIDIA cards.</p>
             </div>
           )}
         </div>
@@ -154,8 +158,13 @@ function UsageChart({
   format,
   note,
   detail,
+  wide,
+  testId,
 }: {
   title: string;
+  /** Span both columns. */
+  wide?: boolean;
+  testId?: string;
   t: number[];
   series: UsageSeries;
   /** The top of the scale (100%, all the memory); otherwise from the data. */
@@ -188,11 +197,11 @@ function UsageChart({
   const hx = hover === null ? 0 : n > 1 ? (hover / (n - 1)) * 100 : 50;
 
   return (
-    <figure className="rounded-xl border border-line-1 bg-bg-1 p-4" data-testid={`usage-${title.toLowerCase()}`}>
+    <figure className={`rounded-xl border border-line-1 bg-bg-1 p-4${wide ? ' lg:col-span-2' : ''}`} data-testid={testId ?? `usage-${title.toLowerCase()}`}>
       <figcaption className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 className="mr-auto text-sm font-semibold">{title}</h3>
-        <Legend color={SYSTEM} label="This machine" value={format(sys.now)} avg={format(sys.avg)} />
-        <Legend color={OPEX} label="opex" value={format(opx.now)} avg={format(opx.avg)} />
+        <Legend color={SYSTEM} label="This machine" value={format(sys.now)} />
+        <Legend color={OPEX} label="opex" value={format(opx.now)} />
       </figcaption>
       <div className="flex gap-2">
         <div className="relative w-14 shrink-0 text-right text-[11px] text-fg-3 tabular-nums" aria-hidden>
@@ -260,6 +269,10 @@ function UsageChart({
           </>
         ) : null}
       </div>
+      <div className="mt-3 flex flex-wrap justify-end gap-x-4 gap-y-1 border-t border-line-1 pt-2.5 text-xs" data-testid="usage-avg">
+        <Legend color={SYSTEM} label="This machine avg." value={format(sys.avg)} quiet />
+        <Legend color={OPEX} label="opex avg." value={format(opx.avg)} quiet />
+      </div>
       {note ? <p className="mt-2 text-xs text-fg-3">{note}</p> : null}
       <table className="sr-only">
         <caption>{title}</caption>
@@ -291,13 +304,12 @@ function UsageChart({
   );
 }
 
-function Legend({ color, label, value, avg }: { color: string; label: string; value: string; avg: string }) {
+function Legend({ color, label, value, quiet }: { color: string; label: string; value: string; quiet?: boolean }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <span className="h-0.5 w-3 rounded-full" style={{ background: color }} aria-hidden />
-      <span className="text-fg-2">{label}</span>
-      <span className="font-semibold text-fg-0 tabular-nums">{value}</span>
-      <span className="text-fg-3 tabular-nums">avg. {avg}</span>
+      <span className={quiet ? 'text-fg-3' : 'text-fg-2'}>{label}</span>
+      <span className={`tabular-nums ${quiet ? 'font-medium text-fg-1' : 'font-semibold text-fg-0'}`}>{value}</span>
     </span>
   );
 }

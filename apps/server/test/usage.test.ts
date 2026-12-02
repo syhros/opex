@@ -21,8 +21,10 @@ const sample = (cpu: number, gpu: number | null = null): UsageSample => ({
   netOutSys: 2000,
   netInOpex: 100,
   netOutOpex: 1500,
-  gpuSys: gpu,
-  gpuOpex: gpu === null ? null : 0,
+  gpuEncSys: gpu,
+  gpuEncOpex: gpu === null ? null : 0,
+  gpuDecSys: gpu === null ? null : gpu / 2,
+  gpuDecOpex: gpu === null ? null : 0,
 });
 
 const machine = { cpus: 8, cpuModel: 'Test CPU', memTotal: 16e9, gpu: null, systemNet: true };
@@ -60,10 +62,11 @@ describe('usage', () => {
     expect(svc.prune(now)).toBeGreaterThanOrEqual(1);
     const r = svc.query('7d', now);
     expect(r.intervalS).toBe(7200);
-    expect(r.gpu?.system.filter((v) => v !== null)).toEqual([40]);
+    expect(r.gpu?.encode.system.filter((v) => v !== null)).toEqual([40]);
+    expect(r.gpu?.decode.system.filter((v) => v !== null)).toEqual([20]);
   });
 
-  it('counts only opex’s own processes on the GPU, not other apps using the encoder', () => {
+  it('counts only opex’s own processes on the GPU’s video encoder and decoder, not other apps', () => {
     const out = [
       '# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command',
       '# Idx           #    C/G      %      %      %      %      %      %    name',
@@ -71,8 +74,8 @@ describe('usage', () => {
       '    0       4100     C      6      2     18     11      -      -    ffmpeg.exe',
       '    0       4200     C      -      -      9      4      -      -    ffmpeg.exe',
     ].join(String.fromCharCode(13, 10));
-    expect(pmonUse(out, [4100, 4200])).toBe(27);
-    expect(pmonUse(out, [])).toBe(0);
+    expect(pmonUse(out, [4100, 4200])).toEqual({ enc: 27, dec: 15 });
+    expect(pmonUse(out, [])).toEqual({ enc: 0, dec: 0 });
   });
 
   it('reads this machine', async () => {

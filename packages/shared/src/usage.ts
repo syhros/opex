@@ -45,8 +45,9 @@ export interface UsageResponse {
   /** Bytes per second. */
   netIn: UsageSeries;
   netOut: UsageSeries;
-  /** Percent busy; opex's is the video encoder/decoder. null when this machine's GPU can't be read. */
-  gpu: UsageSeries | null;
+  /** Percent busy of the GPU's video encoder and decoder (what transcoding uses); opex's is its
+   * own ffmpeg only. null when this machine's GPU can't be read (NVIDIA only). */
+  gpu: { encode: UsageSeries; decode: UsageSeries } | null;
   machine: {
     cpus: number;
     cpuModel: string;

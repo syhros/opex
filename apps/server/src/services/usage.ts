@@ -8,10 +8,10 @@
  *    /proc on Linux (children of this process) or `tasklist` on Windows (ffmpeg.exe).
  *  - Network: the machine's from /proc/net/dev (Linux) or `netstat -e` (Windows); opex's is
  *    every byte through its web server's sockets.
- *  - GPU: `nvidia-smi` for the card overall, and `nvidia-smi pmon` per process for opex's own
- *    ffmpeg (its busiest engine: 3D/compute, encoder or decoder). Not the encoder as a whole:
- *    OBS, ShadowPlay or another media server use it too. An AMD card's busy percent on Linux
- *    (overall only). Others can't be read without admin rights, so no GPU chart.
+ *  - GPU: the video encoder and decoder (what transcoding uses, not 3D load). `nvidia-smi` for
+ *    the card as a whole, and `nvidia-smi pmon` per process for opex's own ffmpeg, so OBS,
+ *    ShadowPlay or another media server using the encoder don't count as opex. Other cards
+ *    don't report these without admin rights, so no GPU charts.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,8 +30,10 @@ export interface UsageSample {
   netOutSys: number | null;
   netInOpex: number | null;
   netOutOpex: number | null;
-  gpuSys: number | null;
-  gpuOpex: number | null;
+  gpuEncSys: number | null;
+  gpuEncOpex: number | null;
+  gpuDecSys: number | null;
+  gpuDecOpex: number | null;
 }
 
 export interface UsageProbe {
@@ -48,8 +50,10 @@ const COLUMNS: [keyof UsageSample, string][] = [
   ['netOutSys', 'net_out_sys'],
   ['netInOpex', 'net_in_opex'],
   ['netOutOpex', 'net_out_opex'],
-  ['gpuSys', 'gpu_sys'],
-  ['gpuOpex', 'gpu_opex'],
+  ['gpuEncSys', 'gpu_enc_sys'],
+  ['gpuEncOpex', 'gpu_enc_opex'],
+  ['gpuDecSys', 'gpu_dec_sys'],
+  ['gpuDecOpex', 'gpu_dec_opex'],
 ];
 
 function run(file: string, args: string[], timeoutMs = 5000): Promise<string> {
@@ -142,7 +146,7 @@ export class SystemProbe implements UsageProbe {
   private children = new Map<number, number>();
   private net: { rx: number; tx: number } | null = null;
   private opexNet: { rx: number; tx: number };
-  private gpuKind: 'nvidia' | 'amd' | null | undefined;
+  private gpuKind: 'nvidia' | null | undefined;
   private gpuName: string | null = null;
 
   constructor(private readonly opexBytes: () => { rx: number; tx: number }) {
@@ -215,12 +219,14 @@ export class SystemProbe implements UsageProbe {
       netOutSys,
       netInOpex,
       netOutOpex,
-      gpuSys: gpu?.sys ?? null,
-      gpuOpex: gpu?.opex ?? null,
+      gpuEncSys: gpu?.enc ?? null,
+      gpuEncOpex: gpu?.opex?.enc ?? null,
+      gpuDecSys: gpu?.dec ?? null,
+      gpuDecOpex: gpu?.opex?.dec ?? null,
     };
   }
 
-  private async nvidiaProcesses(pids: number[]): Promise<number | null> {
+  private async nvidiaProcesses(pids: number[]): Promise<VideoUse | null> {
     try {
       return pmonUse(await run('nvidia-smi', ['pmon', '-c', '1', '-s', 'u']), pids);
     } catch {
@@ -228,7 +234,7 @@ export class SystemProbe implements UsageProbe {
     }
   }
 
-  private async gpu(pids: number[]): Promise<{ sys: number; opex: number | null } | null> {
+  private async gpu(pids: number[]): Promise<(VideoUse & { opex: VideoUse | null }) | null> {
     if (this.gpuKind === null) return null;
     if (this.gpuKind === undefined || this.gpuKind === 'nvidia') {
       try {
@@ -238,21 +244,9 @@ export class SystemProbe implements UsageProbe {
         this.gpuKind = 'nvidia';
         this.gpuName = rows.map((r) => r.slice(3).join(',')).join(' + ');
         const max = (i: number) => Math.max(...rows.map((r) => Number(r[i]) || 0));
-        return { sys: pct(max(0)), opex: pids.length ? await this.nvidiaProcesses(pids) : 0 };
+        return { enc: pct(max(1)), dec: pct(max(2)), opex: pids.length ? await this.nvidiaProcesses(pids) : { enc: 0, dec: 0 } };
       } catch {
         if (this.gpuKind === 'nvidia') return null; // a hiccup: try again next time
-      }
-    }
-    if (process.platform === 'linux') {
-      try {
-        const card = fs.readdirSync('/sys/class/drm').find((c) => /^card\d+$/.test(c) && fs.existsSync(`/sys/class/drm/${c}/device/gpu_busy_percent`));
-        if (card) {
-          this.gpuKind = 'amd';
-          this.gpuName ??= 'AMD GPU';
-          return { sys: pct(Number(fs.readFileSync(`/sys/class/drm/${card}/device/gpu_busy_percent`, 'utf8'))), opex: null };
-        }
-      } catch {
-        /* none */
       }
     }
     this.gpuKind = null;
@@ -260,23 +254,28 @@ export class SystemProbe implements UsageProbe {
   }
 }
 
+/** Percent busy of the GPU's video encoder and decoder. */
+export interface VideoUse {
+  enc: number;
+  dec: number;
+}
+
 /**
  * `nvidia-smi pmon` lines: "gpu pid type sm mem enc dec … command", "-" for idle. Returns the
- * busiest engine summed over these processes, in percent.
+ * video encoder and decoder use summed over these processes, in percent.
  */
-export function pmonUse(out: string, pids: Iterable<number>): number {
+export function pmonUse(out: string, pids: Iterable<number>): VideoUse {
   const want = new Set(pids);
-  const sum = { sm: 0, enc: 0, dec: 0 };
+  const sum = { enc: 0, dec: 0 };
   for (const line of out.split(/\r?\n/)) {
     if (line.startsWith('#')) continue;
     const f = line.trim().split(/\s+/);
     if (f.length < 7 || !want.has(Number(f[1]))) continue;
     const n = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : 0);
-    sum.sm += n(f[3]);
     sum.enc += n(f[5]);
     sum.dec += n(f[6]);
   }
-  return pct(Math.max(sum.sm, sum.enc, sum.dec));
+  return { enc: pct(sum.enc), dec: pct(sum.dec) };
 }
 
 export class UsageService {
@@ -365,8 +364,9 @@ export class UsageService {
       });
     const series = (sys: keyof UsageSample, opex: keyof UsageSample, places = 1): UsageSeries => ({ system: col(sys, places), opex: col(opex, places) });
     const machine = this.probe.machine();
-    const gpu = series('gpuSys', 'gpuOpex');
-    const hasGpu = machine.gpu !== null || gpu.system.some((v) => v !== null);
+    const encode = series('gpuEncSys', 'gpuEncOpex');
+    const decode = series('gpuDecSys', 'gpuDecOpex');
+    const hasGpu = machine.gpu !== null || encode.system.some((v) => v !== null);
     return {
       range,
       intervalS: step,
@@ -375,7 +375,7 @@ export class UsageService {
       memory: series('memSys', 'memOpex', 0),
       netIn: series('netInSys', 'netInOpex', 0),
       netOut: series('netOutSys', 'netOutOpex', 0),
-      gpu: hasGpu ? gpu : null,
+      gpu: hasGpu ? { encode, decode } : null,
       machine,
     };
   }
