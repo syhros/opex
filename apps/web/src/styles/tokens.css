@@ -48,6 +48,10 @@
   /* The opex colour (cyan). Also in public/*.svg and the desktop app's pages. */
   --accent: #2ec4b6;
   --accent-fg: #041311;
+
+  /* Chart series (Settings → Usage): checked for colour-blind separation on these surfaces. */
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
   --accent-text: var(--accent);
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
 
@@ -87,6 +91,8 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
   --bg-0: #f6f6f4;
   --bg-1: #ffffff;
   --bg-2: #efefec;

@@ -1,10 +1,7 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { historyImportSchema, missingScanSchema, subtitleDownloadSchema, settingsPatchSchema, type DashboardResponse, type JobInfo, type JobTypeSummary, type SettingsResponse } from '@opex/shared';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, requireAdmin } from '../auth/auth';
@@ -139,41 +136,6 @@ export function jobInfo(ctx: Ctx, job: Job): JobInfo {
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
   };
-}
-
-// ── Backup (tar written by hand: no extra deps) ──────────────────────────
-
-function tarHeader(name: string, size: number, mtimeMs: number): Buffer {
-  const b = Buffer.alloc(512, 0);
-  b.write(name.slice(0, 99), 0, 'utf8');
-  b.write('0000644\0', 100, 'ascii');
-  b.write('0000000\0', 108, 'ascii');
-  b.write('0000000\0', 116, 'ascii');
-  b.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
-  b.write(`${Math.floor(mtimeMs / 1000).toString(8).padStart(11, '0')}\0`, 136, 'ascii');
-  b.write('        ', 148, 'ascii');
-  b.write('0', 156, 'ascii');
-  b.write('ustar\0', 257, 'ascii');
-  b.write('00', 263, 'ascii');
-  let sum = 0;
-  for (const byte of b) sum += byte;
-  b.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
-  return b;
-}
-
-async function* tarStream(entries: { name: string; file?: string; data?: Buffer }[]): AsyncGenerator<Buffer> {
-  const now = Date.now();
-  for (const e of entries) {
-    const size = e.data ? e.data.length : fs.statSync(e.file!).size;
-    yield tarHeader(e.name, size, now);
-    if (e.data) yield e.data;
-    else {
-      for await (const chunk of fs.createReadStream(e.file!)) yield chunk as Buffer;
-    }
-    const pad = (512 - (size % 512)) % 512;
-    if (pad) yield Buffer.alloc(pad, 0);
-  }
-  yield Buffer.alloc(1024, 0);
 }
 
 export async function adminRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
@@ -377,36 +339,11 @@ export async function adminRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
 
   app.post('/admin/hw/benchmark', admin, async () => ctx.hw.benchmark());
 
+  /** A backup built on the fly and downloaded (Settings → Server → Backups saves them on the server). */
   app.get('/admin/backup', admin, async (_req, reply) => {
-    const tmp = path.join(os.tmpdir(), `opex-backup-${crypto.randomBytes(6).toString('hex')}.db`);
-    // better-sqlite3's online backup gives a consistent snapshot even while writers are active.
-    await ctx.db.$client.backup(tmp);
-    const settingsJson = Buffer.from(
-      JSON.stringify(
-        {
-          exportedAt: new Date().toISOString(),
-          version: ctx.config.version,
-          settings: ctx.settings.get(),
-          tmdbApiKeySet: !!ctx.settings.tmdbKey(),
-          libraries: ctx.db.select().from(libraries).all(),
-          missingFiles: ctx.db.select({ n: sql<number>`count(*)` }).from(mediaFiles).where(isNotNull(mediaFiles.missingSince)).get()?.n ?? 0,
-        },
-        null,
-        2,
-      ),
-    );
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
-    const stream = Readable.from(
-      tarStream([
-        { name: 'opex.db', file: tmp },
-        { name: 'settings.json', data: settingsJson },
-      ]),
-    );
-    const cleanup = () => fs.rm(tmp, { force: true }, () => undefined);
-    stream.on('close', cleanup);
-    stream.on('error', cleanup);
+    const { stream, name } = await ctx.backups.stream();
     reply.header('Content-Type', 'application/x-tar');
-    reply.header('Content-Disposition', `attachment; filename="opex-backup-${stamp}.tar"`);
+    reply.header('Content-Disposition', `attachment; filename="${name}"`);
     reply.header('Cache-Control', 'no-store');
     return reply.send(stream);
   });

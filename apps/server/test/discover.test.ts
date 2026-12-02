@@ -70,4 +70,16 @@ describe('discover (TMDB search) and wanted titles', () => {
     const res = await inject('PUT', '/api/wanted', { kind: 'movie', tmdbId: 5, title: 'X', posterPath: 'https://evil.example/x.jpg' });
     expect(res.statusCode).toBe(400);
   });
+
+  it('finds a film’s official trailer, and says when there is none', async () => {
+    const res = await inject('GET', '/api/discover/trailer/movie/900003');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ key: 'official1' });
+    const none = await inject('GET', '/api/discover/trailer/movie/900002');
+    expect(none.json()).toEqual({ key: null, name: null });
+    // Cached: asking again doesn't go back to TMDB.
+    const before = tmdb.requests.filter((r) => r.startsWith('/movie/900003/videos')).length;
+    await inject('GET', '/api/discover/trailer/movie/900003');
+    expect(tmdb.requests.filter((r) => r.startsWith('/movie/900003/videos')).length).toBe(before);
+  });
 });

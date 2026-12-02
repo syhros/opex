@@ -54,7 +54,9 @@ export const serverSettingsSchema = z.object({
   hardwareAcceleration: z.boolean().default(true),
   encoderPreset: z.enum(['fast', 'balanced', 'quality']).default('balanced'),
   maxTranscodes: z.number().int().min(1).max(16).default(3),
-  toneMapping: z.enum(['bt2390', 'hable', 'reinhard', 'mobius']).default('bt2390'),
+  /** Convert HDR to SDR for screens that can't show HDR (off: HDR is sent as it is). */
+  hdrToneMapping: z.boolean().default(true),
+  toneMapping: z.enum(['bt2390', 'hable', 'mobius', 'reinhard', 'linear', 'gamma', 'clip']).default('bt2390'),
   defaultRemoteQuality: qualityIdSchema.default('auto'),
   trickplay: z.boolean().default(true),
   trickplayIntervalS: z.number().int().min(2).max(60).default(10),
@@ -94,6 +96,19 @@ export const serverSettingsSchema = z.object({
   updateCheck: z.boolean().default(true),
   /** Windows: install a new version by itself when nobody is watching. */
   autoUpdate: z.boolean().default(false),
+  /** Save a backup (database + settings) on a schedule, keeping the last `backupKeep`. */
+  backupSchedule: z.enum(['off', 'daily', 'weekly']).default('weekly'),
+  backupTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .default('03:30'),
+  /** Weekly backups: 0 = Sunday … 6 = Saturday. */
+  backupWeekday: z.number().int().min(0).max(6).default(0),
+  backupKeep: z.number().int().min(1).max(100).default(7),
+  /** Where backups go (another drive is safer); empty: the backups folder in opex's data folder. */
+  backupDir: z.string().max(500).default(''),
+  /** Weekly, when nothing is playing: tidy and optimise the database. */
+  dbUpkeep: z.boolean().default(true),
 });
 export type ServerSettings = z.infer<typeof serverSettingsSchema>;
 export const DEFAULT_SETTINGS: ServerSettings = serverSettingsSchema.parse({});

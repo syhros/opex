@@ -9,8 +9,13 @@
 // Written for the C# 5 compiler that ships with Windows (.NET Framework 4.8): no newer syntax.
 //
 // Switches: /uninstall (the copy in the install folder), /test-root:<dir> (everything under that
-// folder instead of AppData, Start menu, desktop and registry; nothing is started), /auto (no
-// window, defaults; for tests), /dir:<path>, /player:0, /delete-data, /serversetup.
+// folder instead of AppData, Start menu, desktop and registry; nothing is started, what would be
+// is written to started.txt), /auto (no window, defaults; updates and tests), /dir:<path>,
+// /player:0, /delete-data, /serversetup, /noserver (don't start the server afterwards: the
+// Player updating itself on a PC that doesn't run one).
+//
+// After installing, the Player is opened again if Setup closed it (it leaves a note saying so
+// when the installer's --quit closes it), so an update doesn't lose your place.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -58,6 +63,8 @@ namespace OpexSetup
         public static string StartMenu { get { return Sandboxed("StartMenu", Environment.SpecialFolder.Programs); } }
         public static string Desktop { get { return Sandboxed("Desktop", Environment.SpecialFolder.DesktopDirectory); } }
         public static string TraySettings { get { return Path.Combine(AppData, "opex", "tray", "server-settings.json"); } }
+        /// Left by the Player when the installer closes it; Setup opens it again afterwards.
+        public static string ReopenNote { get { return Path.Combine(AppData, "opex", "reopen-player"); } }
         public static string DefaultInstallDir { get { return Path.Combine(LocalAppData, "Programs", "opex"); } }
         public static string DefaultDataDir { get { return Path.Combine(AppData, "opex", "server"); } }
 
@@ -665,10 +672,30 @@ namespace OpexSetup
             File.SetAttributes(path, FileAttributes.Hidden);
         }
 
-        public static void Start(string dir)
+        /// Start the server again (unless told not to), and the Player if Setup closed it.
+        public static void Start(string dir, bool server = true)
         {
-            if (Env.Test) return;
-            try { Process.Start(new ProcessStartInfo(Path.Combine(dir, Env.Exe), "--server") { UseShellExecute = true, WorkingDirectory = dir }); } catch { }
+            var run = new List<string>();
+            if (server) run.Add("--server");
+            if (PlayerWasClosed()) run.Add("");
+            try { if (File.Exists(Env.ReopenNote)) File.Delete(Env.ReopenNote); } catch { }
+            if (Env.Test)
+            {
+                File.WriteAllLines(Path.Combine(Env.TestRoot, "started.txt"), run.Select(a => a == "" ? "(player)" : a));
+                return;
+            }
+            foreach (var args in run)
+            {
+                try { Process.Start(new ProcessStartInfo(Path.Combine(dir, Env.Exe), args) { UseShellExecute = true, WorkingDirectory = dir }); } catch { }
+            }
+        }
+
+        /// The Player left its note in the last quarter of an hour (an older one is from an
+        /// update that never finished, and opening the Player then would be a surprise).
+        static bool PlayerWasClosed()
+        {
+            try { return File.Exists(Env.ReopenNote) && DateTime.UtcNow - File.GetLastWriteTimeUtc(Env.ReopenNote) < TimeSpan.FromMinutes(15); }
+            catch { return false; }
         }
     }
 
@@ -1288,15 +1315,18 @@ namespace OpexSetup
                 }
                 if (auto)
                 {
+                    var existing = Reg.FindInstallDir();
+                    var updating = existing != null && File.Exists(Path.Combine(existing, Env.Exe));
                     var o = new Options
                     {
-                        Dir = Value("/dir") ?? Reg.FindInstallDir() ?? Env.DefaultInstallDir,
-                        Player = Value("/player") != "0",
+                        Dir = Value("/dir") ?? existing ?? Env.DefaultInstallDir,
+                        // An update keeps the Player if it's installed (and doesn't add it if it isn't).
+                        Player = Value("/player") != null ? Value("/player") != "0" : !updating || File.Exists(Path.Combine(Env.StartMenu, "opex Player.lnk")),
                         SetupServer = !File.Exists(Env.TraySettings) || Has("/serversetup"),
                         DataDir = Env.DefaultDataDir,
                     };
                     Installer.Run(o, new Work());
-                    Installer.Start(o.Dir);
+                    Installer.Start(o.Dir, !Has("/noserver"));
                     return 0;
                 }
                 new SetupWindow(false, null, 0).Run();

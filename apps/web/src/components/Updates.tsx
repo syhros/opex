@@ -1,12 +1,13 @@
 /**
- * New versions of opex: the Settings → Overview "Updates" section, and the banner admins see
- * anywhere in the app when one is out. On Windows, Install update downloads it, checks it and
- * runs the installer silently; opex restarts and open pages reload. Linux and Docker installs
- * get the commands to run.
+ * New versions of opex: the Settings → Overview "Updates" section, and the card on Home when one
+ * is ready. On Windows the server downloads and checks it in the background; Restart and update
+ * runs the installer silently, opex restarts and open pages reload. Linux and Docker installs get
+ * the commands to run. Inside the desktop app, the app updates itself (for everyone).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpCircle, Check, Copy, Download, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { getUpdateBridge, useDesktopUpdate } from '@/lib/desktopUpdate';
 import { useEffect, useState } from 'react';
 import type { UpdateInfo } from '@opex/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -89,12 +90,13 @@ function CopyLine({ text }: { text: string }) {
 function HowToUpdate({ info }: { info: UpdateInfo }) {
   const { install } = useUpdateActions();
   const busy = info.install.state === 'downloading' || info.install.state === 'installing';
+  const label = { installing: 'Installing…', downloading: 'Downloading…', ready: 'Restart and update', idle: 'Download and install', error: 'Try again' }[info.install.state];
   if (info.kind === 'windows')
     return (
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="primary" icon={<Download className="size-4" />} loading={busy || install.isPending} onClick={() => install.mutate()} data-testid="update-install">
-            {info.install.state === 'installing' ? 'Installing…' : info.install.state === 'downloading' ? 'Downloading…' : 'Install update'}
+            {label}
           </Button>
           {info.setupUrl ? (
             <a href={info.setupUrl} className="text-sm text-fg-2 hover:text-fg-0 hover:underline">
@@ -105,7 +107,9 @@ function HowToUpdate({ info }: { info: UpdateInfo }) {
         <p className="text-xs text-fg-2">
           {info.install.state === 'installing'
             ? 'opex closes, updates and starts again; this page reloads by itself.'
-            : 'Streams playing now stop while opex restarts (about a minute).'}
+            : info.install.state === 'ready'
+              ? `Downloaded and checked. Streams playing now stop while opex restarts (about a minute)${info.watching ? `: ${info.watching} watching now` : ''}.`
+              : 'Streams playing now stop while opex restarts (about a minute).'}
         </p>
         {info.install.state === 'error' ? <p className="text-sm text-danger">{info.install.error}</p> : null}
       </div>
@@ -172,7 +176,7 @@ export function UpdatesSection({ checkOn, autoOn, onCheck, onAuto }: { checkOn: 
           <Switch label="Check for updates" checked={checkOn} onCheckedChange={onCheck} />
         </SettingRow>
         {info?.kind === 'windows' ? (
-          <SettingRow title="Install updates automatically" description="When nobody is watching. opex restarts on the new version.">
+          <SettingRow title="Install updates automatically" description="New versions always download by themselves. With this on they also install at night (2–5am) when nobody is watching; otherwise you choose when, from Home.">
             <Switch label="Install updates automatically" checked={autoOn} disabled={!checkOn} onCheckedChange={onAuto} />
           </SettingRow>
         ) : null}
@@ -181,51 +185,106 @@ export function UpdatesSection({ checkOn, autoOn, onCheck, onAuto }: { checkOn: 
   );
 }
 
-const dismissedKey = (v: string) => `opex.update-dismissed.${v}`;
+const laterKey = (v: string) => `opex.update-later.${v}`;
+const LATER_MS = 3 * 24 * 60 * 60 * 1000;
 
-/** Admins, anywhere but Settings and the player: "opex X is out" until opened or dismissed. */
-export function UpdateBanner() {
+function putOffRecently(version: string): boolean {
+  try {
+    const t = Number(localStorage.getItem(laterKey(version)));
+    return !!t && Date.now() - t < LATER_MS;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Home: "opex X is ready. Restart to update." Inside the desktop app it's the app's own update
+ * (anyone: it closes opex, updates it and opens the Player again). Otherwise admins see the
+ * server's: on Windows it's already downloaded and runs when they choose; Linux and Docker are
+ * pointed at the instructions. Never in the player.
+ */
+export function HomeUpdateCard() {
   const me = useMe();
   const admin = !!me.data?.isAdmin;
+  const desktop = useDesktopUpdate();
   const q = useUpdateInfo(admin);
+  const { install } = useUpdateActions();
   const navigate = useNavigate();
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [later, setLater] = useState<string | null>(null);
+  const [desktopInstalling, setDesktopInstalling] = useState(false);
   const info = q.data;
-  if (!admin || !info?.available || !info.latest) return null;
-  if (path.startsWith('/settings') || path.includes('/watch/')) return null;
-  if (dismissed === info.latest || localStorage.getItem(dismissedKey(info.latest))) return null;
-  const close = () => {
-    localStorage.setItem(dismissedKey(info.latest!), '1');
-    setDismissed(info.latest);
+  useReloadWhenBack(info);
+
+  const desktopReady = desktop && (desktop.state === 'ready' || desktop.state === 'installing') && desktop.latest ? desktop : null;
+  const server = !desktopReady && admin && info?.available && info.latest ? info : null;
+  const version = desktopReady?.latest ?? server?.latest ?? null;
+  if (!version) return null;
+  if (server && server.kind === 'windows' && (server.install.state === 'downloading' || server.install.state === 'idle')) return null;
+  const busy = desktopInstalling || desktopReady?.state === 'installing' || server?.install.state === 'installing';
+  if (!busy && (later === version || putOffRecently(version))) return null;
+  const notesUrl = desktopReady?.notesUrl ?? server?.notesUrl ?? null;
+  const restartable = !!desktopReady || server?.kind === 'windows';
+  const watching = server?.watching ?? 0;
+
+  const putOff = () => {
+    try {
+      localStorage.setItem(laterKey(version), String(Date.now()));
+    } catch {
+      /* shows again next visit */
+    }
+    setLater(version);
   };
+  const restart = () => {
+    if (desktopReady) {
+      const bridge = getUpdateBridge();
+      if (!bridge) return;
+      setDesktopInstalling(true);
+      bridge.install().catch((e: unknown) => {
+        setDesktopInstalling(false);
+        toast({ title: 'Couldn’t update', description: errorMessage(e), variant: 'error' });
+      });
+    } else install.mutate();
+  };
+
   return (
-    <div
-      role="region"
-      aria-label="Update available"
-      data-testid="update-banner"
-      className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+max(0.5rem,var(--safe-bottom))+0.75rem)] z-40 mx-auto max-w-md animate-sheet-up lg:right-6 lg:bottom-6 lg:left-auto lg:mx-0"
-    >
-      <div className="glass flex items-center gap-3 rounded-xl border border-line-2 bg-glass-strong py-3 pr-2 pl-4 shadow-pop">
+    <section className="page-x mb-6" aria-label="Update" data-testid="home-update">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3.5">
         <ArrowUpCircle className="size-6 shrink-0 text-accent-text" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">opex {info.latest} is out</p>
-          <p className="text-xs text-fg-2">{info.kind === 'windows' ? 'Install it from Settings in one click.' : 'See Settings for how to update.'}</p>
+          <p className="text-sm font-semibold">{restartable ? `opex ${version} is ready` : `opex ${version} is out`}</p>
+          <p className="text-xs text-fg-1">
+            {busy
+              ? 'Updating: opex closes for a moment and opens again by itself.'
+              : restartable
+                ? watching > 0
+                  ? `Restart to update. ${watching === 1 ? '1 person is' : `${watching} people are`} watching: their stream stops for about a minute.`
+                  : 'Restart to update. opex closes for about a minute and opens again where you were.'
+                : 'See Settings for how to update this install.'}
+          </p>
+          {server?.install.state === 'error' ? <p className="mt-1 text-xs text-danger">{server.install.error}</p> : null}
         </div>
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={() => {
-            close();
-            void navigate({ to: '/settings', search: { section: 'overview' } });
-          }}
-        >
-          View
-        </Button>
-        <IconButton label="Not now" size="sm" onClick={close}>
-          <X className="size-4" />
-        </IconButton>
+        <div className="flex items-center gap-2">
+          {notesUrl ? (
+            <a href={notesUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 text-sm font-medium text-accent-text hover:underline">
+              What’s new <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
+          {restartable ? (
+            <Button size="sm" variant="primary" icon={<RefreshCw className="size-4" />} loading={busy || install.isPending} onClick={restart} data-testid="update-restart">
+              {server?.install.state === 'error' ? 'Try again' : 'Restart and update'}
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => void navigate({ to: '/settings', search: { section: 'overview' } })}>
+              How to update
+            </Button>
+          )}
+          {busy ? null : (
+            <IconButton label="Not now" size="sm" onClick={putOff}>
+              <X className="size-4" />
+            </IconButton>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

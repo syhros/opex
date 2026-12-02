@@ -2,7 +2,7 @@
  * Preload for the opex window (sandboxed, so self-contained: only `electron` may be required).
  * Exposes `window.opexNative` — the contract in packages/shared/src/native.ts.
  */
-import type { NativeLoadRequest, NativeMediaKey, NativePlayerEvent, NativePopOutAction, NativePopOutInfo, NativeSubtitle, NativeSubtitleStyle, NativeVideoRect, OpexNativeBridge } from '@opex/shared';
+import type { DesktopUpdate, NativeLoadRequest, NativeMediaKey, NativePlayerEvent, NativePopOutAction, NativePopOutInfo, NativeSubtitle, NativeSubtitleStyle, NativeVideoRect, OpexNativeBridge, OpexUpdateBridge } from '@opex/shared';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 const bridge: OpexNativeBridge = {
@@ -40,6 +40,19 @@ const bridge: OpexNativeBridge = {
 };
 
 contextBridge.exposeInMainWorld('opexNative', bridge);
+
+// The Player updating itself: every page (the web app shows "Restart to update").
+const update: OpexUpdateBridge = {
+  status: () => ipcRenderer.invoke('update:status') as Promise<DesktopUpdate>,
+  check: () => ipcRenderer.invoke('update:check') as Promise<DesktopUpdate>,
+  install: () => ipcRenderer.invoke('update:install') as Promise<void>,
+  onChange(listener) {
+    const fn = (_e: IpcRendererEvent, u: DesktopUpdate) => listener(u);
+    ipcRenderer.on('update:changed', fn);
+    return () => void ipcRenderer.removeListener('update:changed', fn);
+  },
+};
+contextBridge.exposeInMainWorld('opexUpdate', update);
 
 // The app's own pages (connect / settings, loaded from file:) get the settings API.
 if (location.protocol === 'file:') {

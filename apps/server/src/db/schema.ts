@@ -19,6 +19,10 @@ export const users = sqliteTable('users', {
   createdAt: text('created_at').notNull().default(now),
   /** Libraries this user may see; null = all. Admins always see every library. */
   libraryIds: text('library_ids', { mode: 'json' }).$type<number[]>(),
+  /** The oldest age rating (as an age, see ratingAge) this user may watch; null = no limit. */
+  maxAge: integer('max_age'),
+  /** With a limit, also hide titles that have no rating. */
+  hideUnrated: integer('hide_unrated', { mode: 'boolean' }).notNull().default(false),
   /**
    * Set for a "shadow" account: someone on a linked friend's server watching through that link.
    * It has no password, can't sign in, and is deleted with the link.
@@ -41,6 +45,8 @@ export const authSessions = sqliteTable(
     lastSeenAt: text('last_seen_at').notNull().default(now),
     expiresAt: text('expires_at').notNull(),
     userAgent: text('user_agent'),
+    /** The address it was last used from. */
+    ip: text('ip'),
   },
   (t) => [index('auth_sessions_user_idx').on(t.userId)],
 );
@@ -562,3 +568,18 @@ export const subtitleTiming = sqliteTable(
 export type ShareInvite = typeof shareInvites.$inferSelect;
 export type FederationLink = typeof federationLinks.$inferSelect;
 export type RemoteServer = typeof remoteServers.$inferSelect;
+
+/** Resource usage every 10 seconds (Settings → Server → Usage), kept 7 days. */
+export const usageSamples = sqliteTable('usage_samples', {
+  t: integer('t').primaryKey(),
+  cpuSys: real('cpu_sys'),
+  cpuOpex: real('cpu_opex'),
+  memSys: integer('mem_sys'),
+  memOpex: integer('mem_opex'),
+  netInSys: real('net_in_sys'),
+  netOutSys: real('net_out_sys'),
+  netInOpex: real('net_in_opex'),
+  netOutOpex: real('net_out_opex'),
+  gpuSys: real('gpu_sys'),
+  gpuOpex: real('gpu_opex'),
+});

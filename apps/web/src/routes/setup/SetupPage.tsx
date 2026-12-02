@@ -364,8 +364,11 @@ function TranscodingStep({ onDone }: { onDone: () => void }) {
           <Select id="tonemap" value={settings.toneMapping} onChange={(e) => setSettings((s) => ({ ...s, toneMapping: e.target.value as ServerSettings['toneMapping'] }))} className="w-36">
             <option value="bt2390">BT.2390</option>
             <option value="hable">Hable</option>
-            <option value="reinhard">Reinhard</option>
             <option value="mobius">Möbius</option>
+            <option value="reinhard">Reinhard</option>
+            <option value="linear">Linear</option>
+            <option value="gamma">Gamma</option>
+            <option value="clip">Clip</option>
           </Select>
         </SettingRow>
         <SettingRow title="Default remote quality" description="Auto measures your connection." htmlFor="def-q">

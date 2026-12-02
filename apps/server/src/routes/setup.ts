@@ -78,7 +78,7 @@ export async function setupRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
       return ctx.db.insert(users).values({ username: body.username, passwordHash, isAdmin: true }).returning().get();
     })();
     if (!user) throw new HttpError(403, 'admin_exists', 'An account already exists');
-    const { token, expiresAt } = ctx.auth.createSession(user.id, req.headers['user-agent']);
+    const { token, expiresAt } = ctx.auth.createSession(user.id, req.headers['user-agent'], req.ip);
     ctx.auth.setCookie(req, reply, token, expiresAt);
     ctx.log.info({ username: user.username }, 'admin account created');
     const me: Me = { id: user.id, username: user.username, isAdmin: true, prefs: getPrefs(ctx, user.id) };

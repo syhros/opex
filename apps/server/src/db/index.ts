@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { ratingAge } from '@opex/shared';
 import * as schema from './schema';
 
 export type DB = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
-function migrationsFolder(): string {
+export function migrationsFolder(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     process.env.MIGRATIONS_DIR,
@@ -29,9 +30,21 @@ export function openDb(file: string): DB {
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
   sqlite.pragma('temp_store = MEMORY');
+  // Age ratings as ages, for per-user limits in SQL (see userAccess).
+  sqlite.function('opex_rating_age', { deterministic: true }, (cert: unknown) => ratingAge(typeof cert === 'string' ? cert : null));
   const db = drizzle(sqlite, { schema }) as DB;
   migrate(db, { migrationsFolder: migrationsFolder() });
   return db;
+}
+
+/** When this opex's newest migration was written (a backup with a later one is from a newer opex). */
+export function latestMigrationAt(): number | null {
+  try {
+    const journal = JSON.parse(fs.readFileSync(path.join(migrationsFolder(), 'meta', '_journal.json'), 'utf8')) as { entries: { when: number }[] };
+    return Math.max(...journal.entries.map((e) => e.when));
+  } catch {
+    return null;
+  }
 }
 
 export { schema };

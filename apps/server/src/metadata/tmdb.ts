@@ -2,6 +2,7 @@
  * TMDB v3 client: api_key or v4 read-token (Bearer) auth, a global token-bucket
  * rate limit (~40 req / 10 s), 429 handling with Retry-After, and timeouts.
  */
+import type { TmdbVideo } from '@opex/shared';
 import type { Logger } from 'pino';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
@@ -351,6 +352,11 @@ export class TmdbClient {
       },
       { signal },
     );
+  }
+  /** A film's videos (trailers, teasers…) in your language, English and no language. */
+  movieVideos(id: number, signal?: AbortSignal) {
+    const l = (this.lang() ?? 'en').split('-')[0];
+    return this.get<{ results?: TmdbVideo[] }>(`/movie/${id}/videos`, { include_video_language: l === 'en' ? 'en,null' : `${l},en,null` }, { signal });
   }
   season(tvId: number, season: number, signal?: AbortSignal) {
     return this.get<TmdbSeason>(`/tv/${tvId}/season/${season}`, { language: this.lang() }, { signal });

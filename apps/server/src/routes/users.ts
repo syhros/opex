@@ -24,6 +24,8 @@ function toDto(ctx: Ctx, u: User): AdminUser {
     username: u.username,
     isAdmin: u.isAdmin,
     libraryIds: u.isAdmin ? null : (u.libraryIds ?? null),
+    maxAge: u.isAdmin ? null : u.maxAge,
+    hideUnrated: !u.isAdmin && u.maxAge !== null && u.hideUnrated,
     createdAt: u.createdAt,
     lastSeenAt: seen?.at ?? null,
   };
@@ -75,6 +77,8 @@ export async function userRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> 
         passwordHash,
         isAdmin: body.isAdmin,
         libraryIds: body.isAdmin ? null : cleanLibraryIds(ctx, body.libraryIds),
+        maxAge: body.isAdmin ? null : body.maxAge,
+        hideUnrated: body.hideUnrated,
       })
       .returning()
       .get();
@@ -99,7 +103,12 @@ export async function userRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> 
     if (body.username !== undefined) patch.username = body.username;
     if (body.isAdmin !== undefined) patch.isAdmin = body.isAdmin;
     if (body.libraryIds !== undefined) patch.libraryIds = cleanLibraryIds(ctx, body.libraryIds);
-    if ((body.isAdmin ?? u.isAdmin) === true) patch.libraryIds = null;
+    if (body.maxAge !== undefined) patch.maxAge = body.maxAge;
+    if (body.hideUnrated !== undefined) patch.hideUnrated = body.hideUnrated;
+    if ((body.isAdmin ?? u.isAdmin) === true) {
+      patch.libraryIds = null;
+      patch.maxAge = null;
+    }
     if (body.password !== undefined) patch.passwordHash = await hashPassword(body.password);
     const updated = ctx.db.transaction((tx) => {
       const row = Object.keys(patch).length ? tx.update(users).set(patch).where(eq(users.id, id)).returning().get() : u;

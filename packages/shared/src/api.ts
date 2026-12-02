@@ -230,6 +230,10 @@ export const createUserSchema = z.object({
   password: z.string().min(8).max(256),
   isAdmin: z.boolean().default(false),
   libraryIds: libraryAccessSchema.default(null),
+  /** The oldest age rating the user may watch (null = no limit). */
+  maxAge: z.number().int().min(0).max(21).nullable().default(null),
+  /** With a limit: also hide titles that have no rating. */
+  hideUnrated: z.boolean().default(false),
 });
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 
@@ -240,6 +244,8 @@ export const updateUserSchema = z
     password: z.string().min(8).max(256),
     isAdmin: z.boolean(),
     libraryIds: libraryAccessSchema,
+    maxAge: z.number().int().min(0).max(21).nullable(),
+    hideUnrated: z.boolean(),
   })
   .partial();
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
@@ -250,6 +256,9 @@ export interface AdminUser {
   isAdmin: boolean;
   /** null = every library (always null for admins). */
   libraryIds: number[] | null;
+  /** The oldest age rating they may watch; null = no limit (always null for admins). */
+  maxAge: number | null;
+  hideUnrated: boolean;
   createdAt: string;
   /** Most recent activity on any of the user's sign-ins, or null if never signed in. */
   lastSeenAt: string | null;
@@ -1061,7 +1070,10 @@ export interface UpdateInfo {
   /** Why the last check failed. */
   error: string | null;
   kind: UpdateInstallKind;
-  install: { state: 'idle' | 'downloading' | 'installing' | 'error'; error: string | null };
+  /** Windows: 'ready' once the new installer is downloaded and checked; it runs when an admin chooses. */
+  install: { state: 'idle' | 'downloading' | 'ready' | 'installing' | 'error'; error: string | null };
+  /** Streams playing now (they stop while opex restarts). */
+  watching: number;
 }
 
 export interface LogEntry {

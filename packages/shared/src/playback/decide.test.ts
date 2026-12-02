@@ -233,6 +233,25 @@ describe('transcode details', () => {
     expect(d.summary).toContain('10-bit HDR');
   });
 
+  it('with tone mapping off, HDR goes out as it is, or as plain 8-bit when it can’t stay HDR', () => {
+    const off = { maxBitrate: null, hw: GPU, toneMapping: false } as const;
+    // H.264 output can't carry HDR: 8-bit, colours untouched, no tone-map filter.
+    const h264 = decidePlayback(chroma, CHROME_DESKTOP_PROFILE, off);
+    expect(h264.video).toMatchObject({ codec: 'h264', toneMap: false, hdr: false });
+    expect(codes(h264)).not.toContain('hdr_tonemap');
+    // An SDR screen that decodes 10-bit HEVC gets the HDR picture copied, not converted.
+    const sdrHevc = { ...IOS_SAFARI_PROFILE, hdr: false };
+    const copied = decidePlayback(chroma, sdrHevc, { ...off, maxBitrate: null });
+    expect(codes(copied)).not.toContain('hdr_tonemap');
+    expect(copied.video?.action).toBe('copy');
+    // A transcode for it stays 10-bit HDR.
+    const hot = { ...chroma, bitrate: 60_000_000 };
+    const kept = decidePlayback(hot, sdrHevc, { ...off, maxBitrate: qualityBitrate('20') });
+    expect(kept.video).toMatchObject({ action: 'transcode', codec: 'hevc', toneMap: false, hdr: true });
+    // On (the default) the same screen gets SDR.
+    expect(decidePlayback(hot, sdrHevc, { maxBitrate: qualityBitrate('20'), hw: GPU }).video).toMatchObject({ toneMap: true, hdr: false });
+  });
+
   it('tone maps an HDR transcode when the device can’t decode 10-bit HEVC, or subtitles are burned in', () => {
     const hot = { ...chroma, bitrate: 60_000_000 };
     const noTen = decidePlayback(hot, { ...IOS_SAFARI_PROFILE, hevcTenBit: false }, { maxBitrate: qualityBitrate('20'), hw: GPU });

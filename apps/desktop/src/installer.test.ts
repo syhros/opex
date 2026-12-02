@@ -85,6 +85,29 @@ describe.skipIf(!windows)('opex Setup', () => {
     expect(exists('StartMenu', 'opex Server.lnk')).toBe(true);
   }, 90_000);
 
+  it('opens the Player again after an update if Setup closed it, and can leave the server off', () => {
+    const note = path.join(sandbox, 'AppData', 'Roaming', 'opex', 'reopen-player');
+    const started = () => fs.readFileSync(path.join(sandbox, 'started.txt'), 'utf8').trim().split(/\r?\n/).filter(Boolean);
+    const setup = build('1.2.0');
+    expect(run(setup)).toBe(0);
+    expect(started()).toEqual(['--server']);
+    // The update keeps the Player unticked, as it was.
+    expect(exists('Desktop', 'opex Player.lnk')).toBe(false);
+
+    fs.writeFileSync(note, new Date().toISOString());
+    expect(run(setup, '/noserver')).toBe(0);
+    expect(started()).toEqual(['(player)']);
+    expect(fs.existsSync(note)).toBe(false);
+
+    // A note from long ago is ignored (and cleared).
+    fs.writeFileSync(note, 'old');
+    const old = new Date(Date.now() - 60 * 60_000);
+    fs.utimesSync(note, old, old);
+    expect(run(setup)).toBe(0);
+    expect(started()).toEqual(['--server']);
+    expect(fs.existsSync(note)).toBe(false);
+  }, 90_000);
+
   it('uninstalls from its own folder, keeping library data unless asked', async () => {
     fs.mkdirSync(path.join(sandbox, 'AppData', 'Roaming', 'opex', 'server'), { recursive: true });
     fs.writeFileSync(path.join(sandbox, 'AppData', 'Roaming', 'opex', 'server', 'opex.db'), '');

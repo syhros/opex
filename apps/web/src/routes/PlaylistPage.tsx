@@ -27,6 +27,7 @@ import {
   Play,
   Plus,
   Search,
+  Pencil,
   Shuffle,
   Split,
   Trash2,
@@ -260,7 +261,9 @@ function Playlist({ playlist }: { playlist: PlaylistDetail }) {
               Shuffle
             </Button>
             <Button
-              variant={editing ? 'primary' : 'ghost'}
+              data-testid="playlist-edit"
+              variant={editing ? 'primary' : undefined}
+              icon={editing ? <Check className="size-4" /> : <Pencil className="size-4" />}
               onClick={() => {
                 if (editing) saveMeta();
                 setEditing((v) => !v);

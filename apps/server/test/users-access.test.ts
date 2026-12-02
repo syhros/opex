@@ -1,7 +1,7 @@
 import { CHROME_DESKTOP_PROFILE, type AdminUser, type HomeResponse, type Library, type PersonDetail, type SearchResponse } from '@opex/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userItemState, users } from '../src/db/schema';
+import { items, userItemState, users } from '../src/db/schema';
 import { rebuildSearchIndex } from '../src/services/search-index';
 import { call, seedBrowseLibrary, type SeededLibrary } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
@@ -152,5 +152,46 @@ describe('per-library access', () => {
   it('admins are never restricted', async () => {
     expect((await call<Library[]>(env, 'GET', '/api/libraries')).body.length).toBe(2);
     expect((await call(env, 'GET', `/api/items/${s.shows.bb}`)).status).toBe(200);
+  });
+});
+
+describe('age limits', () => {
+  const rate = (id: number, certification: string | null) => env.ctx.db.update(items).set({ certification }).where(eq(items.id, id)).run();
+
+  it('hides titles above a user’s age limit everywhere, and their episodes with the show', async () => {
+    rate(s.movies.inception, '12A');
+    rate(s.movies.darkKnight, '15');
+    rate(s.shows.bb, 'TV-MA');
+    rate(s.movies.up, 'U');
+    const u = (await createUser({ username: 'kid', password: 'longenough1', maxAge: 12 })).body;
+    expect(u).toMatchObject({ maxAge: 12, hideUnrated: false });
+    const kid = (await login('kid', 'longenough1')).cookie;
+
+    const ids = (r: { items: { id: number }[] }) => r.items.map((i) => i.id);
+    const libs = (await call<Library[]>(env, 'GET', '/api/libraries', undefined, kid)).body;
+    const all = (await Promise.all(libs.map((l) => call<{ items: { id: number }[] }>(env, 'GET', `/api/libraries/${l.id}/items`, undefined, kid)))).flatMap((r) => ids(r.body));
+    expect(all).toContain(s.movies.inception);
+    expect(all).toContain(s.movies.up);
+    expect(all).toContain(s.movies.amelie); // unrated: shown unless hidden
+    expect(all).not.toContain(s.movies.darkKnight);
+    expect(all).not.toContain(s.shows.bb);
+    expect((await call(env, 'GET', `/api/items/${s.movies.darkKnight}`, undefined, kid)).status).toBe(404);
+    expect((await call(env, 'GET', `/api/items/${s.episodes.bb101}`, undefined, kid)).status).toBe(404);
+    expect((await call(env, 'GET', `/api/items/${s.shows.sev}`, undefined, kid)).status).toBe(200);
+    const search = (await call<SearchResponse>(env, 'GET', '/api/search?q=dark', undefined, kid)).body;
+    expect(JSON.stringify(search)).not.toContain('Dark Knight');
+
+    // Hiding unrated titles too; then lifting the limit.
+    await call(env, 'PATCH', `/api/admin/users/${u.id}`, { hideUnrated: true });
+    expect((await call(env, 'GET', `/api/items/${s.movies.amelie}`, undefined, kid)).status).toBe(404);
+    await call(env, 'PATCH', `/api/admin/users/${u.id}`, { maxAge: null });
+    expect((await call(env, 'GET', `/api/items/${s.movies.darkKnight}`, undefined, kid)).status).toBe(200);
+    expect((await call(env, 'GET', `/api/items/${s.movies.amelie}`, undefined, kid)).status).toBe(200);
+  });
+
+  it('never limits admins', async () => {
+    rate(s.movies.darkKnight, 'R');
+    const u = (await createUser({ username: 'boss', password: 'longenough1', isAdmin: true, maxAge: 7 })).body;
+    expect(u.maxAge).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ export const USER_SECTIONS = [
   { id: 'subtitles', label: 'Subtitles', description: 'How subtitles look, on every device you watch on.' },
   { id: 'appearance', label: 'Appearance', description: 'How opex looks.' },
   { id: 'friends', label: 'Friends', description: 'Friends’ servers you can watch, and how their libraries show.' },
+  { id: 'account', label: 'Account', description: 'Where you’re signed in.' },
   { id: 'experimental', label: 'Experimental', description: 'Features that are still being worked on.' },
 ] as const;
 
@@ -17,6 +18,8 @@ export const SERVER_SECTIONS = [
   { id: 'transcoding', label: 'Transcoding', description: 'Converting video for devices that can’t play a file as it is.' },
   { id: 'opensubtitles', label: 'OpenSubtitles', description: 'Downloading subtitles your files don’t have.' },
   { id: 'remote', label: 'Remote access & security', description: 'Reaching opex away from home, and signing in.' },
+  { id: 'backups', label: 'Backups', description: 'Saved copies of the database, restoring one, and keeping it tidy.' },
+  { id: 'usage', label: 'Usage', description: 'CPU, memory, network and GPU, for this machine and for opex.' },
   { id: 'logs', label: 'Logs', description: 'What the server has been doing.' },
 ] as const;
 
@@ -74,12 +77,16 @@ export const SETTINGS_INDEX: { section: SectionId; title: string; terms?: string
   { section: 'appearance', title: 'Theme', terms: 'dark light' },
   { section: 'friends', title: 'Show friends’ libraries', terms: 'joined separate' },
   { section: 'friends', title: 'Friends’ servers' },
+  { section: 'account', title: 'Signed-in devices', terms: 'sessions sign out log out logout devices phone' },
   { section: 'experimental', title: 'Stream window', terms: 'discord share' },
   { section: 'overview', title: 'Now playing', terms: 'streams watching' },
   { section: 'overview', title: 'Jobs', terms: 'queue thumbnails' },
   { section: 'overview', title: 'Cache', terms: 'disk space' },
   { section: 'overview', title: 'Hardware', terms: 'gpu nvenc benchmark' },
-  { section: 'overview', title: 'Backup', terms: 'export' },
+  { section: 'backups', title: 'Scheduled backups', terms: 'backup export schedule daily weekly keep folder' },
+  { section: 'backups', title: 'Restore a backup', terms: 'restore import undo' },
+  { section: 'backups', title: 'Optimise the database', terms: 'vacuum optimize optimise upkeep maintenance database sqlite' },
+  { section: 'usage', title: 'Usage', terms: 'cpu memory ram network bandwidth gpu load performance charts resources' },
   { section: 'libraries', title: 'Libraries', terms: 'folders add scan' },
   { section: 'overview', title: 'Updates', terms: 'update upgrade new version install automatically check' },
   { section: 'libraries', title: 'Import watch history', terms: 'plex jellyfin emby kodi file csv json watched' },

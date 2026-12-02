@@ -11,6 +11,7 @@ import { LandscapeCard, LandscapeSkeleton, PosterCard, PosterSkeleton } from '@/
 import { PlaylistWideCard } from '@/components/media/Playlist';
 import { Row, RowItem } from '@/components/media/Row';
 import { PullToRefresh } from '@/components/PullToRefresh';
+import { HomeUpdateCard } from '@/components/Updates';
 import { EmptyState, ErrorState } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { Hero, HeroSkeleton } from './Hero';
@@ -33,6 +34,7 @@ export function HomePage() {
       ) : (
         <>
           {home.data.hero.length > 0 ? <Hero items={home.data.hero} /> : <div className="h-[calc(var(--safe-top)+1.5rem)] lg:h-8" />}
+          <HomeUpdateCard />
           {home.data.rows.every((r) => r.items.length === 0 && !(r.playlists?.length)) ? (
             <EmptyState
               icon={<Clapperboard />}

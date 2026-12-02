@@ -1,6 +1,6 @@
 /** Admin → Users: the people who can sign in, what they can see, and their passwords. */
 import { useState, type FormEvent } from 'react';
-import type { AdminUser, Library } from '@opex/shared';
+import { AGE_LIMITS, ageLimitLabel, type AdminUser, type Library } from '@opex/shared';
 import { Pencil, Plus, Shield, Trash2 } from 'lucide-react';
 import { errorMessage } from '@/lib/api';
 import { formatRelative } from '@/lib/format';
@@ -9,7 +9,8 @@ import { useMe } from '@/queries/auth';
 import { useLibraries } from '@/queries/items';
 import { useCreateUser, useDeleteUser, useUpdateUser, useUsers } from '@/queries/users';
 import { Button, IconButton } from '@/components/ui/Button';
-import { Field, Switch } from '@/components/ui/Controls';
+import { DeviceList } from '@/components/DeviceList';
+import { Field, Select, Switch } from '@/components/ui/Controls';
 import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
@@ -60,7 +61,8 @@ export function UsersPanel() {
                   {u.id === me.data?.id ? <span className="text-xs text-fg-2">(you)</span> : null}
                 </p>
                 <p className="truncate text-sm text-fg-2">
-                  {libraryAccessLabel(u.libraryIds, libraries)} · {u.lastSeenAt ? `active ${formatRelative(u.lastSeenAt)}` : 'never signed in'}
+                  {libraryAccessLabel(u.libraryIds, libraries)}
+                  {u.maxAge !== null ? ` · ${ageLimitLabel(u.maxAge)}` : ''} · {u.lastSeenAt ? `active ${formatRelative(u.lastSeenAt)}` : 'never signed in'}
                 </p>
               </div>
               <IconButton label={`Edit ${u.username}`} onClick={() => setEditing(u)}>
@@ -119,6 +121,8 @@ function UserDialog({ user, libraries, isSelf, onClose }: { user: AdminUser | nu
   const [isAdmin, setIsAdmin] = useState(user?.isAdmin ?? false);
   const [allLibraries, setAllLibraries] = useState(user ? user.libraryIds === null : true);
   const [picked, setPicked] = useState<number[]>(user?.libraryIds ?? libraries.map((l) => l.id));
+  const [maxAge, setMaxAge] = useState<number | null>(user?.maxAge ?? null);
+  const [hideUnrated, setHideUnrated] = useState(user?.hideUnrated ?? false);
   const [error, setError] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
 
@@ -134,7 +138,7 @@ function UserDialog({ user, libraries, isSelf, onClose }: { user: AdminUser | nu
       onError: (err: unknown) => setError(errorMessage(err)),
     };
     if (!user) {
-      create.mutate({ username, password, isAdmin, libraryIds }, done);
+      create.mutate({ username, password, isAdmin, libraryIds, maxAge: isAdmin ? null : maxAge, hideUnrated }, done);
       return;
     }
     update.mutate(
@@ -145,6 +149,7 @@ function UserDialog({ user, libraries, isSelf, onClose }: { user: AdminUser | nu
           ...(password ? { password } : {}),
           ...(isAdmin !== user.isAdmin ? { isAdmin } : {}),
           libraryIds,
+          ...(isAdmin ? {} : { maxAge, hideUnrated }),
         },
       },
       done,
@@ -194,6 +199,36 @@ function UserDialog({ user, libraries, isSelf, onClose }: { user: AdminUser | nu
               )
             ) : null}
           </fieldset>
+        ) : null}
+        {!isAdmin ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 font-medium">Age rating</legend>
+            <Field label="Can watch" htmlFor="u-age" hint="Uses each title’s age rating. Films and shows above it are hidden from them everywhere, and can’t be played.">
+              <Select id="u-age" data-testid="user-age-limit" value={maxAge === null ? '' : String(maxAge)} onChange={(e) => setMaxAge(e.target.value === '' ? null : Number(e.target.value))}>
+                <option value="">Anything (no limit)</option>
+                {AGE_LIMITS.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {maxAge !== null ? (
+              <label className="flex items-center justify-between gap-3">
+                <span>
+                  <span className="block text-sm">Also hide titles with no rating</span>
+                  <span className="block text-xs text-fg-2">Home videos and anything TMDB has no rating for.</span>
+                </span>
+                <Switch checked={hideUnrated} onCheckedChange={setHideUnrated} label="Hide unrated titles" />
+              </label>
+            ) : null}
+          </fieldset>
+        ) : null}
+        {user ? (
+          <section className="flex flex-col gap-2">
+            <h3 className="font-medium">Signed-in devices</h3>
+            <DeviceList userId={user.id} compact />
+          </section>
         ) : null}
         {error ? (
           <p className="text-sm text-danger" role="alert">

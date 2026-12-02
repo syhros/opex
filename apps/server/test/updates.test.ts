@@ -92,6 +92,27 @@ describe('updates', () => {
     expect(fs.readFileSync(runs[0]![0]).equals(exe)).toBe(true);
   });
 
+  it('Windows: downloads in the background without installing, then installs at night only when asked to and nobody is watching', async () => {
+    const runs: [string, string[]][] = [];
+    latest = '99.0.2';
+    exe = Buffer.from('fake installer 2');
+    sumsHash = crypto.createHash('sha256').update(exe).digest('hex');
+    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]));
+    await svc.check();
+    const ready = await svc.prepare();
+    expect(ready.install).toEqual({ state: 'ready', error: null });
+    expect(ready.watching).toBe(0);
+    expect(runs).toHaveLength(0);
+    // Off by default: nothing happens at night.
+    expect(await svc.maybeInstallAtNight(new Date(2026, 11, 2, 3, 0))).toBe(false);
+    env.ctx.settings.update({ autoUpdate: true });
+    expect(await svc.maybeInstallAtNight(new Date(2026, 11, 2, 14, 0))).toBe(false); // daytime
+    expect(runs).toHaveLength(0);
+    expect(await svc.maybeInstallAtNight(new Date(2026, 11, 2, 3, 0))).toBe(true);
+    expect(runs).toHaveLength(1);
+    env.ctx.settings.update({ autoUpdate: false });
+  });
+
   it('refuses an installer whose hash doesn’t match', async () => {
     const runs: unknown[] = [];
     latest = '99.0.1';

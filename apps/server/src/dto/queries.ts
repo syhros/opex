@@ -327,15 +327,48 @@ export function librarySql(alias: string, allowed: number[] | null): { sql: stri
   return { sql: ` AND ${alias}.library_id IN ${IN_IDS}`, args: [idsJson(allowed)] };
 }
 
+/** What a user may see: their libraries and, if an admin set one, an age-rating limit. */
+export interface Access {
+  libraries: number[] | null;
+  /** The oldest rating (as an age) they may watch; null = no limit. */
+  maxAge: number | null;
+  hideUnrated: boolean;
+}
+
+export function userAccess(ctx: DbCtx, userId: number): Access {
+  const u = row<{ isAdmin: number; maxAge: number | null; hideUnrated: number }>(
+    ctx,
+    'SELECT is_admin AS isAdmin, max_age AS maxAge, hide_unrated AS hideUnrated FROM users WHERE id = ?',
+    userId,
+  );
+  const limited = !!u && !u.isAdmin && u.maxAge !== null;
+  return { libraries: allowedLibraryIds(ctx, userId), maxAge: limited ? u.maxAge : null, hideUnrated: limited && !!u.hideUnrated };
+}
+
+/** Is the item's rating (a season's or episode's is its show's) within the user's limit? */
+export function ratingSql(alias: string, access: Pick<Access, 'maxAge' | 'hideUnrated'>): { sql: string; args: unknown[] } {
+  if (access.maxAge === null) return { sql: '', args: [] };
+  const cert = `COALESCE(${alias}.certification, (SELECT rp.certification FROM items rp WHERE rp.id = COALESCE(${alias}.show_id, ${alias}.parent_id)))`;
+  const unrated = access.hideUnrated ? '' : ` OR opex_rating_age(${cert}) IS NULL`;
+  return { sql: ` AND (opex_rating_age(${cert}) <= ?${unrated})`, args: [access.maxAge] };
+}
+
+/** Both: the user's libraries and their age limit. */
+export function accessSql(alias: string, access: Access): { sql: string; args: unknown[] } {
+  const lib = librarySql(alias, access.libraries);
+  const rating = ratingSql(alias, access);
+  return { sql: lib.sql + rating.sql, args: [...lib.args, ...rating.args] };
+}
+
 export function canAccessLibrary(ctx: DbCtx, userId: number, libraryId: number): boolean {
   const allowed = allowedLibraryIds(ctx, userId);
   return allowed === null || allowed.includes(libraryId);
 }
 
-/** The item exists and is in one of the user's libraries (no availability check). */
+/** The item exists, is in one of the user's libraries and within their age limit (no availability check). */
 export function canAccessItem(ctx: DbCtx, userId: number, itemId: number): boolean {
-  const lib = librarySql('i', allowedLibraryIds(ctx, userId));
-  return !!row(ctx, `SELECT 1 FROM items i WHERE i.id = ?${lib.sql}`, itemId, ...lib.args);
+  const access = accessSql('i', userAccess(ctx, userId));
+  return !!row(ctx, `SELECT 1 FROM items i WHERE i.id = ?${access.sql}`, itemId, ...access.args);
 }
 
 /**
@@ -346,7 +379,7 @@ export function canAccessItem(ctx: DbCtx, userId: number, itemId: number): boole
 export function filterVisible(ctx: DbCtx, userId: number, ids: Iterable<number>): Set<number> {
   const list = [...new Set(ids)];
   if (!list.length) return new Set();
-  const lib = librarySql('i', allowedLibraryIds(ctx, userId));
+  const lib = accessSql('i', userAccess(ctx, userId));
   const r = rows<{ id: number }>(
     ctx,
     `SELECT i.id FROM items i

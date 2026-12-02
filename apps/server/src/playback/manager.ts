@@ -52,7 +52,7 @@ import { sliceVtt } from './subtitles';
 import { extractKeyframes } from './keyframes';
 import { Transcoder } from './transcoder';
 import { playlistResumePosition } from '../services/playlists';
-import { canAccessLibrary } from '../dto/queries';
+import { canAccessItem } from '../dto/queries';
 import { cacheRoot } from '../services/storage';
 import { timingsFor } from '../services/subtitleTiming';
 
@@ -196,6 +196,13 @@ export class PlaybackManager {
     s.lastActivity = Date.now();
   }
 
+  /** How many are watching now (a session fetched video in the last minute). */
+  watchingCount(now = Date.now()): number {
+    let n = 0;
+    for (const s of this.sessions.values()) if (now - s.lastActivity < 60_000) n++;
+    return n;
+  }
+
   /** Someone is watching: a session fetched video in the last minute. */
   isBusy(now = Date.now()): boolean {
     for (const s of this.sessions.values()) if (now - s.lastActivity < 60_000) return true;
@@ -275,7 +282,7 @@ export class PlaybackManager {
     opts: { viewer?: string; localNetwork?: boolean } = {},
   ): Promise<PlaybackSession> {
     const item = this.ctx.db.select().from(items).where(eq(items.id, input.itemId)).get();
-    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     const file = this.pickFile(item, input.fileId);
     this.assertInLibrary(file);
@@ -331,6 +338,7 @@ export class PlaybackManager {
       subtitleStreamId: subtitle?.id ?? null,
       hw: this.ctx.hw.caps(),
       hwEnabled: settings.hardwareAcceleration,
+      toneMapping: settings.hdrToneMapping,
     });
 
     const superseded = this.supersededBy(user.id, input.deviceId, input.replaceSessionId);

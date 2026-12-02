@@ -19,7 +19,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> 
         ctx.log.warn({ username: body.username, ip: req.ip }, 'failed login');
         throw new HttpError(401, 'invalid_credentials', 'Wrong username or password');
       }
-      const { token, expiresAt } = ctx.auth.createSession(user.id, req.headers['user-agent']);
+      const { token, expiresAt } = ctx.auth.createSession(user.id, req.headers['user-agent'], req.ip);
       ctx.auth.setCookie(req, reply, token, expiresAt);
       const me: Me = { id: user.id, username: user.username, isAdmin: user.isAdmin, prefs: getPrefs(ctx, user.id) };
       return me;

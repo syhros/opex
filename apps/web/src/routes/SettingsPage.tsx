@@ -5,18 +5,20 @@
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Download, LogOut, Search } from 'lucide-react';
+import { LogOut, Search } from 'lucide-react';
 import { QUALITY_OPTIONS, languageName, type UserPrefs } from '@opex/shared';
 import { cn } from '@/lib/cn';
 import { useDocumentTitle } from '@/lib/hooks';
+import { useServerVersion } from '@/lib/version';
 import { cueLift, cuePreviewStyle, cueScale } from '@/lib/subtitles';
 import { toast } from '@/lib/toast';
 import { SubtitleStyleControls } from '@/components/SubtitleStyleControls';
 import { InstallCard } from '@/components/InstallApp';
+import { DeviceList } from '@/components/DeviceList';
 import { DownloadsCard } from '@/components/offline/OfflineControls';
 import { useLogout, useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
 import { useAttention } from '@/queries/admin';
-import { Button, buttonClass } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
 import { Segmented, Select, SettingRow, Switch, chipClass } from '@/components/ui/Controls';
 import { SaveBar, SettingCells, SettingsSection } from '@/components/ui/Settings';
 import { Skeleton } from '@/components/ui/States';
@@ -63,11 +65,6 @@ export function SettingsPage() {
               <h1 className="text-2xl font-bold lg:text-3xl">{meta.label}</h1>
               <p className="mt-1 text-sm text-fg-2">{meta.description}</p>
             </div>
-            {section === 'overview' ? (
-              <a href="/api/admin/backup" download className={buttonClass({ size: 'sm' })}>
-                <Download className="size-4" /> Backup
-              </a>
-            ) : null}
           </header>
           <InstallCard className="mb-6 lg:hidden" />
           {section === 'playback' ? <DownloadsCard className="mb-6" /> : null}
@@ -79,6 +76,7 @@ export function SettingsPage() {
             <UserSection id={section} />
           )}
           {!server ? <SignOut className="mt-8 lg:hidden" /> : null}
+          <VersionLine className="mt-4 lg:hidden" />
           <div className="pb-8" />
           {isAdmin ? <DraftSaveBar /> : null}
         </div>
@@ -360,6 +358,7 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
       )}
       <div className="mt-auto hidden pt-2 lg:block">
         <SignOut />
+        <VersionLine className="mt-3" />
       </div>
     </nav>
   );
@@ -372,6 +371,17 @@ function AttentionCount() {
     <span className="grid h-5 min-w-5 place-items-center rounded-pill bg-accent px-1.5 text-xs font-bold text-accent-fg">
       {n > 99 ? '99+' : n}
     </span>
+  );
+}
+
+/** "opex 1.0.4": which version this server runs. */
+function VersionLine({ className }: { className?: string }) {
+  const version = useServerVersion();
+  if (!version) return null;
+  return (
+    <p className={cn('text-center text-xs text-fg-3', className)} data-testid="opex-version">
+      opex {version}
+    </p>
   );
 }
 
@@ -554,6 +564,16 @@ function UserSection({ id }: { id: UserSectionId }) {
             <FriendsTab />
           </SettingsSection>
         </>
+      );
+    case 'account':
+      return (
+        <SettingsSection
+          title="Signed-in devices"
+          description="Everywhere you’re signed in to opex. Sign out a phone you’ve lost or a computer you’ve stopped using: it has to sign in again."
+          bare
+        >
+          <DeviceList />
+        </SettingsSection>
       );
     case 'experimental':
       return (

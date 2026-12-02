@@ -68,6 +68,12 @@ export interface PlaybackRequest {
   hw: HwCapabilities;
   /** Admin toggle: allow hardware acceleration. */
   hwEnabled?: boolean;
+  /**
+   * Admin toggle (default on): convert HDR to SDR for screens that can't show HDR. Off: HDR is
+   * sent as it is (washed out on SDR screens), or as plain 8-bit when the stream can't stay HDR.
+   * Dolby Vision profile 5 is always converted: it has no picture to fall back on.
+   */
+  toneMapping?: boolean;
 }
 
 export interface VideoPlan {
@@ -170,6 +176,7 @@ function checkVideo(
   v: ProbedStream,
   profile: CapabilityProfile,
   maxHeightForCopy: number,
+  toneMapping = true,
 ): VideoCheck {
   const reasons: Reason[] = [];
   let toneMap = false;
@@ -227,7 +234,7 @@ function checkVideo(
         affects: 'video',
         message: 'Dolby Vision profile 5 has no fallback layer; converting to SDR',
       });
-    } else if (!profile.hdr) {
+    } else if (!profile.hdr && toneMapping) {
       toneMap = true;
       reasons.push({
         code: 'hdr_tonemap',
@@ -340,7 +347,8 @@ export function decidePlayback(
   }
 
   // ── Video ─────────────────────────────────────────────────────────────
-  const vCheck = checkVideo(video, profile, copyHeightCap);
+  const toneMapping = req.toneMapping !== false;
+  const vCheck = checkVideo(video, profile, copyHeightCap, toneMapping);
   const videoReasons = [...vCheck.reasons];
   if (!bitrateOk) {
     videoReasons.push({
@@ -522,8 +530,8 @@ export function decidePlayback(
   // A transcode keeps HDR only as 10-bit HEVC (8-bit PQ bands badly), and not when subtitles
   // are burned in (their SDR white would be drawn at full HDR brightness).
   const burning = subtitle.delivery === 'burn';
-  const toneMap =
-    isHdr(video) && (vCheck.toneMap || !profile.hdr || outCodec === 'h264' || !profile.hevcTenBit || burning);
+  const cantStayHdr = outCodec === 'h264' || !profile.hevcTenBit || burning;
+  const toneMap = isHdr(video) && (vCheck.toneMap || (toneMapping && (!profile.hdr || cantStayHdr)));
   if (toneMap && !videoReasons.some((r) => r.code === 'hdr_tonemap' || r.code === 'dolby_vision')) {
     videoReasons.push({
       code: 'hdr_tonemap',
@@ -536,7 +544,8 @@ export function decidePlayback(
             : '10-bit HEVC isn’t supported by this device; tone mapping to SDR',
     });
   }
-  const keepHdr = isHdr(video) && !toneMap;
+  // Tone mapping off and the stream can't stay HDR: plain 8-bit, colours as they are.
+  const keepHdr = isHdr(video) && !toneMap && !cantStayHdr && (profile.hdr || !toneMapping);
   const srcCodec = profileVideoCodec(video.codec);
   const hwEncode = hwEnabled && (outCodec === 'hevc' ? req.hw.encoders.hevc : req.hw.encoders.h264);
   const hwDecode =

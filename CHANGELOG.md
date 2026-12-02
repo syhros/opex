@@ -4,6 +4,44 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.5]
+
+### Updates
+- New versions download by themselves in the background and never close the player. When one is
+  ready, Home says so: Restart and update closes opex, updates it and opens it again (warning first
+  if someone is watching). "Install updates automatically" now means at night (2–5am), when nobody
+  is watching.
+- The desktop app updates itself, for everyone who has it, admin or not: it checks GitHub every few
+  hours, downloads and checks the new version, and offers Restart and update on Home. The Player
+  opens again afterwards.
+- After an update, a card at the bottom right says what version you're on, with a What's new button
+  for the release notes since the version you last saw.
+
+### Added
+- Watch trailer on films (library, Discover and watchlist pages), played inside opex.
+- Signed-in devices (Settings, Account): each sign-in with its device, place and last use, and a way
+  to sign out of the others. Admins see and end any user's sign-ins from Users.
+- Backups (a new Server section): scheduled backups (daily or weekly, how many to keep, which
+  folder), Back up now, download, delete, and Restore, from a saved backup or an uploaded file. A
+  restore saves the current database first, then opex restarts on the restored copy. The database
+  is tidied once a week (old sign-ins and jobs cleared, optimised, compacted when worth it), or on
+  demand with Optimise now.
+- Usage (a new Server section): CPU, memory, network and GPU for the machine and for opex (the
+  server plus the ffmpeg it runs), from the last 15 minutes (every 10 seconds, live) to 7 days.
+  Each chart shows the average over the range. opex's GPU share counts only its own transcodes,
+  not other apps using the card (such as OBS). GPU needs an NVIDIA card, or AMD on Linux.
+- Age rating limit per user (Settings, Users, Edit): titles rated above it are hidden everywhere
+  and can't be played, optionally with unrated titles too. Discover search for them only lists
+  what's already in their libraries.
+- HDR tone mapping can be turned off, and its algorithm chosen (Settings, Transcoding).
+
+### Changed
+- On a playlist, Edit is a button next to Shuffle and From the start.
+- Settings, Backups: the schedule (Back up, On, At, Keep) sits on one row, and the backup folder
+  is shown under the status line.
+- Settings, Transcoding: Encoding is laid out two by two (acceleration and preset, tone mapping
+  and its algorithm).
+
 ## [1.0.4]
 
 ### Fixed

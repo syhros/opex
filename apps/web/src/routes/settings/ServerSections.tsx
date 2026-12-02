@@ -19,6 +19,8 @@ import { SharingPanel } from '@/routes/admin/SharingPanel';
 import { StorageSection } from '@/routes/admin/StorageSection';
 import { UsersPanel } from '@/routes/admin/UsersPanel';
 import { UpdatesSection } from '@/components/Updates';
+import { BackupsSection } from '@/routes/admin/BackupsSection';
+import { UsageSection } from '@/routes/admin/UsageSection';
 import { useServerDraft, type ServerDraft } from './serverDraft';
 import type { ServerSectionId } from './sections';
 
@@ -62,6 +64,10 @@ export function ServerSection({ id }: { id: ServerSectionId }) {
       return <WithDraft render={(d) => <OpenSubtitles d={d} />} />;
     case 'remote':
       return <WithDraft render={(d) => <RemoteSecurity d={d} />} />;
+    case 'backups':
+      return <WithDraft render={(d) => <BackupsSection d={d} />} />;
+    case 'usage':
+      return <UsageSection />;
     case 'logs':
       return (
         <SettingsSection title="Server log" description="Newest at the bottom. Pick a level to see less, or filter by any word." bare>
@@ -86,14 +92,14 @@ function Transcoding({ d }: { d: ServerDraft }) {
         title="Encoding"
         description="How opex converts a video when a device can’t play the file as it is."
       >
-        <SettingRow title="Hardware acceleration" description="Uses the graphics card (NVENC/NVDEC), falling back to the CPU.">
-          <Switch
-            label="Hardware acceleration"
-            checked={s.hardwareAcceleration}
-            onCheckedChange={(v) => set('hardwareAcceleration', v)}
-          />
-        </SettingRow>
         <SettingCells>
+          <SettingRow title="Hardware acceleration" description="Uses the graphics card (NVENC/NVDEC), falling back to the CPU.">
+            <Switch
+              label="Hardware acceleration"
+              checked={s.hardwareAcceleration}
+              onCheckedChange={(v) => set('hardwareAcceleration', v)}
+            />
+          </SettingRow>
           <SettingRow title="Encoder preset" description="Speed or quality." htmlFor="st-preset">
             <Select
               id="st-preset"
@@ -106,17 +112,34 @@ function Transcoding({ d }: { d: ServerDraft }) {
               <option value="quality">Quality</option>
             </Select>
           </SettingRow>
-          <SettingRow title="Tone mapping" description="HDR shown on SDR screens." htmlFor="st-tm">
+        </SettingCells>
+        <SettingCells>
+          <SettingRow
+            title="Enable HDR tone mapping"
+            description={
+              s.hdrToneMapping
+                ? 'Converts HDR to SDR for screens that can’t show HDR, so colours and brightness look right.'
+                : 'Off: HDR is sent as it is. Right on HDR screens, washed out on normal ones. Downloads are still converted.'
+            }
+            htmlFor="st-hdr-tm"
+          >
+            <Switch id="st-hdr-tm" label="Enable HDR tone mapping" checked={s.hdrToneMapping} onCheckedChange={(v) => set('hdrToneMapping', v)} />
+          </SettingRow>
+          <SettingRow title="Tone-mapping algorithm" description="How bright HDR is squeezed into SDR. BT.2390 suits most films." htmlFor="st-tm">
             <Select
               id="st-tm"
               value={s.toneMapping}
+              disabled={!s.hdrToneMapping}
               onChange={(e) => set('toneMapping', e.target.value as ServerSettings['toneMapping'])}
               className="w-36"
             >
               <option value="bt2390">BT.2390</option>
               <option value="hable">Hable</option>
-              <option value="reinhard">Reinhard</option>
               <option value="mobius">Möbius</option>
+              <option value="reinhard">Reinhard</option>
+              <option value="linear">Linear</option>
+              <option value="gamma">Gamma</option>
+              <option value="clip">Clip</option>
             </Select>
           </SettingRow>
         </SettingCells>

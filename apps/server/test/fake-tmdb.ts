@@ -98,6 +98,12 @@ export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token']): 
       if (!auth || !validKeys.includes(auth)) return send(401, { status_code: 7, status_message: 'Invalid API key' });
       let m: RegExpExecArray | null;
       if (p === '/authentication') return send(200, { success: true });
+      if ((m = /^\/movie\/(\d+)\/videos$/.exec(p))) {
+        const id = Number(m[1]);
+        const v = (type: string, key: string, lang = 'en', official = true) => ({ iso_639_1: lang, iso_3166_1: 'US', name: `${type} ${key}`, key, site: 'YouTube', size: 1080, type, official, published_at: '2024-01-01T00:00:00.000Z', id: key });
+        // Orbit has a teaser, an unofficial trailer and the official one; the others have none.
+        return send(200, { id, results: id === 900003 ? [v('Teaser', 'teaser1'), v('Trailer', 'fanmade', 'en', false), v('Trailer', 'official1')] : [] });
+      }
       if (p === '/search/movie') {
         const q = norm(url.searchParams.get('query') ?? '');
         const year = Number(url.searchParams.get('year')) || null;

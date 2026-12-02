@@ -1,6 +1,8 @@
 import { PlexService } from './services/plex';
 import { ImportService } from './services/imports';
 import { UpdateService } from './services/updates';
+import { BackupService, applyStagedRestore } from './services/backups';
+import { UsageService } from './services/usage';
 import fs from 'node:fs';
 import { buildApp } from './app';
 import { AuthService } from './auth/auth';
@@ -26,6 +28,8 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.mkdirSync(config.cacheDir, { recursive: true });
   const { logger, ring } = createLogger(config.logLevel, config.env === 'development' && process.stdout.isTTY);
+  // A restore staged before the restart goes in place before the database opens.
+  if (config.dbPath !== ':memory:') applyStagedRestore(config.dbPath, logger);
   const db = openDb(config.dbPath);
   const events = new EventBus();
   const settings = new SettingsService(db, config.tmdbApiKey);
@@ -53,10 +57,14 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   partial.imports = new ImportService(partial);
   partial.updates = new UpdateService(partial);
   partial.party = new PartyService(partial);
+  partial.backups = new BackupService(partial);
+  partial.usage = new UsageService(partial);
   partial.offline = new OfflineService(partial);
   registerSubtitleSync(partial);
   return partial;
 }
+
+export const RESTART_EXIT_CODE = 75;
 
 export async function start(): Promise<void> {
   const ctx = await createContext();
@@ -71,11 +79,14 @@ export async function start(): Promise<void> {
     ctx.downloads.start();
     ctx.offline.start();
     ctx.updates.start();
+    ctx.backups.start();
+    ctx.usage.start();
     // Watchlisted titles that reached a library while opex wasn't looking.
     const adopted = adoptWantedTitles(ctx);
     if (adopted) ctx.log.info({ adopted }, 'watchlisted titles now in the library');
     void ctx.hw.probe().catch((err: unknown) => ctx.log.warn({ err }, 'hardware probe failed'));
   }
+  ctx.usage.watch(app.server);
   await app.listen({ host: ctx.config.host, port: ctx.config.port });
   // How friends' servers reach this one (Tailscale Funnel or a router port), if set up.
   void ctx.sharing.start();
@@ -85,10 +96,12 @@ export async function start(): Promise<void> {
   );
 
   let closing = false;
-  const shutdown = async (signal: string) => {
+  const shutdown = async (signal: string, code = 0) => {
     if (closing) return;
     closing = true;
     ctx.log.info({ signal }, 'shutting down');
+    ctx.backups.stop();
+    ctx.usage.stop();
     await ctx.playback.stop();
     ctx.offline.stop();
     ctx.updates.stop();
@@ -99,8 +112,11 @@ export async function start(): Promise<void> {
     await ctx.jobs.stop();
     await app.close();
     ctx.db.$client.close();
-    process.exit(0);
+    process.exit(code);
   };
+  // Exit code 75 asks whatever runs opex to start it again: the desktop tray does, as do
+  // Docker (restart: unless-stopped) and the systemd unit (Restart=on-failure).
+  ctx.requestRestart = () => void shutdown('restart', RESTART_EXIT_CODE);
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   // Windows can't deliver SIGTERM to a child process, so the desktop tray that runs the server

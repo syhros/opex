@@ -13,7 +13,8 @@ import { Button } from './Button';
 export const PAGE_WIDTH = 'mx-auto w-full max-w-7xl page-gutter';
 
 /** The card the settings of a section sit in. */
-export const SETTINGS_CARD = 'min-w-0 divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1 px-4';
+/** self-start: a card as tall as its content, not stretched to a longer description beside it (cell dividers stopped short). */
+export const SETTINGS_CARD = 'min-w-0 self-start divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1 px-4';
 
 export function SettingsSection({
   title,

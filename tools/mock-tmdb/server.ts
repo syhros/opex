@@ -272,6 +272,13 @@ function releaseDates(m: MovieSeed): Json {
   };
 }
 
+/** Every other film has a trailer (and a teaser); the rest have none. The key is a real public YouTube video. */
+function movieVideos(id: number): Json[] {
+  if (id % 2 === 0) return [];
+  const v = (type: string, name: string, key: string) => ({ iso_639_1: 'en', iso_3166_1: 'US', name, key, site: 'YouTube', size: 1080, type, official: true, published_at: '2024-01-01T00:00:00.000Z', id: `${id}${type}` });
+  return [v('Teaser', 'Teaser', 'YE7VzlLtp-4'), v('Trailer', 'Official Trailer', 'aqz-KE-bpKQ')];
+}
+
 function movieExternalIds(m: MovieSeed): Json {
   return {
     imdb_id: imdbForMovie(m.id),
@@ -729,7 +736,7 @@ function routeApi(p: string, q: URLSearchParams, req: http.IncomingMessage): Jso
       q,
     );
   }
-  if ((m = /^\/3\/movie\/(\d+)(?:\/(credits|images|release_dates|external_ids))?$/.exec(p))) {
+  if ((m = /^\/3\/movie\/(\d+)(?:\/(credits|images|release_dates|external_ids|videos))?$/.exec(p))) {
     const movie = moviesById.get(Number(m[1]));
     if (!movie) throw notFound();
     switch (m[2]) {
@@ -741,6 +748,8 @@ function routeApi(p: string, q: URLSearchParams, req: http.IncomingMessage): Jso
         return { id: movie.id, ...releaseDates(movie) };
       case 'external_ids':
         return { id: movie.id, ...movieExternalIds(movie) };
+      case 'videos':
+        return { id: movie.id, results: movieVideos(movie.id) };
       default:
         return movieDetail(movie, q);
     }

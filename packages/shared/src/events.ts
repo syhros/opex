@@ -23,7 +23,7 @@ export type ServerEvent =
   | { type: 'stream-ended'; sessionId: string; reason: string }
   | { type: 'download'; download: DownloadInfo }
   | { type: 'download-removed'; id: number }
-  | { type: 'update'; state: 'downloading' | 'installing' | 'error'; version: string }
+  | { type: 'update'; state: 'downloading' | 'ready' | 'installing' | 'error'; version: string }
   /** Watch together: the room changed (null: it closed). */
   | { type: 'party'; code: string; state: PartyState | null }
   | { type: 'hello'; serverTime: string };

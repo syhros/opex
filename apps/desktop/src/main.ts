@@ -30,6 +30,8 @@ import { Mpv } from './mpv';
 import { PlayerController } from './player';
 import { createVideoHost, hwndOf, keepMpvOnTop, setSquareCorners, type VideoHost } from './win32';
 import { isLocalServer, launchServerTray, serverHealthy, waitForServer } from './server';
+import { loadServerSettings } from './server-host';
+import { DesktopUpdater } from './updater';
 
 const DEV = process.argv.includes('--dev') || !app.isPackaged;
 const START_HIDDEN = process.argv.includes('--hidden');
@@ -53,6 +55,32 @@ app.setAppUserModelId('com.opex.desktop');
 
 const config = new ConfigStore(path.join(app.getPath('userData'), 'settings.json'));
 let mainWin: BrowserWindow | null = null;
+
+/** Setup opens the Player again after an update when it finds this (see installer/Setup.cs). */
+const REOPEN_NOTE = path.join(app.getPath('appData'), 'opex', 'reopen-player');
+function leaveReopenNote() {
+  try {
+    fs.mkdirSync(path.dirname(REOPEN_NOTE), { recursive: true });
+    fs.writeFileSync(REOPEN_NOTE, new Date().toISOString());
+  } catch {
+    /* only means the Player stays closed after the update */
+  }
+}
+
+// The Player updating itself (installed Windows copies; OPEX_UPDATE_API points a dev build at a test server).
+const UPDATES_ON = process.platform === 'win32' && (app.isPackaged || !!process.env.OPEX_UPDATE_API);
+const updater = new DesktopUpdater({
+  current: app.getVersion(),
+  dir: path.join(app.getPath('userData'), 'updates'),
+  reopenNote: REOPEN_NOTE,
+  localServerRunning: async () => {
+    const s = loadServerSettings(path.join(app.getPath('appData'), 'opex', 'tray', 'server-settings.json'));
+    return serverHealthy(`http://127.0.0.1:${s.port}`, 1500);
+  },
+  onChange: (u) => {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('update:changed', u);
+  },
+});
 let videoWin: VideoSurface | null = null;
 let settingsWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -695,6 +723,12 @@ function validStyle(s: unknown): NativeSubtitleStyle | undefined {
 }
 
 function registerIpc() {
+  ipcMain.handle('update:status', (e) => (fromMain(e) ? updater.status() : null));
+  ipcMain.handle('update:check', async (e) => (fromMain(e) ? (UPDATES_ON ? updater.check() : updater.status()) : null));
+  ipcMain.handle('update:install', async (e) => {
+    if (!fromMain(e) || !UPDATES_ON) return;
+    await updater.install();
+  });
   ipcMain.handle('native:player-version', async (e) => {
     if (!fromMain(e)) return null;
     const exe = mpvExe();
@@ -943,7 +977,12 @@ function createTray() {
 
 // ── lifecycle ────────────────────────────────────────────────────────────
 
-app.on('second-instance', (_e, argv) => (argv.includes('--quit') ? app.quit() : showMain()));
+app.on('second-instance', (_e, argv) => {
+  if (!argv.includes('--quit')) return showMain();
+  // The installer is closing opex to update it: open the Player again afterwards if it's showing.
+  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) leaveReopenNote();
+  app.quit();
+});
 
 app.on('before-quit', () => {
   quitting = true;
@@ -971,5 +1010,6 @@ if (RUNS) void app.whenReady().then(async () => {
   setInterval(pollCaptions, 120);
   if (!START_HIDDEN) mainWin.once('ready-to-show', () => mainWin?.show());
   showConnectPage('connecting');
+  if (UPDATES_ON) updater.start();
   await connect();
 });

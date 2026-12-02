@@ -11,7 +11,7 @@ import { typingTarget, useDesktopFullScreen } from '@/lib/desktopWindow';
 import { Logo } from './Logo';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { InstallBanner } from '@/components/InstallApp';
-import { UpdateBanner } from '@/components/Updates';
+import { WhatsNew } from '@/components/WhatsNew';
 
 const ProfileMenu = lazy(() => import('./ProfileMenu').then((m) => ({ default: m.ProfileMenu })));
 
@@ -56,7 +56,7 @@ export function AppShell() {
       </main>
       <TabBar />
       <InstallBanner />
-      <UpdateBanner />
+      <WhatsNew />
     </div>
   );
 }

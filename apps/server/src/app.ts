@@ -13,6 +13,9 @@ import { COOKIE_NAME, HttpError } from './auth/auth';
 import type { Ctx } from './context';
 import { adminRoutes } from './routes/admin';
 import { userRoutes } from './routes/users';
+import { sessionRoutes } from './routes/sessions';
+import { backupRoutes } from './routes/backups';
+import { usageRoutes } from './routes/usage';
 import { federationRoutes } from './routes/federation';
 import { plexRoutes } from './routes/plex';
 import { partyRoutes } from './routes/party';
@@ -100,7 +103,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
 
   app.addHook('onRequest', async (req) => {
     const token = req.cookies[COOKIE_NAME];
-    req.user = token ? ctx.auth.userForToken(token) : null;
+    req.user = token ? ctx.auth.userForToken(token, req.ip) : null;
     if (!req.user) req.user = ctx.auth.userForTailscale(req);
     // A linked friend's server: its token, plus which of its people is asking.
     const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1];
@@ -214,6 +217,9 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
       await metadataRoutes(api, ctx);
       await adminRoutes(api, ctx);
       await userRoutes(api, ctx);
+      await sessionRoutes(api, ctx);
+      await backupRoutes(api, ctx);
+      await usageRoutes(api, ctx);
       await federationRoutes(api, ctx);
       await plexRoutes(api, ctx);
       await partyRoutes(api, ctx);

@@ -3,7 +3,7 @@
  * wanted titles that aren't in a library yet. When a wanted title turns up in a library
  * (same TMDB id), entries link to it.
  */
-import { wantedInputSchema, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type WantedEntry } from '@opex/shared';
+import { pickTrailer, ratingAllowed, wantedInputSchema, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -14,27 +14,35 @@ import { adoptWantedTitles } from '../services/watchlist';
 import { normalizeTitleKey } from '../library/parser';
 import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity } from '../metadata/matcher';
 import { getTmdb, tmdbHttpError, type TmdbCredits } from '../metadata/tmdb';
-import { allowedLibraryIds } from '../dto/queries';
+import { userAccess } from '../dto/queries';
 
 const yearOf = (d: string | null | undefined): number | null => {
   const y = d ? Number(d.slice(0, 4)) : NaN;
   return Number.isFinite(y) && y > 1800 ? y : null;
 };
 
-/** Library items by TMDB id per kind (top-level movies/shows only), in the user's libraries. */
+/** Library items by TMDB id per kind (top-level movies/shows only), in the user's libraries and age limit. */
 function libraryIds(ctx: Ctx, userId: number, kind: 'movie' | 'show', tmdbIds: number[]): Map<number, number> {
   if (!tmdbIds.length) return new Map();
-  const allowed = allowedLibraryIds(ctx, userId);
+  const access = userAccess(ctx, userId);
+  const allowed = access.libraries;
   const rows = ctx.db
-    .select({ id: items.id, tmdbId: items.tmdbId, libraryId: items.libraryId })
+    .select({ id: items.id, tmdbId: items.tmdbId, libraryId: items.libraryId, certification: items.certification })
     .from(items)
     .where(and(eq(items.kind, kind), isNotNull(items.tmdbId), inArray(items.tmdbId, tmdbIds)))
     .orderBy(items.id)
     .all()
-    .filter((r) => allowed === null || allowed.includes(r.libraryId));
+    .filter((r) => (allowed === null || allowed.includes(r.libraryId)) && ratingAllowed(r.certification, access.maxAge, access.hideUnrated));
   const out = new Map<number, number>();
   for (const r of rows) if (r.tmdbId && !out.has(r.tmdbId)) out.set(r.tmdbId, r.id);
   return out;
+}
+
+const trailerCaches = new WeakMap<Ctx, Map<string, { at: number; trailer: Trailer }>>();
+function trailerCache(ctx: Ctx): Map<string, { at: number; trailer: Trailer }> {
+  let c = trailerCaches.get(ctx);
+  if (!c) trailerCaches.set(ctx, (c = new Map()));
+  return c;
 }
 
 export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
@@ -83,8 +91,31 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // keep titles that contain the search, unless that leaves almost nothing.
     const key = normalizeTitleKey(q);
     const relevant = list.filter((x) => normalizeTitleKey(x.title).includes(key) || titleSimilarity(q, x.title) >= 0.5);
-    const shown = (relevant.length >= 3 ? relevant : list.slice(0, 6)).slice(0, 12);
+    let shown = (relevant.length >= 3 ? relevant : list.slice(0, 6)).slice(0, 12);
+    // Someone with an age limit searches only what's already here for them: TMDB's search
+    // results don't carry a rating to check.
+    if (userAccess(ctx, user.id).maxAge !== null) shown = relevant.filter((x) => inLib[x.kind].has(x.tmdbId)).slice(0, 12);
     return shown.map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib[x.kind].get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
+  });
+
+  // A film's trailer (Watch trailer on its page). Kept a day: trailers rarely change.
+  app.get('/discover/trailer/movie/:tmdbId', async (req): Promise<Trailer> => {
+    requireUser(req);
+    const { tmdbId } = z.object({ tmdbId: z.coerce.number().int().positive() }).parse(req.params);
+    const tmdb = getTmdb(ctx);
+    if (!tmdb.hasKey()) return { key: null, name: null };
+    const lang = ctx.settings.get().metadataLanguage;
+    const cache = trailerCache(ctx);
+    const hit = cache.get(`${lang}:${tmdbId}`);
+    if (hit && Date.now() - hit.at < 86_400_000) return hit.trailer;
+    try {
+      const trailer = pickTrailer((await tmdb.movieVideos(tmdbId)).results, lang);
+      if (cache.size > 2000) cache.clear();
+      cache.set(`${lang}:${tmdbId}`, { at: Date.now(), trailer });
+      return trailer;
+    } catch (err) {
+      throw tmdbHttpError(err);
+    }
   });
 
   // Info page for a title that may not be in a library (watchlist "Not in library" cards).
@@ -102,6 +133,11 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .where(and(eq(wanted.userId, user.id), eq(wanted.kind, p.kind), eq(wanted.tmdbId, p.tmdbId)))
       .get();
     const inLibraryItemId = libraryIds(ctx, user.id, p.kind, [p.tmdbId]).get(p.tmdbId) ?? null;
+    const access = userAccess(ctx, user.id);
+    const withinLimit = (t: TmdbTitle): TmdbTitle => {
+      if (!ratingAllowed(t.certification, access.maxAge, access.hideUnrated)) throw new HttpError(403, 'age_limit', 'This title is above your age limit');
+      return t;
+    };
     const castOf = (c: TmdbCredits | undefined) =>
       (c?.cast ?? [])
         .slice()
@@ -111,7 +147,7 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     try {
       if (p.kind === 'movie') {
         const m = await tmdb.movie(p.tmdbId);
-        return {
+        return withinLimit({
           kind: 'movie',
           tmdbId: m.id,
           title: m.title,
@@ -131,10 +167,10 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
           cast: castOf(m.credits),
           inLibraryItemId,
           wanted: isWanted,
-        };
+        });
       }
       const t = await tmdb.tv(p.tmdbId);
-      return {
+      return withinLimit({
         kind: 'show',
         tmdbId: t.id,
         title: t.name,
@@ -154,8 +190,9 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
         cast: castOf(t.credits),
         inLibraryItemId,
         wanted: isWanted,
-      };
+      });
     } catch (err) {
+      if (err instanceof HttpError) throw err;
       throw tmdbHttpError(err);
     }
   });

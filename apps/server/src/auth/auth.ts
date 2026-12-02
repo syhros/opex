@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, gt, ne } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config';
 import type { DB } from '../db';
@@ -27,6 +27,9 @@ export async function verifyPassword(stored: string, pw: string): Promise<boolea
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
+/** How a sign-in is named to its owner: the start of its stored hash (never the token). */
+export const publicSessionId = (storedId: string): string => storedId.slice(0, 16);
+
 export interface AuthUser {
   id: number;
   username: string;
@@ -48,14 +51,45 @@ export class AuthService {
     private readonly settings: SettingsService,
   ) {}
 
-  createSession(userId: number, userAgent: string | undefined): { token: string; expiresAt: Date } {
+  createSession(userId: number, userAgent: string | undefined, ip?: string): { token: string; expiresAt: Date } {
     const token = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + this.config.sessionDays * 86400_000);
     this.db
       .insert(authSessions)
-      .values({ id: sha256(token), userId, expiresAt: expiresAt.toISOString(), userAgent: userAgent?.slice(0, 300) })
+      .values({ id: sha256(token), userId, expiresAt: expiresAt.toISOString(), userAgent: userAgent?.slice(0, 300), ip: ip?.slice(0, 64) ?? null })
       .run();
     return { token, expiresAt };
+  }
+
+  /** A user's sign-ins that haven't expired, most recently used first. */
+  sessionsFor(userId: number): (typeof authSessions.$inferSelect)[] {
+    const now = new Date().toISOString();
+    return this.db
+      .select()
+      .from(authSessions)
+      .where(and(eq(authSessions.userId, userId), gt(authSessions.expiresAt, now)))
+      .orderBy(desc(authSessions.lastSeenAt))
+      .all();
+  }
+
+  /**
+   * End one of a user's sign-ins by its public id (the start of the stored hash, never the
+   * token). False when there's no such sign-in.
+   */
+  revokeSession(userId: number, publicId: string): boolean {
+    const row = this.sessionsFor(userId).find((s) => publicSessionId(s.id) === publicId);
+    if (!row) return false;
+    this.db.delete(authSessions).where(and(eq(authSessions.id, row.id), eq(authSessions.userId, userId))).run();
+    return true;
+  }
+
+  /** End every sign-in of a user except the one with this stored id. How many ended. */
+  revokeOtherSessions(userId: number, keepId: string | null): number {
+    const res = this.db
+      .delete(authSessions)
+      .where(keepId ? and(eq(authSessions.userId, userId), ne(authSessions.id, keepId)) : eq(authSessions.userId, userId))
+      .run();
+    return res.changes;
   }
 
   destroySession(token: string): void {
@@ -67,7 +101,7 @@ export class AuthService {
     return sha256(token);
   }
 
-  userForToken(token: string): AuthUser | null {
+  userForToken(token: string, ip?: string): AuthUser | null {
     const id = sha256(token);
     const row = this.db
       .select({ s: authSessions, u: users })
@@ -80,10 +114,16 @@ export class AuthService {
       this.db.delete(authSessions).where(eq(authSessions.id, id)).run();
       return null;
     }
-    // Sliding expiry: touch at most hourly.
-    if (Date.now() - new Date(row.s.lastSeenAt).getTime() > 3600_000) {
+    // Sliding expiry: touch at most every few minutes (also how "last active" stays current),
+    // or straight away when it's used from a new address.
+    const moved = !!ip && ip !== row.s.ip;
+    if (moved || Date.now() - new Date(row.s.lastSeenAt).getTime() > 5 * 60_000) {
       const expiresAt = new Date(Date.now() + this.config.sessionDays * 86400_000).toISOString();
-      this.db.update(authSessions).set({ lastSeenAt: new Date().toISOString(), expiresAt }).where(eq(authSessions.id, id)).run();
+      this.db
+        .update(authSessions)
+        .set({ lastSeenAt: new Date().toISOString(), expiresAt, ...(ip ? { ip: ip.slice(0, 64) } : {}) })
+        .where(eq(authSessions.id, id))
+        .run();
     }
     return { id: row.u.id, username: row.u.username, isAdmin: row.u.isAdmin };
   }

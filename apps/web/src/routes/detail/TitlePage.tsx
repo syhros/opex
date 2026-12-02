@@ -17,6 +17,7 @@ import { ErrorState, Skeleton } from '@/components/ui/States';
 import { DownloadStatus } from '@/components/downloads/DownloadStatus';
 import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog';
 import { useMe } from '@/queries/auth';
+import { TrailerButton } from '@/components/Trailer';
 import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 
 export function TitlePage() {
@@ -104,6 +105,7 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
             >
               {onWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
             </Button>
+            {t.kind === 'movie' ? <TrailerButton tmdbId={t.tmdbId} title={t.title} look="glass" /> : null}
             {canSearch ? (
               <Button data-testid="search-releases" onClick={() => setReleasesOpen(true)} variant="glass" size="lg" icon={<Download className="size-5" />}>
                 Search for releases

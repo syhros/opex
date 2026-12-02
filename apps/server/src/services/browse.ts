@@ -16,7 +16,7 @@ import type { Ctx } from '../context';
 import { loadItemSummaries, summariesInOrder } from '../dto/items';
 import {
   IN_IDS,
-  allowedLibraryIds,
+  accessSql,
   canAccessItem,
   canAccessLibrary,
   dayKey,
@@ -24,11 +24,11 @@ import {
   idsJson,
   isInProgress,
   loadImages,
-  librarySql,
   loadShowCounts,
   row,
   rows,
   stableHash,
+  userAccess,
 } from '../dto/queries';
 import { listPlaylists } from './playlists';
 import { getContinueWatching } from './watch';
@@ -79,8 +79,8 @@ const parseGenres = (raw: string | null): string[] => {
 
 /** Movies and shows (optionally of one library) visible to the user, with browse facts. */
 export function loadTopFacts(ctx: Pick<Ctx, 'db' | 'settings'>, userId: number, libraryId?: number): TopFacts[] {
-  // One library (when asked for) and always only the user's libraries.
-  const allowed = librarySql('i', allowedLibraryIds(ctx, userId));
+  // One library (when asked for) and always only the user's libraries, within their age limit.
+  const allowed = accessSql('i', userAccess(ctx, userId));
   const libFilter = (libraryId !== undefined ? 'AND i.library_id = ?' : '') + allowed.sql;
   const libArgs = [...(libraryId !== undefined ? [libraryId] : []), ...allowed.args];
   const base = rows<{
@@ -308,7 +308,7 @@ export function listLibraryItems(ctx: BrowseCtx, userId: number, libraryId: numb
 // ── Home ─────────────────────────────────────────────────────────────────
 
 function recentEpisodes(ctx: BrowseCtx, userId: number): ItemSummary[] {
-  const lib = librarySql('e', allowedLibraryIds(ctx, userId));
+  const lib = accessSql('e', userAccess(ctx, userId));
   const groups = rows<{ showId: number; newestId: number; cnt: number }>(
     ctx,
     `WITH avail AS (

@@ -29,6 +29,8 @@ export function contentSecurityPolicy(opts: { scriptHashes: readonly string[]; n
     "connect-src 'self'",
     "font-src 'self' data: blob:",
     "manifest-src 'self'",
+    // Film trailers: YouTube's own embedded player (youtube-nocookie), opened by Watch trailer.
+    'frame-src https://www.youtube-nocookie.com',
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

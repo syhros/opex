@@ -16,6 +16,8 @@ import type { ImportService } from './services/imports';
 import type { UpdateService } from './services/updates';
 import type { PartyService } from './services/party';
 import type { OfflineService } from './offline/service';
+import type { BackupService } from './services/backups';
+import type { UsageService } from './services/usage';
 
 /** Dependency container handed to every route module and service. */
 export interface Ctx {
@@ -37,5 +39,10 @@ export interface Ctx {
   imports: ImportService;
   updates: UpdateService;
   party: PartyService;
+  backups: BackupService;
+  /** Resource usage samples (Settings → Server → Usage); prunes its own history. */
+  usage: UsageService;
+  /** Restart the server (set when it runs for real; installed copies are started again by their host). */
+  requestRestart?: () => void;
   startedAt: number;
 }

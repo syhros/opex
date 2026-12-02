@@ -169,6 +169,9 @@ export function isPortInUse(output: string): boolean {
   return /EADDRINUSE/.test(output);
 }
 
+/** The exit code the server uses to ask to be started again. */
+export const RESTART_EXIT_CODE = 75;
+
 export type ServerState = 'stopped' | 'starting' | 'running' | 'port-in-use' | 'failed';
 
 export class ServerProcess {
@@ -229,6 +232,8 @@ export class ServerProcess {
       log.end(`--- opex Server exited (${code ?? 'killed'}) ---\n`);
       this.child = null;
       if (this.stopping) this.set('stopped');
+      // The server asked to be started again (e.g. after restoring a backup).
+      else if (code === RESTART_EXIT_CODE) this.start();
       else this.set(this.sawPortInUse ? 'port-in-use' : 'failed');
     });
     child.on('error', (err) => {

@@ -30,6 +30,7 @@ import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 import { SubtitlesPanel } from '@/components/subtitles/SubtitlesPanel';
 import { SeriesSubtitles } from './SeriesSubtitles';
 import { ActionButton } from './ActionButton';
+import { TrailerButton } from '@/components/Trailer';
 import { OfflineButton } from '@/components/offline/OfflineControls';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { useServerScope } from '@/components/ScopedLink';
@@ -165,6 +166,7 @@ function Detail({ item }: { item: ItemDetail }) {
                 }}
               />
             ) : null}
+            {item.kind === 'movie' && item.tmdbId ? <TrailerButton tmdbId={item.tmdbId} title={item.title} /> : null}
             <ActionButton
               testId="watched-toggle"
               label="Watched"

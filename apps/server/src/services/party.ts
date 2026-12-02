@@ -18,7 +18,7 @@ import type { Ctx } from '../context';
 import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import { items, users } from '../db/schema';
-import { canAccessLibrary } from '../dto/queries';
+import { canAccessItem } from '../dto/queries';
 
 /** No 0/O, 1/I/L: easy to read out. */
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -70,7 +70,7 @@ export class PartyService {
 
   create(user: AuthUser, itemId: number): PartyState {
     const item = this.ctx.db.select().from(items).where(eq(items.id, itemId)).get();
-    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     this.leaveAll(user.id);
     let code = newCode();
@@ -185,7 +185,7 @@ export class PartyService {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) throw new HttpError(404, 'party_not_found', 'That room has closed, or the code is wrong');
     const item = this.ctx.db.select({ libraryId: items.libraryId }).from(items).where(eq(items.id, room.itemId)).get();
-    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'party_not_found', 'That room has closed, or the code is wrong');
+    if (!item || !canAccessItem(this.ctx, user.id, room.itemId)) throw new HttpError(404, 'party_not_found', 'That room has closed, or the code is wrong');
     return room;
   }
 

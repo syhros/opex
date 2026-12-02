@@ -185,6 +185,20 @@ describe('HDR transcodes (command only)', () => {
   const build = (d: ReturnType<typeof decidePlayback>, forceCpu = false) =>
     buildHlsCommand({ input: 'x.mkv', startS: 0, segmentS: 4, decision: d, videoIndex: 0, sourceHdr: 'hdr10', sourceFps: 24, preset: 'balanced', toneMap: 'bt2390', forceCpu }).argv().join(' ');
 
+  it('uses the chosen tone-mapping algorithm, and none with tone mapping off', () => {
+    const d = decidePlayback(hdrFile(), CHROME_DESKTOP_PROFILE, { maxBitrate: 20_000_000, hw: GPU });
+    const with_ = (algo: 'clip' | 'gamma' | 'linear', forceCpu = false) =>
+      buildHlsCommand({ input: 'x.mkv', startS: 0, segmentS: 4, decision: d, videoIndex: 0, sourceHdr: 'hdr10', sourceFps: 24, preset: 'balanced', toneMap: algo, forceCpu }).argv().join(' ');
+    expect(with_('clip')).toContain('tonemap_cuda=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=clip');
+    expect(with_('linear', true)).toContain('tonemapx=tonemap=linear');
+    const off = decidePlayback(hdrFile(), CHROME_DESKTOP_PROFILE, { maxBitrate: 20_000_000, hw: GPU, toneMapping: false });
+    expect(off.video).toMatchObject({ action: 'transcode', codec: 'h264', hdr: false, toneMap: false });
+    const cpu = build(off, true);
+    expect(cpu).not.toContain('tonemap');
+    expect(cpu).toContain('format=yuv420p');
+    expect(cpu).not.toContain('yuv420p10le');
+  });
+
   it('keeps HDR as 10-bit Main 10 HEVC with BT.2020 / PQ tags (NVENC and CPU)', () => {
     const d = decidePlayback(hdrFile(), IOS_SAFARI_PROFILE, { maxBitrate: 20_000_000, hw: GPU });
     expect(d.video).toMatchObject({ action: 'transcode', hdr: true, toneMap: false });
