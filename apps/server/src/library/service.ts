@@ -9,12 +9,14 @@ import { artworkJob } from '../metadata/artwork';
 import { fetchPeopleDetails, LOW_CONFIDENCE, matchItem, type MatchMode } from '../metadata/matcher';
 import { fetchSubtitle, filesMissing, hasSubtitle, languagesSetting, osCredentials } from '../metadata/opensubtitles';
 import { extractKeyframes } from '../playback/keyframes';
+import { getTmdb, TmdbError } from '../metadata/tmdb';
 import type { JobContext } from '../services/jobs';
 import { isSubtitleFile, isVideoFile } from './parser';
 import { isInsideRoots, isWithin } from './paths';
 import { probeFile } from './probe';
 import { scanLibrary } from './scanner';
 import { detectSeasonIntros, seasonsNeedingIntro } from './intro';
+import { queueSubtitleCheck } from '../services/subtitleCheck';
 import { generateTrickplay } from './trickplay';
 import { detectCredits, filesNeedingCredits } from './credits';
 
@@ -58,6 +60,7 @@ export class LibraryService {
     jobs.register('intro', (p, jc) => this.runIntro(p, jc), { concurrency: heavy, maxAttempts: 1 });
     jobs.register('credits', (p, jc) => this.runCredits(p, jc), { concurrency: heavy, maxAttempts: 1 });
     jobs.register('subtitles', (p, jc) => this.runSubtitles(p, jc), { concurrency: 1, maxAttempts: 3 });
+    jobs.register('collections', (_p, jc) => this.runCollections(jc), { concurrency: 1, maxAttempts: 1 });
   }
 
   start(): void {
@@ -66,6 +69,8 @@ export class LibraryService {
     this.scheduleNightly();
     if (this.ctx.settings.get().introDetection) this.queueIntroBacklog();
     this.queueCreditsBacklog();
+    queueSubtitleCheck(this.ctx, 120_000);
+    this.ctx.jobs.enqueue('collections', {}, { dedupeKey: 'collections', priority: -7, delayMs: 60_000 });
   }
 
   async stop(): Promise<void> {
@@ -420,6 +425,7 @@ export class LibraryService {
     this.scheduleNightly();
     if (this.ctx.settings.get().trickplay) this.queueMissingTrickplay();
     if (this.ctx.settings.get().introDetection) this.queueIntroBacklog();
+    queueSubtitleCheck(this.ctx);
   }
 
   // ── Subtitles (OpenSubtitles) ──────────────────────────────────────────
@@ -448,6 +454,39 @@ export class LibraryService {
     const pick = subtitlePickSchema.safeParse(payload.pick);
     const r = await fetchSubtitle(this.ctx, fileId, language, pick.success ? { pick: pick.data } : {});
     if (r.state === 'deferred') jc.deferUntil(r.until, `OpenSubtitles download limit reached; continuing at ${r.until.toISOString()}`);
+    else if (r.state === 'found') queueSubtitleCheck(this.ctx, 60_000);
+  }
+
+  // ── Collections ────────────────────────────────────────────────────────
+
+  /** Films matched before collections were kept: look theirs up (a batch at a time). */
+  private async runCollections(jc: JobContext): Promise<void> {
+    const tmdb = getTmdb(this.ctx);
+    if (!tmdb.hasKey()) return;
+    const BATCH = 100;
+    const rows = this.ctx.db
+      .select({ id: items.id, tmdbId: items.tmdbId })
+      .from(items)
+      .where(and(eq(items.kind, 'movie'), isNotNull(items.tmdbId), isNull(items.collectionId)))
+      .limit(BATCH)
+      .all();
+    for (let i = 0; i < rows.length; i++) {
+      if (jc.signal.aborted) return;
+      const r = rows[i]!;
+      try {
+        const m = await tmdb.get<{ belongs_to_collection?: { id: number; name: string } | null }>(`/movie/${r.tmdbId}`, {}, { signal: jc.signal });
+        this.ctx.db
+          .update(items)
+          .set({ collectionId: m.belongs_to_collection?.id ?? 0, collectionName: m.belongs_to_collection?.name ?? null })
+          .where(eq(items.id, r.id))
+          .run();
+      } catch (err) {
+        if (err instanceof TmdbError && err.status === 404) this.ctx.db.update(items).set({ collectionId: 0 }).where(eq(items.id, r.id)).run();
+        else throw err;
+      }
+      jc.progress((i + 1) / rows.length);
+    }
+    if (rows.length === BATCH) jc.deferUntil(new Date(Date.now() + 1000), 'More films to look up');
   }
 
   // ── Intros ─────────────────────────────────────────────────────────────
@@ -566,6 +605,8 @@ export class LibraryService {
       try {
         this.scanAll('incremental');
         this.ctx.jobs.prune();
+        // New subtitle files from the scan get checked once it has settled.
+        queueSubtitleCheck(this.ctx, 30 * 60_000);
       } catch (err) {
         this.ctx.log.warn({ err: (err as Error).message }, 'nightly scan failed');
       }

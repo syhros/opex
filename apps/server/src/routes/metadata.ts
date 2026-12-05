@@ -22,6 +22,7 @@ import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
 import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitleSync';
+import { applyDrift, describeDrift, driftedSubtitles } from '../services/subtitleCheck';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
 
@@ -136,6 +137,9 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       patch.tagline = body.tagline;
       edited.add('tagline');
     }
+    // Anime or not changes how episodes are numbered: refresh the show to renumber them.
+    const animeChanged = body.anime !== undefined && item.kind === 'show' && body.anime !== item.anime;
+    if (animeChanged) patch.anime = body.anime;
     if (body.lock === true) patch.matchState = 'locked';
     else if (body.lock === false && item.matchState === 'locked') patch.matchState = item.tmdbId ? 'matched' : 'unmatched';
     hints.userEdited = [...edited];
@@ -145,6 +149,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .where(eq(items.id, id))
       .run();
     reindexItems(ctx, [id]);
+    if (animeChanged && item.tmdbId) ctx.library.refreshItem(id, 'refresh');
     ctx.events.broadcast({ type: 'item-changed', itemId: id });
     return summariesFor(ctx, req.user!.id, [id]).get(id) ?? null;
   });
@@ -320,7 +325,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   });
 
   const buildAttention = (user: AuthUser): AttentionItem[] => {
-    type Row = { itemId: number; reason: AttentionItem['reason']; detail: string; path: string | null; fileId?: number };
+    type Row = { itemId: number; reason: AttentionItem['reason']; detail: string; path: string | null; fileId?: number; subKey?: string };
     const rows: Row[] = [];
     const firstPath = (itemId: number, kind: Item['kind']): string | null => {
       if (kind === 'movie' || kind === 'episode') {
@@ -394,11 +399,22 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       });
     }
 
+    for (const d of driftedSubtitles(ctx)) {
+      rows.push({
+        itemId: d.itemId,
+        reason: 'subtitle_drift',
+        detail: `This subtitle file ${describeDrift(d.offsetS, d.speed)}. Apply fixes its timing for everyone.`,
+        path: d.path,
+        fileId: d.fileId,
+        subKey: d.subKey,
+      });
+    }
+
     const summaries = summariesFor(ctx, user.id, rows.map((r) => r.itemId));
     const out: AttentionItem[] = [];
     for (const r of rows) {
       const item = summaries.get(r.itemId);
-      if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path, ...(r.fileId ? { fileId: r.fileId } : {}) });
+      if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path, ...(r.fileId ? { fileId: r.fileId } : {}), ...(r.subKey ? { subKey: r.subKey } : {}) });
     }
     // Files the scan couldn't read a title or episode from: no item to show, just the file.
     for (const lib of ctx.db.select({ id: libraries.id, type: libraries.type }).from(libraries).all()) {
@@ -456,6 +472,14 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   app.post('/admin/attention/reprobe/:id', admin, async (req) => {
     const { id } = idParam.parse(req.params);
     if (!ctx.library.reprobe(id)) throw new HttpError(404, 'not_found', 'No such file');
+    return { ok: true };
+  });
+
+  /** A "Subtitles out of time" row's Apply: store the timing the check found. */
+  app.post('/admin/attention/subtitle-timing/:id', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { subKey } = z.object({ subKey: z.string().min(1).max(600) }).parse(req.body);
+    if (!applyDrift(ctx, id, subKey)) throw new HttpError(404, 'not_found', 'Nothing to apply for this subtitle');
     return { ok: true };
   });
 

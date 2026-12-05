@@ -3,6 +3,7 @@
  * the admin panels. The settings forms here share one draft (serverDraft.tsx) and its save bar.
  */
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { QUALITY_OPTIONS, addressReach, type ServerSettings } from '@opex/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -21,6 +22,7 @@ import { UsersPanel } from '@/routes/admin/UsersPanel';
 import { UpdatesSection } from '@/components/Updates';
 import { BackupsSection } from '@/routes/admin/BackupsSection';
 import { UsageSection } from '@/routes/admin/UsageSection';
+import { IntrosSection } from '@/routes/admin/IntrosSection';
 import { useServerDraft, type ServerDraft } from './serverDraft';
 import type { ServerSectionId } from './sections';
 
@@ -60,6 +62,8 @@ export function ServerSection({ id }: { id: ServerSectionId }) {
       return <DownloadsPanel />;
     case 'transcoding':
       return <WithDraft render={(d) => <Transcoding d={d} />} />;
+    case 'intros':
+      return <IntrosSection />;
     case 'opensubtitles':
       return <WithDraft render={(d) => <OpenSubtitles d={d} />} />;
     case 'remote':
@@ -180,9 +184,23 @@ function Transcoding({ d }: { d: ServerDraft }) {
         </SettingCells>
         <SettingRow
           title="Find TV intros"
-          description="For the “Skip intro” button: uses intro chapters, or matches the theme tune across a season’s episodes."
+          description={
+            <>
+              For “Skip intro” and “Skip credits”: uses intro chapters, or the sound and picture neighbouring episodes share. See what was found, and fix it, in{' '}
+              <Link to="/settings" search={{ section: 'intros' }} className="text-accent hover:underline">
+                Intros &amp; credits
+              </Link>
+              .
+            </>
+          }
         >
           <Switch label="Find TV intros" checked={s.introDetection} onCheckedChange={(v) => set('introDetection', v)} />
+        </SettingRow>
+        <SettingRow
+          title="Check subtitle timing"
+          description="Lines subtitle files up with the speech in the background. Ones that are out of time show in Needs attention, with the fix ready to apply."
+        >
+          <Switch label="Check subtitle timing" checked={s.subtitleCheck} onCheckedChange={(v) => set('subtitleCheck', v)} />
         </SettingRow>
         <SettingRow
           title="Background jobs at once"
@@ -264,6 +282,12 @@ function LibraryMetadata({ d }: { d: ServerDraft }) {
             placeholder={initial.tmdbApiKeySet ? '••••••••' : ''}
           />
         </SplitRow>
+        <SettingRow
+          title="Anime from AniList"
+          description="Finds anime TMDB doesn't know by name (romaji titles, a season in parts) and puts episode numbers that TMDB counts differently right, like “Show - 112”. Uses AniList and the anime-lists ID mapping, both free."
+        >
+          <Switch label="Anime from AniList" checked={s.animeMetadata} onCheckedChange={(v) => set('animeMetadata', v)} />
+        </SettingRow>
       </SettingsSection>
 
       <StorageSection>

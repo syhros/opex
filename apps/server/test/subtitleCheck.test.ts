@@ -1,0 +1,95 @@
+import path from 'node:path';
+import type { AttentionItem } from '@opex/shared';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { items, libraries, mediaFiles, mediaStreams, subtitleChecks, subtitleTiming } from '../src/db/schema';
+import { classify, describeDrift, uncheckedSubtitles } from '../src/services/subtitleCheck';
+import { createTestEnv, type TestEnv } from './helpers';
+
+const res = (offsetS: number, speed = 1, matched = true) => ({ matched, offsetS, speed, confidence: 0.5 });
+
+describe('subtitle check: deciding', () => {
+  it('flags only a fix both samples agree on, and a second or more', () => {
+    expect(classify(res(2.4), res(2.2))).toEqual({ state: 'drift', offsetS: 2.3, speed: 1 });
+    expect(classify(res(0.4), res(0.5)).state).toBe('ok');
+    expect(classify(res(0.1, 1.001), res(0.2, 1.001)).state).toBe('drift');
+    expect(classify(res(2), res(4)).state).toBe('unsure');
+    expect(classify(res(2), null).state).toBe('unsure');
+    expect(classify(res(2), res(2, 1, false)).state).toBe('unsure');
+  });
+
+  it('says which way it is out', () => {
+    expect(describeDrift(-2.4, 1)).toBe('shows 2.4 s late');
+    expect(describeDrift(1.5, 1)).toBe('shows 1.5 s early');
+    expect(describeDrift(0, 1.04)).toBe('drifts as it plays (timed for another frame rate)');
+  });
+});
+
+describe('subtitle check: Needs attention', () => {
+  let env: TestEnv;
+  let fileId: number;
+  let itemId: number;
+  const srt = (name: string) => path.join('/media', name);
+
+  beforeAll(async () => {
+    env = await createTestEnv();
+    const db = env.ctx.db;
+    const lib = db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [env.dir] }).returning().get();
+    const film = db.insert(items).values({ libraryId: lib.id, kind: 'movie', title: 'Night Train', sortTitle: 'Night Train' }).returning().get();
+    itemId = film.id;
+    const f = db
+      .insert(mediaFiles)
+      .values({ libraryId: lib.id, itemId: film.id, path: path.join(env.dir, 'night.mkv'), size: 1, mtime: 1, probeState: 'done', duration: 5400 })
+      .returning()
+      .get();
+    fileId = f.id;
+    db.insert(mediaStreams)
+      .values([
+        { fileId, idx: 0, type: 'video', codec: 'h264' },
+        { fileId, idx: 1, type: 'audio', codec: 'aac', isDefault: true },
+        { fileId, idx: 2, type: 'subtitle', codec: 'subrip', language: 'eng' },
+        { fileId, idx: -1, type: 'subtitle', codec: 'subrip', language: 'eng', externalPath: srt('night.en.srt') },
+        { fileId, idx: -1, type: 'subtitle', codec: 'subrip', language: 'fre', externalPath: srt('night.fr.srt') },
+        { fileId, idx: -1, type: 'subtitle', codec: 'hdmv_pgs_subtitle', language: 'ger', externalPath: srt('night.de.sup') },
+      ])
+      .run();
+  });
+  afterAll(() => env.close());
+
+  const api = (method: 'GET' | 'POST', url: string, payload?: unknown) => env.app.inject({ method, url, payload: payload as object, headers: { cookie: env.cookie } });
+
+  it('checks subtitle files only, and only text ones without timing', () => {
+    expect(uncheckedSubtitles(env.ctx, 10).map((s) => s.externalPath)).toEqual([srt('night.en.srt'), srt('night.fr.srt')]);
+    env.ctx.db.insert(subtitleTiming).values({ fileId, subKey: 'file:night.fr.srt', offsetS: 1, speed: 1, source: 'manual' }).run();
+    expect(uncheckedSubtitles(env.ctx, 10).map((s) => s.externalPath)).toEqual([srt('night.en.srt')]);
+    // A download's frame-rate timing doesn't count as checked.
+    env.ctx.db.update(subtitleTiming).set({ source: 'download' }).where(eq(subtitleTiming.fileId, fileId)).run();
+    expect(uncheckedSubtitles(env.ctx, 10)).toHaveLength(2);
+    env.ctx.db.delete(subtitleTiming).run();
+  });
+
+  it('lists a subtitle that is out of time, and Apply fixes it for everyone', async () => {
+    env.ctx.db.insert(subtitleChecks).values({ fileId, subKey: 'file:night.en.srt', state: 'drift', offsetS: -2.4, speed: 1 }).run();
+    env.ctx.db.insert(subtitleChecks).values({ fileId, subKey: 'file:night.fr.srt', state: 'ok', offsetS: 0.2, speed: 1 }).run();
+    const list = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_drift');
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ fileId, subKey: 'file:night.en.srt', path: srt('night.en.srt') });
+    expect(list[0]!.item?.id).toBe(itemId);
+    expect(list[0]!.detail).toContain('shows 2.4 s late');
+
+    const r = await api('POST', `/api/admin/attention/subtitle-timing/${fileId}`, { subKey: 'file:night.en.srt' });
+    expect(r.statusCode).toBe(200);
+    const t = env.ctx.db.select().from(subtitleTiming).where(and(eq(subtitleTiming.fileId, fileId), eq(subtitleTiming.subKey, 'file:night.en.srt'))).get();
+    expect(t).toMatchObject({ offsetS: -2.4, speed: 1, source: 'auto' });
+    const after = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_drift');
+    expect(after).toHaveLength(0);
+    expect((await api('POST', `/api/admin/attention/subtitle-timing/${fileId}`, { subKey: 'file:night.fr.srt' })).statusCode).toBe(404);
+  });
+
+  it('stays quiet when a download already set the same speed', async () => {
+    env.ctx.db.update(subtitleChecks).set({ state: 'drift', offsetS: 0.3, speed: 1.04271 }).where(eq(subtitleChecks.subKey, 'file:night.fr.srt')).run();
+    env.ctx.db.insert(subtitleTiming).values({ fileId, subKey: 'file:night.fr.srt', offsetS: 0, speed: 1.04271, source: 'download' }).run();
+    const list = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_drift');
+    expect(list).toHaveLength(0);
+  });
+});

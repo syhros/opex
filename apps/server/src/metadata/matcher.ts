@@ -26,7 +26,8 @@ import { reindexItems, reindexPeople } from '../services/search-index';
 import { adoptWantedTitles } from '../services/watchlist';
 import path from 'node:path';
 import { applyLocalMetadata } from '../library/localmeta';
-import { matchEpisode, normalizeTitleKey, parseName, sortTitleOf, type NameParse } from '../library/parser';
+import { looksLikeAnimeRelease, matchEpisode, normalizeTitleKey, parseName, sortTitleOf, type NameParse } from '../library/parser';
+import { animeByTmdb, animeIds, identifyAnime, planCour, planRenumber, type AnimeMatch, type EpisodeMove, type EpisodeNumbers } from './anime';
 import { enqueueArtwork, upsertImage, type ImageType } from './artwork';
 import {
   getTmdb,
@@ -474,6 +475,8 @@ function applyMovie(ctx: Ctx, item: Item, m: TmdbMovie, confidence: number, opts
       ...art.patch,
       tmdbId: m.id,
       imdbId: m.imdb_id || m.external_ids?.imdb_id || item.imdbId,
+      collectionId: m.belongs_to_collection?.id ?? 0,
+      collectionName: m.belongs_to_collection?.name ?? null,
       matchState: matchStateFor(item, opts),
       matchConfidence: confidence,
       metadataUpdatedAt: iso(),
@@ -520,6 +523,7 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
         ...art.patch,
         tmdbId: t.id,
         imdbId: t.external_ids?.imdb_id || show.imdbId,
+        animeAuto: animeByTmdb(t),
         matchState: matchStateFor(show, opts),
         matchConfidence: confidence,
         metadataUpdatedAt: iso(),
@@ -532,6 +536,22 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
     result.personIds.push(...ppl.personIds);
     result.imageIds.push(...art.imageIds, ...ppl.imageIds);
     result.detailIds.push(...ppl.detailIds);
+  }
+
+  // Anime numbered differently from TMDB ("Show - 112", a "season" TMDB keeps as one): renumber first.
+  const anime = show.anime ?? (opts.showFields ? animeByTmdb(t) : show.animeAuto);
+  if (anime && settings.animeMetadata) {
+    const eps = episodeNumbers(ctx, show.id);
+    let moves = planRenumber(eps, t.seasons ?? [], []);
+    const regular = (t.seasons ?? []).filter((s) => s.season_number >= 1);
+    if (regular.length === 1 && eps.some((e) => !e.fixed && e.season > 1)) {
+      // Only then is the ID list needed: which "season" of releases starts where in TMDB's one season.
+      moves = planRenumber(eps, t.seasons ?? [], (await animeIds(ctx, opts.signal)).filter((e) => e.tmdbTv === t.id));
+    }
+    if (moves.length) {
+      ctx.log.info({ showId: show.id, moved: moves.length }, 'anime episodes renumbered to TMDB');
+      result.itemIds.push(...applyEpisodeMoves(ctx, show, moves));
+    }
   }
 
   // Seasons & episodes we actually have on disk.
@@ -639,6 +659,8 @@ interface Identified {
   confidence: number;
   movie?: TmdbMovie;
   tv?: TmdbTv;
+  /** Found on AniList by a cour's own name: where its episodes sit in the TMDB show. */
+  anime?: AnimeMatch;
 }
 
 async function identify(ctx: Ctx, item: Item, signal?: AbortSignal): Promise<Identified | null> {
@@ -683,8 +705,121 @@ async function identify(ctx: Ctx, item: Item, signal?: AbortSignal): Promise<Ide
       consider(await searchCandidates(ctx, kind, alt.title, alt.year ?? year, signal));
     }
   }
+  if (!isMovie && (best?.score ?? 0) < LOW_CONFIDENCE && mayBeAnime(ctx, item)) {
+    // Romaji and cour names ("Sousou no Frieren", "… Season 3 Part 2") that TMDB doesn't know.
+    const titles = [{ title, year: year ?? null }, ...fileTitles(ctx, item).map((f) => ({ title: f.title, year: f.year }))];
+    const seen = new Set<string>();
+    const unique = titles.filter((x) => {
+      const k = normalizeTitleKey(x.title);
+      return k && !seen.has(k) && seen.add(k);
+    });
+    const a = await identifyAnime(ctx, unique, titleSimilarity, signal);
+    if (a && a.score >= LOW_CONFIDENCE && a.score > (best?.score ?? 0)) {
+      ctx.log.info({ itemId: item.id, anilistId: a.anilistId, tmdbId: a.tmdbId, season: a.season, offset: a.offset }, 'found on AniList');
+      return { tmdbId: a.tmdbId, confidence: Math.min(a.score, 0.99), anime: a };
+    }
+  }
   if (!best) return null;
   return { tmdbId: best.tmdbId, confidence: best.score };
+}
+
+/** Worth looking up on AniList: marked anime, or named the way anime releases are. */
+function mayBeAnime(ctx: Ctx, item: Item): boolean {
+  if (item.anime !== null) return item.anime;
+  if (item.animeAuto || (item.hints as ItemHints | null)?.animeStyle) return true;
+  // Shows scanned before opex knew anime names: go by a few of the file names.
+  const rows = ctx.db.$client
+    .prepare('SELECT f.path FROM media_files f JOIN items e ON e.id = f.item_id WHERE e.show_id = ? LIMIT 5')
+    .all(item.id) as { path: string }[];
+  return rows.some((r) => looksLikeAnimeRelease(path.basename(r.path, path.extname(r.path))));
+}
+
+/** A show's episodes, for renumbering. Locked and already renumbered ones stay put. */
+function episodeNumbers(ctx: Ctx, showId: number): EpisodeNumbers[] {
+  return ctx.db
+    .select()
+    .from(items)
+    .where(and(eq(items.showId, showId), eq(items.kind, 'episode')))
+    .all()
+    .filter((e) => e.seasonNumber !== null && e.episodeNumber !== null)
+    .map((e) => {
+      const h = (e.hints ?? {}) as ItemHints;
+      return {
+        id: e.id,
+        season: e.seasonNumber!,
+        episode: e.episodeNumber!,
+        episodeEnd: e.episodeEnd,
+        absolute: !!h.absolute,
+        fixed: e.matchState === 'locked' || !!h.animeMapped,
+      };
+    });
+}
+
+/**
+ * Move episodes to new numbers (creating seasons as needed). One landing on an episode that's
+ * already there joins it, files and watch state included. Returns the ids changed or removed.
+ */
+function applyEpisodeMoves(ctx: Ctx, show: Item, moves: EpisodeMove[]): number[] {
+  const touched: number[] = [];
+  ctx.db.$client.transaction(() => {
+    for (const m of moves) {
+      const ep = getItem(ctx, m.id);
+      if (!ep) continue;
+      let season = ctx.db
+        .select()
+        .from(items)
+        .where(and(eq(items.showId, show.id), eq(items.kind, 'season'), eq(items.seasonNumber, m.season)))
+        .get();
+      if (!season) {
+        const title = m.season === 0 ? 'Specials' : `Season ${m.season}`;
+        season = ctx.db
+          .insert(items)
+          .values({ libraryId: show.libraryId, kind: 'season', parentId: show.id, showId: show.id, seasonNumber: m.season, title, sortTitle: title, folderKey: `${show.folderKey}:s${m.season}`, matchState: 'pending' })
+          .returning()
+          .get();
+      } else if (season.matchState !== 'locked') {
+        ctx.db.update(items).set({ matchState: 'pending' }).where(eq(items.id, season.id)).run();
+      }
+      touched.push(season.id);
+      const there = ctx.db
+        .select()
+        .from(items)
+        .where(and(eq(items.parentId, season.id), eq(items.kind, 'episode'), eq(items.episodeNumber, m.episode), sql`${items.id} != ${ep.id}`))
+        .get();
+      if (there) {
+        touched.push(...mergeItems(ctx, ep.id, there.id), there.id);
+        continue;
+      }
+      const hints = { ...((ep.hints ?? {}) as ItemHints), animeMapped: true };
+      ctx.db
+        .update(items)
+        .set({
+          parentId: season.id,
+          seasonNumber: m.season,
+          episodeNumber: m.episode,
+          episodeEnd: m.episodeEnd,
+          folderKey: `${show.folderKey}:s${m.season}e${m.episode}`,
+          hints,
+          matchState: 'pending',
+          updatedAt: iso(),
+        })
+        .where(eq(items.id, ep.id))
+        .run();
+      touched.push(ep.id);
+    }
+    // Seasons left with nothing in them.
+    const empty = ctx.db.$client
+      .prepare(
+        `SELECT s.id FROM items s WHERE s.show_id = ? AND s.kind = 'season' AND s.match_state != 'locked'
+           AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id = s.id)`,
+      )
+      .all(show.id) as { id: number }[];
+    for (const r of empty) {
+      ctx.db.delete(items).where(eq(items.id, r.id)).run();
+      touched.push(r.id);
+    }
+  })();
+  return [...new Set(touched)];
 }
 
 /** Same title give or take a typo: similar length and spelling. */
@@ -792,6 +927,13 @@ export async function matchItem(ctx: Ctx, itemId: number, opts: MatchOptions = {
     reindexItems(ctx, [...new Set([item.id, ...local])]);
     ctx.events.broadcast({ type: 'item-changed', itemId: item.id });
     return { itemId: item.id, state: 'unmatched' };
+  }
+
+  // Found by a cour's own name: put its episodes where that cour sits in the TMDB show first,
+  // so they don't collide with the first cour's when it joins the show below.
+  if (ident.anime && item.kind === 'show') {
+    const moves = planCour(episodeNumbers(ctx, item.id), ident.anime);
+    if (moves.length) reindexItems(ctx, applyEpisodeMoves(ctx, item, moves));
   }
 
   // Another item in this library already has this TMDB id: merge into it (keeps history).

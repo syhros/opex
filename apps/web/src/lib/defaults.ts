@@ -10,6 +10,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   subtitleMode: 'forced',
   quality: 'auto',
   autoplayNext: true,
+  skipIntro: 'button',
   subtitleStyle: { size: 'medium', background: 0.5, position: 'bottom', font: 'sans', color: 'white', edge: 'auto', bold: false },
   styledSubtitles: true,
   theme: 'dark',

@@ -10,7 +10,7 @@ import { useDiscover } from '@/queries/discover';
 import { useApplyMatch, useArtwork, useMatchSearch, usePatchItem, useSelectArtwork, useUploadArtwork } from '@/queries/items';
 import { useTmdbArtwork } from '@/queries/lists';
 import { Button } from '@/components/ui/Button';
-import { Field, Segmented, Switch } from '@/components/ui/Controls';
+import { Field, Segmented, Select, Switch } from '@/components/ui/Controls';
 import { Sheet } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
@@ -294,10 +294,19 @@ function EditTab({ item, onDone }: { item: ItemDetail; onDone: () => void }) {
   const [overview, setOverview] = useState(item.overview ?? '');
   const [tagline, setTagline] = useState(item.tagline ?? '');
   const [lock, setLock] = useState(true);
+  const [anime, setAnime] = useState<'auto' | 'yes' | 'no'>(item.anime?.set === true ? 'yes' : item.anime?.set === false ? 'no' : 'auto');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     patch.mutate(
-      { title: title.trim(), sortTitle: sortTitle.trim(), year: year ? Number(year) : null, overview: overview || null, tagline: tagline || null, lock },
+      {
+        title: title.trim(),
+        sortTitle: sortTitle.trim(),
+        year: year ? Number(year) : null,
+        overview: overview || null,
+        tagline: tagline || null,
+        lock,
+        ...(item.anime ? { anime: anime === 'auto' ? null : anime === 'yes' } : {}),
+      },
       {
         onSuccess: () => {
           toast({ title: 'Details saved', variant: 'success' });
@@ -326,6 +335,15 @@ function EditTab({ item, onDone }: { item: ItemDetail; onDone: () => void }) {
       <Field label="Overview" htmlFor="e-ov">
         <textarea id="e-ov" className="field min-h-28" value={overview} onChange={(e) => setOverview(e.target.value)} />
       </Field>
+      {item.anime ? (
+        <Field label="Anime" htmlFor="e-anime" hint="Anime episode numbers that TMDB counts differently (“Show - 112”, a season in parts) are put right using AniList.">
+          <Select id="e-anime" value={anime} onChange={(e) => setAnime(e.target.value as typeof anime)}>
+            <option value="auto">Go by TMDB ({item.anime.auto ? 'anime' : 'not anime'})</option>
+            <option value="yes">Anime</option>
+            <option value="no">Not anime</option>
+          </Select>
+        </Field>
+      ) : null}
       <label className="flex items-center justify-between gap-3 text-sm">
         <span>Lock these fields against metadata refreshes</span>
         <Switch checked={lock} onCheckedChange={setLock} label="Lock fields" />

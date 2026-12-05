@@ -224,11 +224,17 @@ function resolveEpisode(ctx: Ctx, lib: Library, root: string, p: ParsedEpisode):
         sortTitle: sortTitleOf(p.showTitle),
         year: p.showYear,
         folderKey: p.folderKey,
-        hints: hintsFrom(p, p.showTitle, p.showYear),
+        hints: { ...hintsFrom(p, p.showTitle, p.showYear), ...(p.animeStyle ? { animeStyle: true } : {}) },
         matchState: 'pending',
       })
       .returning()
       .get();
+  }
+  if (p.animeStyle && !(show.hints as Record<string, unknown> | null)?.animeStyle) {
+    // Tells the matcher it may look the show up as anime when TMDB can't find it.
+    const hints = { ...((show.hints ?? {}) as Record<string, unknown>), animeStyle: true };
+    ctx.db.update(items).set({ hints }).where(eq(items.id, show.id)).run();
+    show = { ...show, hints };
   }
   let season = ctx.db
     .select()
@@ -286,7 +292,7 @@ function resolveEpisode(ctx: Ctx, lib: Library, root: string, p: ParsedEpisode):
       title,
       sortTitle: title,
       folderKey: `${p.folderKey}:s${p.season}e${p.episode}`,
-      hints: { title: p.episodeTitle },
+      hints: { title: p.episodeTitle, ...(p.absolute ? { absolute: true } : {}) },
       matchState: 'pending',
     })
     .returning({ id: items.id })

@@ -45,6 +45,7 @@ import {
   useHwInfo,
   useKillStream,
   useLogs,
+  useApplySubtitleFix,
   useReprobe,
   useScanLibrary,
   useScans,
@@ -564,6 +565,7 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   probe_failed: 'Couldn’t read file',
   low_confidence: 'Low-confidence match',
   unparsed: 'Name not recognised',
+  subtitle_drift: 'Subtitles out of time',
 };
 
 const fileName = (p: string | null) => (p ? (p.split(/[\\/]/).pop() ?? p) : 'Unknown file');
@@ -593,6 +595,7 @@ export function Attention() {
   const dismissal = useAttentionDismissal();
   const check = useAttentionRefresh();
   const reprobe = useReprobe();
+  const applyFix = useApplySubtitleFix();
   const showIgnored = dismissal.count ? (
     <button
       type="button"
@@ -708,6 +711,23 @@ export function Attention() {
                 }
               >
                 Try again
+              </Button>
+            ) : null}
+            {a.reason === 'subtitle_drift' && a.fileId && a.subKey ? (
+              <Button
+                size="sm"
+                loading={applyFix.isPending && applyFix.variables?.subKey === a.subKey && applyFix.variables.fileId === a.fileId}
+                onClick={() =>
+                  applyFix.mutate(
+                    { fileId: a.fileId!, subKey: a.subKey! },
+                    {
+                      onSuccess: () => toast({ title: 'Subtitle timing fixed', description: 'It plays in time for everyone now.' }),
+                      onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+                    },
+                  )
+                }
+              >
+                Apply
               </Button>
             ) : null}
             <Button

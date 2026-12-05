@@ -52,6 +52,15 @@ export function useReprobe() {
   });
 }
 
+/** A "Subtitles out of time" row's Apply: store the timing the check found. */
+export function useApplySubtitleFix() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { fileId: number; subKey: string }) => api.post<{ ok: true }>(`/api/admin/attention/subtitle-timing/${v.fileId}`, { subKey: v.subKey }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.attention }),
+  });
+}
+
 /** How many Needs-attention issues are hidden, and dismiss / restore them. */
 export function useAttentionDismissal() {
   const qc = useQueryClient();

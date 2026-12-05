@@ -1,41 +1,43 @@
 /**
- * Intro (opening titles) detection for TV episodes.
+ * Intro (opening titles) and TV end-credits detection.
  *
  * 1. Chapters: a chapter called "Intro", "Opening", "OP", "Opening Credits", "Title
  *    Sequence" or "Main Title" near the start wins.
- * 2. Audio: Chromaprint fingerprints of the first part of neighbouring episodes in a
- *    season are compared; the longest stretch of audio they share (15 s – 2.5 min) is the
- *    intro. A theme tune repeats from episode to episode, the rest of the episode doesn't.
+ * 2. Prints (prints.ts): each episode's start and end are read once, for an audio fingerprint
+ *    and a hash of two frames a second. Neighbouring episodes are compared: a stretch of sound
+ *    (a theme tune, 15 s – 2.5 min) or picture (a title card, from 4 s) that several of them
+ *    share is the intro; one in the last minutes is where the credits start (printMatch.ts has
+ *    the rules).
+ * 3. By hand: a marker set on the review page is kept, and can be looked for in the other
+ *    episodes ("template"). Neither is replaced by automatic detection.
  *
- * Results live on media_files.intro ({start, end, source}); intro_checked_at marks a file
- * as done (with or without an intro) so the backlog only runs once.
+ * Results live on media_files.intro ({start, end, source}) and media_files.credits;
+ * intro_checked_at marks a file as done (with or without an intro).
  */
 import { spawn } from 'node:child_process';
-import { lowPriority } from './background';
 import fs from 'node:fs';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
-import { items, libraries, mediaFiles, mediaStreams } from '../db/schema';
+import { episodePrints, items, libraries, mediaFiles, mediaStreams, type IntroMarker, type MarkerSource } from '../db/schema';
+import { lowPriority } from './background';
 import { isInsideRoots } from './paths';
+import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickIntro, sharedWith, type Candidate } from './printMatch';
+import { loadPrints, partSpan, POINT_S, readPrints, savePrints, type PrintPart, type Prints } from './prints';
+
+export { POINT_S };
 
 export interface IntroRange {
   start: number;
   end: number;
 }
 
-/** Seconds per Chromaprint fingerprint point (4096-sample frames, 2/3 overlap, 11025 Hz). */
-export const POINT_S = 4096 / 11025 / 3;
-export const MIN_INTRO_S = 15;
-export const MAX_INTRO_S = 150;
+export const MIN_INTRO_S = AUDIO_MIN_S;
+export const MAX_INTRO_S = MAX_MARKER_S;
 /** Fingerprint at most this much of each episode (intros sit in the first part). */
 export const SCAN_LIMIT_S = 600;
-/** Two points "match" when their 32-bit values differ in at most this many bits. */
-const MAX_BIT_DIFF = 6;
-/** Gaps up to this long inside a shared stretch are bridged (a sound effect over the theme). */
-const MAX_GAP_S = 3.5;
-/** A matching point must sit in a window (this wide) where at least MIN_DENSITY of points match. */
-const WINDOW_S = 2;
-const MIN_DENSITY = 0.6;
+
+/** Markers automatic detection never replaces. */
+export const KEPT_SOURCES: MarkerSource[] = ['chapter', 'manual', 'template'];
 
 const CHAPTER_RE = /^\s*(intro(duction)?|opening( credits| titles| theme)?|op|title sequence|main titles?|theme song)\s*$/i;
 
@@ -48,67 +50,9 @@ export function introFromChapters(chapters: { start: number; end: number; title:
   return null;
 }
 
-function popcount(n: number): number {
-  n -= (n >>> 1) & 0x55555555;
-  n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
-  return (((n + (n >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
-}
-
-/**
- * Longest stretch shared by two fingerprints. Candidate alignments come from exact value
- * hits (an inverted index of `b`); each is scored by walking the overlap and keeping the
- * longest run of near-identical points (gaps up to MAX_GAP_S bridged).
- */
+/** Longest stretch of sound two fingerprints share (15 s – 2.5 min), or null. */
 export function sharedSegment(a: Uint32Array, b: Uint32Array): { a: IntroRange; b: IntroRange } | null {
-  if (a.length < 10 || b.length < 10) return null;
-  const index = new Map<number, number[]>();
-  for (let j = 0; j < b.length; j++) {
-    const list = index.get(b[j]!);
-    if (list) {
-      if (list.length < 8) list.push(j);
-    } else index.set(b[j]!, [j]);
-  }
-  const votes = new Map<number, number>();
-  for (let i = 0; i < a.length; i++) {
-    const hits = index.get(a[i]!);
-    if (!hits) continue;
-    for (const j of hits) votes.set(i - j, (votes.get(i - j) ?? 0) + 1);
-  }
-  const shifts = [...votes.entries()]
-    .filter(([, n]) => n >= 2)
-    .sort((x, y) => y[1] - x[1])
-    .slice(0, 50)
-    .map(([s]) => s);
-  const maxGap = Math.round(MAX_GAP_S / POINT_S);
-  const half = Math.round(WINDOW_S / POINT_S / 2);
-  let best: { start: number; end: number; shift: number } | null = null;
-  for (const shift of shifts) {
-    const from = Math.max(0, shift);
-    const to = Math.min(a.length, b.length + shift);
-    if (to - from < 2) continue;
-    // Prefix sums of near-identical points: a point only counts inside a dense stretch, so
-    // the odd chance match in unrelated audio can't chain a run together.
-    const sums = new Int32Array(to - from + 1);
-    for (let i = from; i < to; i++) sums[i - from + 1] = sums[i - from]! + (popcount((a[i]! ^ b[i - shift]!) >>> 0) <= MAX_BIT_DIFF ? 1 : 0);
-    const isHit = (i: number) => sums[i - from + 1]! - sums[i - from]! === 1;
-    let runStart = -1;
-    let lastHit = -1;
-    for (let i = from; i < to; i++) {
-      if (!isHit(i)) continue;
-      const lo = Math.max(from, i - half);
-      const hi = Math.min(to - 1, i + half);
-      if (sums[hi - from + 1]! - sums[lo - from]! < MIN_DENSITY * (hi - lo + 1)) continue;
-      if (runStart < 0 || i - lastHit > maxGap) runStart = i;
-      lastHit = i;
-      if (!best || lastHit - runStart > best.end - best.start) best = { start: runStart, end: lastHit, shift };
-    }
-  }
-  if (!best) return null;
-  const len = (best.end - best.start + 1) * POINT_S;
-  if (len < MIN_INTRO_S || len > MAX_INTRO_S) return null;
-  const aStart = best.start * POINT_S;
-  const bStart = (best.start - best.shift) * POINT_S;
-  return { a: { start: aStart, end: aStart + len }, b: { start: bStart, end: bStart + len } };
+  return audioStretches(a, b, MIN_INTRO_S, MAX_INTRO_S)[0] ?? null;
 }
 
 /** Raw Chromaprint fingerprint of the first `seconds` of a file's first audio track. */
@@ -145,116 +89,200 @@ interface EpisodeFile {
   id: number;
   path: string;
   duration: number;
+  season: number;
   chapters: { start: number; end: number; title: string | null }[] | null;
-  checked: boolean;
+  intro: IntroMarker | null;
+  creditsSource: MarkerSource | null;
+  hasAudio: boolean;
+  hasVideo: boolean;
 }
 
-/** Seasons that still have episode files without an intro check. */
+/** Seasons with episode files never checked for an intro, or never read for prints. */
 export function seasonsNeedingIntro(ctx: Ctx): number[] {
   const rows = ctx.db.$client
     .prepare(
       `SELECT DISTINCT e.parent_id AS id FROM media_files f JOIN items e ON e.id = f.item_id
-       WHERE e.kind = 'episode' AND e.parent_id IS NOT NULL AND f.probe_state = 'done'
-         AND f.missing_since IS NULL AND f.intro_checked_at IS NULL`,
+       WHERE e.kind = 'episode' AND e.parent_id IS NOT NULL AND f.probe_state = 'done' AND f.missing_since IS NULL
+         AND (f.intro_checked_at IS NULL OR NOT EXISTS (SELECT 1 FROM episode_prints p WHERE p.file_id = f.id AND p.part = 'head'))`,
     )
     .all() as { id: number }[];
   return rows.map((r) => r.id);
 }
 
-/** Job: find intros for every unchecked episode file in a season. */
-export async function detectSeasonIntros(ctx: Ctx, seasonId: number, signal: AbortSignal, progress?: (p: number) => void): Promise<number> {
-  const season = ctx.db.select().from(items).where(and(eq(items.id, seasonId), eq(items.kind, 'season'))).get();
-  if (!season) return 0;
-  const lib = ctx.db.select().from(libraries).where(eq(libraries.id, season.libraryId)).get();
-  if (!lib) return 0;
+/** Episode files of a show (or one season of it), in viewing order. */
+function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }): EpisodeFile[] {
   const rows = ctx.db.$client
     .prepare(
-      `SELECT f.id, f.path, f.duration, f.chapters, f.intro_checked_at AS checkedAt FROM media_files f
+      `SELECT f.id, f.path, f.duration, f.chapters, f.intro, f.credits, e.season_number AS season, e.library_id AS libraryId FROM media_files f
        JOIN items e ON e.id = f.item_id
-       WHERE e.parent_id = ? AND e.kind = 'episode' AND f.probe_state = 'done' AND f.missing_since IS NULL AND f.duration > 0
-       ORDER BY e.episode_number, f.id`,
+       WHERE ${'showId' in where ? 'e.show_id' : 'e.parent_id'} = ? AND e.kind = 'episode' AND f.probe_state = 'done'
+         AND f.missing_since IS NULL AND f.duration > 0
+       ORDER BY e.season_number, e.episode_number, f.id`,
     )
-    .all(seasonId) as { id: number; path: string; duration: number; chapters: string | null; checkedAt: string | null }[];
-  const hasAudio = new Set(
+    .all('showId' in where ? where.showId : where.seasonId) as {
+    id: number;
+    path: string;
+    duration: number;
+    chapters: string | null;
+    intro: string | null;
+    credits: string | null;
+    season: number | null;
+    libraryId: number;
+  }[];
+  if (!rows.length) return [];
+  const lib = ctx.db.select({ paths: libraries.paths }).from(libraries).where(eq(libraries.id, rows[0]!.libraryId)).get();
+  const streams = ctx.db
+    .select({ fileId: mediaStreams.fileId, type: mediaStreams.type })
+    .from(mediaStreams)
+    .where(inArray(mediaStreams.fileId, rows.map((r) => r.id)))
+    .all();
+  const kinds = new Map<number, Set<string>>();
+  for (const s of streams) (kinds.get(s.fileId) ?? kinds.set(s.fileId, new Set()).get(s.fileId)!).add(s.type);
+  return rows
+    .filter((r) => lib && isInsideRoots(lib.paths, r.path))
+    .map((r) => ({
+      id: r.id,
+      path: r.path,
+      duration: r.duration,
+      season: r.season ?? 0,
+      chapters: r.chapters ? (JSON.parse(r.chapters) as EpisodeFile['chapters']) : null,
+      intro: r.intro ? (JSON.parse(r.intro) as IntroMarker) : null,
+      creditsSource: r.credits ? ((JSON.parse(r.credits) as { source: MarkerSource }).source ?? null) : null,
+      hasAudio: kinds.get(r.id)?.has('audio') ?? false,
+      hasVideo: kinds.get(r.id)?.has('video') ?? false,
+    }));
+}
+
+const round = (s: number) => Math.round(s * 10) / 10;
+
+/** Read and store an episode's prints if they aren't stored yet. False if the file can't be read now. */
+async function ensurePrints(ctx: Ctx, e: EpisodeFile, signal: AbortSignal): Promise<boolean> {
+  const have = new Set(
     ctx.db
-      .select({ fileId: mediaStreams.fileId })
-      .from(mediaStreams)
-      .where(eq(mediaStreams.type, 'audio'))
+      .select({ part: episodePrints.part })
+      .from(episodePrints)
+      .where(eq(episodePrints.fileId, e.id))
       .all()
-      .map((r) => r.fileId),
+      .map((r) => r.part),
   );
-  const eps: EpisodeFile[] = rows
-    .filter((r) => hasAudio.has(r.id) && isInsideRoots(lib.paths, r.path))
-    .map((r) => ({ id: r.id, path: r.path, duration: r.duration, chapters: r.chapters ? (JSON.parse(r.chapters) as EpisodeFile['chapters']) : null, checked: r.checkedAt !== null }));
-  const now = () => new Date().toISOString();
-  const save = (id: number, intro: (IntroRange & { source: 'chapter' | 'audio' }) | null) => {
-    ctx.db
-      .update(mediaFiles)
-      .set({ intro: intro ? { start: Math.round(intro.start * 10) / 10, end: Math.round(intro.end * 10) / 10, source: intro.source } : null, introCheckedAt: now() })
-      .where(eq(mediaFiles.id, id))
-      .run();
-  };
-
-  const pending = new Set<number>();
-  for (const e of eps) {
-    if (e.checked) continue;
-    const ch = introFromChapters(e.chapters);
-    if (ch) save(e.id, { ...ch, source: 'chapter' });
-    else pending.add(e.id);
+  if (have.has('head') && have.has('tail')) return true;
+  if (!fs.existsSync(e.path)) return false;
+  for (const part of ['head', 'tail'] as PrintPart[]) {
+    if (have.has(part)) continue;
+    const span = partSpan(part, e.duration);
+    const p = await readPrints(ctx.config.ffmpegPath, e.path, span, { audio: e.hasAudio, video: e.hasVideo }, signal).catch((err: unknown) => {
+      if (signal.aborted) throw err;
+      ctx.log.debug({ fileId: e.id, part, err: (err as Error).message }, 'prints failed');
+      // Stored empty: a broken file isn't read again on every check.
+      return { startS: span.fromS, audio: null, video: null } satisfies Prints;
+    });
+    savePrints(ctx, e.id, part, p);
   }
-  if (!pending.size) return 0;
+  return true;
+}
 
-  const prints = new Map<number, Uint32Array | null>();
-  const printOf = async (e: EpisodeFile): Promise<Uint32Array | null> => {
-    if (prints.has(e.id)) return prints.get(e.id)!;
-    let fp: Uint32Array | null = null;
-    if (fs.existsSync(e.path)) {
-      fp = await fingerprint(ctx.config.ffmpegPath, e.path, Math.min(SCAN_LIMIT_S, e.duration / 3), signal).catch((err: unknown) => {
-        if (signal.aborted) throw err;
-        ctx.log.debug({ fileId: e.id, err: (err as Error).message }, 'fingerprint failed');
-        return null;
-      });
+/** The nearest episodes to compare with: two either side in the season, then others of the show. */
+export function neighbours(eps: EpisodeFile[], i: number, want = 4): number[] {
+  const e = eps[i]!;
+  const near = [i + 1, i - 1, i + 2, i - 2].filter((k) => k >= 0 && k < eps.length && eps[k]!.season === e.season);
+  if (near.length < 2) {
+    for (const k of [i + 1, i - 1, i + 2, i - 2, i + 3, i - 3]) {
+      if (k >= 0 && k < eps.length && !near.includes(k)) near.push(k);
+      if (near.length >= Math.min(want, 2)) break;
     }
-    prints.set(e.id, fp);
-    return fp;
-  };
-  const valid = (r: IntroRange, e: EpisodeFile) => r.end <= e.duration / 2;
+  }
+  return near.slice(0, want);
+}
 
+type PrintsOf = (fileId: number, part: PrintPart) => Prints | null;
+
+/** Episode `i`'s intro from its head prints and its neighbours', or null. */
+export function introFromPrints(eps: EpisodeFile[], i: number, prints: PrintsOf): IntroMarker | null {
+  const e = eps[i]!;
+  const mine = prints(e.id, 'head');
+  if (!mine) return null;
+  const cands: Candidate[] = [];
+  for (const k of neighbours(eps, i)) {
+    const theirs = prints(eps[k]!.id, 'head');
+    if (theirs) cands.push(...sharedWith(mine, theirs, k));
+  }
+  const best = pickIntro(groupCandidates(cands).filter((f) => f.end <= e.duration / 2));
+  return best ? { start: round(best.start), end: round(best.end), source: best.source } : null;
+}
+
+/** Where episode `i`'s end credits start, from its tail prints and its neighbours', or null. */
+export function creditsFromPrints(eps: EpisodeFile[], i: number, prints: PrintsOf): { start: number; source: MarkerSource } | null {
+  const mine = prints(eps[i]!.id, 'tail');
+  if (!mine) return null;
+  const cands: Candidate[] = [];
+  for (const k of neighbours(eps, i)) {
+    const theirs = prints(eps[k]!.id, 'tail');
+    // Credits picture is mostly text that changes per episode: ask for a longer shared stretch.
+    if (theirs) cands.push(...sharedWith(mine, theirs, k, { videoMinS: 8, skipIdents: false }));
+  }
+  const best = pickCredits(groupCandidates(cands));
+  return best ? { start: round(best.start), source: best.source } : null;
+}
+
+/** Intro and credits for each episode of `eps` (indices in `which`) from stored prints. Returns intros found. */
+function detectFromPrints(ctx: Ctx, eps: EpisodeFile[], which: Set<number>): number {
+  const cache = new Map<string, Prints | null>();
+  const prints = (id: number, part: PrintPart) => {
+    const k = `${id}:${part}`;
+    if (!cache.has(k)) cache.set(k, loadPrints(ctx, id, part) ?? null);
+    return cache.get(k)!;
+  };
+  const now = new Date().toISOString();
   let found = 0;
-  let done = 0;
-  const total = pending.size;
   for (let i = 0; i < eps.length; i++) {
     const e = eps[i]!;
-    if (!pending.has(e.id)) continue;
-    let result: IntroRange | null = null;
-    // Nearest neighbours first: the next episode, the previous one, then two away.
-    for (const k of [i + 1, i - 1, i + 2, i - 2]) {
-      const other = eps[k];
-      if (!other || other.id === e.id) continue;
-      const fa = await printOf(e);
-      if (!fa) break;
-      const fb = await printOf(other);
-      if (!fb) continue;
-      const seg = sharedSegment(fa, fb);
-      if (!seg || !valid(seg.a, e)) continue;
-      result = seg.a;
-      if (pending.has(other.id) && valid(seg.b, other)) {
-        save(other.id, { ...seg.b, source: 'audio' });
-        pending.delete(other.id);
-        found++;
-        done++;
-      }
-      break;
+    if (!which.has(e.id)) continue;
+    const set: Partial<typeof mediaFiles.$inferInsert> = { introCheckedAt: now };
+    if (!e.intro || !KEPT_SOURCES.includes(e.intro.source)) {
+      const ch = introFromChapters(e.chapters);
+      set.intro = ch ? { start: round(ch.start), end: round(ch.end), source: 'chapter' } : introFromPrints(eps, i, prints);
     }
-    save(e.id, result ? { ...result, source: 'audio' } : null);
-    if (result) found++;
-    pending.delete(e.id);
-    done++;
-    progress?.(Math.min(1, done / total));
-    // Free fingerprints that no later episode will compare against.
-    const old = eps[i - 2];
-    if (old) prints.delete(old.id);
+    if (hasIntroAfter(set, e)) found++;
+    if (!e.creditsSource || !KEPT_SOURCES.includes(e.creditsSource)) {
+      const c = creditsFromPrints(eps, i, prints);
+      set.credits = c ? { start: c.start, scenes: [], source: c.source } : null;
+      set.creditsCheckedAt = now;
+    }
+    ctx.db.update(mediaFiles).set(set).where(eq(mediaFiles.id, e.id)).run();
   }
   return found;
 }
 
+/** Whether the episode ends up with an intro after `set` is applied. */
+function hasIntroAfter(set: Partial<typeof mediaFiles.$inferInsert>, e: EpisodeFile): boolean {
+  return set.intro !== undefined ? set.intro !== null : e.intro !== null;
+}
+
+/**
+ * Job: read prints for every episode of a season that doesn't have them yet, then find the
+ * intro and credits of each episode not marked by hand (or by chapters).
+ */
+export async function detectSeasonIntros(ctx: Ctx, seasonId: number, signal: AbortSignal, progress?: (p: number) => void): Promise<number> {
+  const season = ctx.db.select().from(items).where(and(eq(items.id, seasonId), eq(items.kind, 'season'))).get();
+  if (!season?.showId) return 0;
+  // The whole show, so a season of one or two episodes can compare with the next season.
+  const eps = episodeFiles(ctx, { showId: season.showId });
+  const mine = eps.filter((e) => e.season === (season.seasonNumber ?? 0));
+  let done = 0;
+  for (const e of mine) {
+    signal.throwIfAborted();
+    await ensurePrints(ctx, e, signal);
+    progress?.((0.95 * ++done) / mine.length);
+  }
+  const found = detectFromPrints(ctx, eps, new Set(mine.map((e) => e.id)));
+  progress?.(1);
+  return found;
+}
+
+/** Re-run detection for a show from stored prints (no files read), e.g. after a hand-set marker. */
+export function redetectShow(ctx: Ctx, showId: number): number {
+  const eps = episodeFiles(ctx, { showId });
+  return detectFromPrints(ctx, eps, new Set(eps.map((e) => e.id)));
+}
+
+export { episodeFiles, type EpisodeFile };

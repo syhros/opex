@@ -472,6 +472,17 @@ function UserSection({ id }: { id: UserSectionId }) {
             <SettingRow title="Autoplay next episode" description="Count down and play the next episode when the credits start.">
               <Switch label="Autoplay next episode" checked={prefs.autoplayNext} onCheckedChange={(v) => set({ autoplayNext: v })} />
             </SettingRow>
+            <SettingRow
+              title="Skip intros"
+              htmlFor="p-skipintro"
+              description="Skip automatically skips the intro when you play on from the episode before, so each sitting starts with it. A button lets you watch it after all."
+            >
+              <Select id="p-skipintro" value={prefs.skipIntro} onChange={(e) => set({ skipIntro: e.target.value as UserPrefs['skipIntro'] })} className="w-48">
+                <option value="button">Show a button</option>
+                <option value="auto">Skip automatically</option>
+                <option value="off">Don’t offer</option>
+              </Select>
+            </SettingRow>
             <SettingCells>
               <SettingRow title="Skip back" htmlFor="p-skipb">
                 <Select

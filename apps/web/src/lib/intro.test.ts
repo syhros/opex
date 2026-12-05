@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { showSkipIntro } from './intro';
+import { markContinued, showSkipIntro, wasContinued } from './intro';
 
 describe('showSkipIntro', () => {
   const intro = { start: 62, end: 121 };
@@ -12,5 +12,16 @@ describe('showSkipIntro', () => {
   it('hides without an intro', () => {
     expect(showSkipIntro(null, 70)).toBe(false);
     expect(showSkipIntro({ start: 10, end: 12 }, 11)).toBe(false);
+  });
+});
+
+describe('playing on', () => {
+  it('remembers only the episode the player moved on to, until it is left', () => {
+    expect(wasContinued(5)).toBe(false);
+    markContinued(5);
+    expect(wasContinued(5)).toBe(true);
+    expect(wasContinued(6)).toBe(false);
+    markContinued(null);
+    expect(wasContinued(5)).toBe(false);
   });
 });

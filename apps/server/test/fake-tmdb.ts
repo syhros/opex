@@ -19,6 +19,8 @@ interface Show {
   year: number;
   seasons: Record<number, number>;
   cast: number[];
+  /** Anime: Animation, Japanese. */
+  anime?: boolean;
 }
 
 export const MOVIES: Movie[] = [
@@ -45,6 +47,10 @@ export const MOVIES: Movie[] = [
 export const SHOWS: Show[] = [
   { id: 910001, name: 'Signal Lost', year: 2019, seasons: { 0: 1, 1: 4, 2: 2 }, cast: [920003, 920004] },
   { id: 910002, name: 'Harbour Lights', year: 2016, seasons: { 1: 3 }, cast: [920005] },
+  // Anime (test/anime.test.ts): two seasons; one long season; a season in two parts.
+  { id: 910003, name: 'Star Wanderer', year: 2020, seasons: { 1: 12, 2: 12 }, cast: [], anime: true },
+  { id: 910004, name: 'Long Voyage', year: 2021, seasons: { 1: 24 }, cast: [], anime: true },
+  { id: 910005, name: 'Ember Blade', year: 2022, seasons: { 1: 12, 2: 24 }, cast: [], anime: true },
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -209,7 +215,9 @@ export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token']): 
           name: sh.name,
           original_name: sh.name,
           overview: `About ${sh.name}`,
-          genres: [{ id: 18, name: 'Drama' }],
+          genres: sh.anime ? [{ id: 16, name: 'Animation' }] : [{ id: 18, name: 'Drama' }],
+          original_language: sh.anime ? 'ja' : 'en',
+          origin_country: sh.anime ? ['JP'] : ['GB'],
           first_air_date: `${sh.year}-01-10`,
           episode_run_time: [40],
           vote_average: 8.1,

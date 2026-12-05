@@ -10,6 +10,8 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json",
+    "bench:subsync": "tsx bench/subsync.ts",
+    "bench:intros": "tsx bench/intros.ts",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate"
   },

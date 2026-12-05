@@ -16,6 +16,7 @@ import { userRoutes } from './routes/users';
 import { sessionRoutes } from './routes/sessions';
 import { backupRoutes } from './routes/backups';
 import { usageRoutes } from './routes/usage';
+import { introRoutes } from './routes/intros';
 import { federationRoutes } from './routes/federation';
 import { plexRoutes } from './routes/plex';
 import { partyRoutes } from './routes/party';
@@ -220,6 +221,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
       await sessionRoutes(api, ctx);
       await backupRoutes(api, ctx);
       await usageRoutes(api, ctx);
+      await introRoutes(api, ctx);
       await federationRoutes(api, ctx);
       await plexRoutes(api, ctx);
       await partyRoutes(api, ctx);

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  blob,
   index,
   integer,
   primaryKey,
@@ -10,6 +11,15 @@ import {
 } from 'drizzle-orm/sqlite-core';
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+
+/**
+ * How an intro or credits marker was found: a chapter name, audio and/or picture shared with
+ * neighbouring episodes, set by hand, or found from a hand-set one in another episode
+ * ("template"). Hand-set and template markers are never replaced by automatic detection.
+ */
+export type MarkerSource = 'chapter' | 'audio' | 'video' | 'audio+video' | 'manual' | 'template';
+export type CreditsSource = MarkerSource;
+export type IntroMarker = { start: number; end: number; source: MarkerSource };
 
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -109,6 +119,13 @@ export const items = sqliteTable(
     studios: text('studios', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
     tmdbId: integer('tmdb_id'),
     imdbId: text('imdb_id'),
+    /** Films: the TMDB collection (0: checked, none; null: not checked yet). */
+    collectionId: integer('collection_id'),
+    collectionName: text('collection_name'),
+    /** Shows: anime going by TMDB (Animation, and Japanese or from Japan). */
+    animeAuto: integer('anime_auto', { mode: 'boolean' }).notNull().default(false),
+    /** Shows: the admin's own say on whether it's anime (null: go by animeAuto). */
+    anime: integer('anime', { mode: 'boolean' }),
     posterId: integer('poster_id').references(() => images.id, { onDelete: 'set null' }),
     backdropId: integer('backdrop_id').references(() => images.id, { onDelete: 'set null' }),
     logoId: integer('logo_id').references(() => images.id, { onDelete: 'set null' }),
@@ -130,6 +147,7 @@ export const items = sqliteTable(
     index('items_parent_idx').on(t.parentId),
     index('items_show_idx').on(t.showId, t.seasonNumber, t.episodeNumber),
     index('items_tmdb_idx').on(t.tmdbId, t.kind),
+    index('items_collection_idx').on(t.collectionId),
     index('items_folder_key_idx').on(t.libraryId, t.folderKey),
     index('items_added_idx').on(t.addedAt),
   ],
@@ -166,10 +184,10 @@ export const mediaFiles = sqliteTable(
     missingSince: text('missing_since'),
     addedAt: text('added_at').notNull().default(now),
     /** Intro (opening titles) range in seconds, from chapters or audio fingerprints. */
-    intro: text('intro', { mode: 'json' }).$type<{ start: number; end: number; source: 'chapter' | 'audio' }>(),
+    intro: text('intro', { mode: 'json' }).$type<IntroMarker>(),
     introCheckedAt: text('intro_checked_at'),
     /** End credits: where they start, and any scenes during/after them (mid- and post-credits). */
-    credits: text('credits', { mode: 'json' }).$type<{ start: number; scenes: { start: number; end: number }[]; source: 'chapter' | 'video' }>(),
+    credits: text('credits', { mode: 'json' }).$type<{ start: number; scenes: { start: number; end: number }[]; source: CreditsSource }>(),
     creditsCheckedAt: text('credits_checked_at'),
     /** Black bars baked into the picture (fractions of the frame on each side), from the thumbnails. */
     pictureArea: text('picture_area', { mode: 'json' }).$type<{ top: number; bottom: number; left: number; right: number }>(),
@@ -565,6 +583,25 @@ export const subtitleTiming = sqliteTable(
   (t) => [uniqueIndex('subtitle_timing_key_idx').on(t.fileId, t.subKey)],
 );
 
+/** A background timing check of a subtitle file (Needs attention offers the fix). */
+export const subtitleChecks = sqliteTable(
+  'subtitle_checks',
+  {
+    fileId: integer('file_id')
+      .notNull()
+      .references(() => mediaFiles.id, { onDelete: 'cascade' }),
+    subKey: text('sub_key').notNull(),
+    /** ok: lines up; drift: both samples agreed on the fix below; unsure: they didn't agree. */
+    state: text('state', { enum: ['ok', 'drift', 'unsure'] }).notNull(),
+    offsetS: real('offset_s').notNull().default(0),
+    speed: real('speed').notNull().default(1),
+    checkedAt: text('checked_at')
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (t) => [primaryKey({ columns: [t.fileId, t.subKey] })],
+);
+
 export type ShareInvite = typeof shareInvites.$inferSelect;
 export type FederationLink = typeof federationLinks.$inferSelect;
 export type RemoteServer = typeof remoteServers.$inferSelect;
@@ -585,3 +622,21 @@ export const usageSamples = sqliteTable('usage_samples', {
   gpuDecSys: real('gpu_dec_sys'),
   gpuDecOpex: real('gpu_dec_opex'),
 });
+
+/** Audio fingerprints (Chromaprint) and frame hashes (dHash, 2 per second) of an episode's start and end. */
+export const episodePrints = sqliteTable(
+  'episode_prints',
+  {
+    fileId: integer('file_id')
+      .notNull()
+      .references(() => mediaFiles.id, { onDelete: 'cascade' }),
+    part: text('part', { enum: ['head', 'tail'] }).notNull(),
+    /** Where in the file the part starts (s). */
+    startS: real('start_s').notNull(),
+    audio: blob('audio', { mode: 'buffer' }),
+    video: blob('video', { mode: 'buffer' }),
+    createdAt: text('created_at').notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.fileId, t.part] })],
+);
+export type EpisodePrints = typeof episodePrints.$inferSelect;

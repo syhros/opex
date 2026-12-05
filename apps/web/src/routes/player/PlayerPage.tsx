@@ -49,7 +49,7 @@ import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, Dropd
 import { QueueSheet, StatsPanel, TracksPopover, TracksSheet, UpNextCard } from './Panels';
 import { useParty } from './useParty';
 import { WatchTogetherSheet } from './WatchTogether';
-import { showSkipIntro } from '@/lib/intro';
+import { markContinued, showSkipIntro, wasContinued } from '@/lib/intro';
 import { creditsSkip, upNextStart } from '@/lib/credits';
 import { cropTransform, PICTURE_MODES, pictureModeLabel, readPictureMode, storePictureMode, type PictureMode } from '@/lib/picture';
 import { LiveClock, LiveScrubber } from './LiveTime';
@@ -307,6 +307,7 @@ function Player({
   const goTo = useCallback(
     (item: ItemSummary, index?: number) => {
       const next: WatchSearch = search.playlist ? { playlist: search.playlist, index, shuffle: search.shuffle } : {};
+      markContinued(item.id);
       if (mini) return miniPlayerStore.set({ itemId: item.id, search: next });
       void navigate({ to: '/watch/$itemId', params: { itemId: String(item.id) }, search: next, replace: true });
     },
@@ -320,6 +321,7 @@ function Player({
   }, [prevItem, goTo, queueIndex]);
 
   const leavePage = useCallback(() => {
+    markContinued(null);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     // canGoBack() is true only for entries this app pushed: a deep link (or a fresh
     // PWA launch) straight into /watch must not history.back() out of opex.
@@ -755,26 +757,47 @@ function Player({
   });
   useEffect(() => native?.onMediaKey((k) => mediaKey.current(k)), [native, mediaKey]);
 
+  // ── Intro ──
+  // "Skip automatically": only when playing on from the episode before, so a sitting starts with
+  // the intro. A button brings it back for a few seconds.
+  const [introSkipped, setIntroSkipped] = useState<{ itemId: number; to: number } | null>(null);
+  const autoSkipped = useRef<number | null>(null);
+  useEffect(() => {
+    const intro = session?.intro;
+    if (!intro || prefs.skipIntro !== 'auto' || autoSkipped.current === itemId || !wasContinued(itemId)) return;
+    if (!showSkipIntro(intro, current)) return;
+    autoSkipped.current = itemId;
+    setIntroSkipped({ itemId, to: intro.start });
+    seekTo(intro.end);
+  }, [session?.intro, prefs.skipIntro, itemId, current, seekTo]);
+  useEffect(() => {
+    if (!introSkipped) return;
+    const t = setTimeout(() => setIntroSkipped(null), 8000);
+    return () => clearTimeout(t);
+  }, [introSkipped]);
+
   // ── Up Next ──
   // With scenes in the credits (Marvel-style), Up Next waits until the last one has played.
   const upNextAt = session ? upNextStart(session.credits, session.creditsStartS, duration) : Infinity;
   const skipCredits = session ? creditsSkip(session.credits, current, duration) : null;
   const showUpNext = !!nextItem && !upNextDismissed && duration > 60 && (current >= upNextAt || ended);
+  // Episodes and playlists play on; the next film in a collection is only offered.
+  const autoplay = prefs.autoplayNext && (inPlaylist || nextItem?.kind === 'episode');
   useEffect(() => {
-    if (!showUpNext || !prefs.autoplayNext) {
+    if (!showUpNext || !autoplay) {
       setCountdown(null);
       return;
     }
     setCountdown(10);
     const t = setInterval(() => setCountdown((c) => (c == null ? null : Math.max(0, c - 1))), 1000);
     return () => clearInterval(t);
-  }, [showUpNext, prefs.autoplayNext]);
+  }, [showUpNext, autoplay]);
   useEffect(() => {
     if (countdown === 0) goNext();
   }, [countdown, goNext]);
   useEffect(() => {
-    if (ended && nextItem && prefs.autoplayNext && !upNextDismissed) goNext();
-  }, [ended, nextItem, prefs.autoplayNext, upNextDismissed, goNext]);
+    if (ended && nextItem && autoplay && !upNextDismissed) goNext();
+  }, [ended, nextItem, autoplay, upNextDismissed, goNext]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1311,7 +1334,20 @@ function Player({
 
       {statsOpen && session ? <StatsPanel session={session} videoRef={videoRef} measuredBps={pb.measuredBps} onClose={() => setStatsOpen(false)} /> : null}
 
-      {session && showSkipIntro(session.intro, current) && !showUpNext ? (
+      {introSkipped?.itemId === itemId && !showUpNext ? (
+        <Button
+          variant="glass"
+          data-testid="watch-intro"
+          onClick={(e) => {
+            e.stopPropagation();
+            seekTo(introSkipped.to);
+            setIntroSkipped(null);
+          }}
+          className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
+        >
+          <RotateCcw className="size-4" /> Watch intro
+        </Button>
+      ) : session && prefs.skipIntro !== 'off' && showSkipIntro(session.intro, current) && !showUpNext ? (
         <Button
           variant="glass"
           data-testid="skip-intro"

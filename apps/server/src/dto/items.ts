@@ -264,6 +264,31 @@ export function nextEpisodeId(ctx: DbCtx, episodeId: number): number | null {
   return null;
 }
 
+/**
+ * The film after this one in its TMDB collection, by release date: one in the same library
+ * (so whoever can play this one can play that) with a file that's there. Null when the film
+ * isn't in a collection or it's the last one here.
+ */
+export function nextFilmId(ctx: DbCtx, movieId: number): number | null {
+  type Row = { id: number; libraryId: number; collectionId: number | null; releaseDate: string | null; year: number | null };
+  const me = ctx.db.$client
+    .prepare(`SELECT id, library_id AS libraryId, collection_id AS collectionId, release_date AS releaseDate, year FROM items WHERE id = ? AND kind = 'movie'`)
+    .get(movieId) as Row | undefined;
+  if (!me?.collectionId) return null;
+  const rows = ctx.db.$client
+    .prepare(
+      `SELECT i.id, i.release_date AS releaseDate, i.year FROM items i
+        WHERE i.kind = 'movie' AND i.library_id = ? AND i.collection_id = ? AND i.id != ?
+          AND EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = i.id AND f.missing_since IS NULL)`,
+    )
+    .all(me.libraryId, me.collectionId, me.id) as Row[];
+  const when = (r: Pick<Row, 'releaseDate' | 'year'>) => r.releaseDate ?? (r.year ? `${r.year}-12-31` : '9999');
+  const mine = when(me);
+  const later = rows.filter((r) => when(r) > mine || (when(r) === mine && r.id > me.id));
+  later.sort((a, b) => when(a).localeCompare(when(b)) || a.id - b.id);
+  return later[0]?.id ?? null;
+}
+
 /** The inverse of nextEpisodeId. */
 export function previousEpisodeId(ctx: DbCtx, episodeId: number): number | null {
   const c = episodeContext(ctx, episodeId);
@@ -606,5 +631,6 @@ export function loadItemDetail(ctx: SummaryCtx, userId: number, id: number): Ite
     playTarget: isLeaf ? summary : targetId !== null ? (related.get(targetId) ?? null) : null,
     previousEpisode: prevId !== null ? (related.get(prevId) ?? null) : null,
     nextEpisode: nextId !== null ? (related.get(nextId) ?? null) : null,
+    ...(it.kind === 'show' ? { anime: { auto: it.animeAuto, set: it.anime } } : {}),
   };
 }

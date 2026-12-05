@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { findTemplate, groupCandidates, pickCredits, pickIntro, sharedWith, splitFrames, templateFrom, videoStretches, type Candidate } from '../src/library/printMatch';
+import { frameHashes, partSpan, POINT_S, VIDEO_STEP_S, type Prints } from '../src/library/prints';
+
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s;
+  };
+}
+const audioRun = (s: number, seed: number) => {
+  const r = rng(seed);
+  return Array.from({ length: Math.round(s / POINT_S) }, r);
+};
+/** Random detailed frame hashes (never 0, which means "no detail"). */
+const videoRun = (s: number, seed: number) => {
+  const r = rng(seed);
+  return Array.from({ length: Math.round(s / VIDEO_STEP_S) }, () => (BigInt(r() | 1) << 32n) | BigInt(r()));
+};
+/** Another encode: flip a couple of bits in some frames. */
+const reencode = (v: bigint[]) => v.map((h, i) => (i % 3 === 0 ? h ^ 0b101n : h));
+
+/** Head prints: `pre` s of the episode's own material, the shared parts, then its own again. */
+function episode(seed: number, pre: number, shared: { audio?: number[]; video?: bigint[] }, total = 300): Prints {
+  const sharedA = shared.audio ?? [];
+  const sharedV = shared.video ?? [];
+  const audio = [...audioRun(pre, seed), ...sharedA];
+  audio.push(...audioRun(total - audio.length * POINT_S, seed + 1));
+  const video = [...videoRun(pre, seed + 2), ...sharedV];
+  video.push(...videoRun(total - video.length * VIDEO_STEP_S, seed + 3));
+  return { startS: 0, audio: new Uint32Array(audio), video: BigUint64Array.from(video) };
+}
+
+describe('frame hashes', () => {
+  it('reads 9×8 grey frames into 64-bit difference hashes', () => {
+    const raw = new Uint8Array(72 * 2);
+    // Frame 0: each row falls left to right (every pixel brighter than its right neighbour): all ones.
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 9; x++) raw[y * 9 + x] = 200 - x * 10;
+    // Frame 1: one grey level: no detail.
+    raw.fill(90, 72);
+    const h = frameHashes(raw);
+    expect(h.length).toBe(2);
+    expect(h[0]).toBe(0xffffffffffffffffn);
+    expect(h[1]).toBe(0n);
+  });
+
+  it('splits the file into a head and a tail', () => {
+    expect(partSpan('head', 2700)).toEqual({ fromS: 0, durS: 600 });
+    expect(partSpan('tail', 2700)).toEqual({ fromS: 2400, durS: 300 });
+    expect(partSpan('head', 1200)).toEqual({ fromS: 0, durS: 400 });
+    expect(partSpan('tail', 1200)).toEqual({ fromS: 900, durS: 300 });
+  });
+});
+
+describe('shared stretches', () => {
+  it('finds a 6 s title card that sound matching would miss', () => {
+    const card = videoRun(6, 77);
+    const a = episode(1, 120, { video: card });
+    const b = episode(10, 45, { video: reencode(card) });
+    const s = videoStretches(splitFrames(a.video!), splitFrames(b.video!), 4, 150);
+    expect(s).toHaveLength(1);
+    expect(s[0]!.a.start).toBeCloseTo(120, 0);
+    expect(s[0]!.b.start).toBeCloseTo(45, 0);
+    expect(s[0]!.a.end - s[0]!.a.start).toBeCloseTo(6, 0);
+  });
+
+  it('keeps every shared stretch, and drops a short ident at the very start', () => {
+    const ident = videoRun(8, 5);
+    const card = videoRun(10, 6);
+    const own = (seed: number, s: number) => videoRun(s, seed);
+    const a: Prints = { startS: 0, audio: null, video: BigUint64Array.from([...ident, ...own(1, 100), ...card, ...own(2, 100)]) };
+    const b: Prints = { startS: 0, audio: null, video: BigUint64Array.from([...ident, ...own(3, 60), ...card, ...own(4, 100)]) };
+    expect(videoStretches(splitFrames(a.video!), splitFrames(b.video!), 4, 150)).toHaveLength(2);
+    const c = sharedWith(a, b, 1);
+    expect(c).toHaveLength(1);
+    expect(c[0]!.start).toBeCloseTo(108, 0);
+  });
+
+  it('places tail stretches in file time', () => {
+    const credits = audioRun(40, 9);
+    const a = { ...episode(1, 200, { audio: credits }), startS: 2400 };
+    const b = { ...episode(20, 150, { audio: credits }), startS: 2300 };
+    const c = sharedWith(a, b, 1).filter((x) => x.kind === 'audio');
+    expect(c[0]!.start).toBeCloseTo(2600, 0);
+  });
+});
+
+describe('deciding', () => {
+  const cand = (start: number, end: number, kind: 'audio' | 'video', w: number): Candidate => ({ start, end, kind, with: w });
+
+  it('takes sound and picture agreeing, and spans both', () => {
+    const found = groupCandidates([cand(60, 100, 'audio', 1), cand(70, 76, 'video', 1)]);
+    expect(found).toEqual([{ start: 60, end: 100, source: 'audio+video', support: 1 }]);
+  });
+
+  it('needs picture-only stretches in two neighbours (a recap shares picture with one)', () => {
+    expect(groupCandidates([cand(200, 230, 'video', 1)])).toEqual([]);
+    const two = groupCandidates([cand(200, 207, 'video', 1), cand(200.5, 207, 'video', 2)]);
+    expect(two).toHaveLength(1);
+    expect(two[0]!.source).toBe('video');
+    expect(two[0]!.support).toBe(2);
+  });
+
+  it('prefers the intro most episodes share, and the earliest credits', () => {
+    const found = groupCandidates([cand(300, 330, 'audio', 1), cand(60, 66, 'video', 1), cand(60, 66, 'video', 2), cand(60, 66, 'video', 3)]);
+    expect(pickIntro(found)!.start).toBe(60);
+    expect(pickCredits(groupCandidates([cand(2650, 2700, 'audio', 1), cand(2600, 2640, 'audio', 1)]))!.start).toBe(2600);
+  });
+});
+
+describe('finding a marked stretch in other episodes', () => {
+  it('finds the marked intro by its picture and its sound', () => {
+    const card = videoRun(7, 41);
+    const theme = audioRun(7, 42);
+    const marked = episode(1, 200, { video: card, audio: theme });
+    const t = templateFrom(marked, { start: 200, end: 207 });
+    const other = episode(20, 95, { video: reencode(card), audio: theme });
+    const r = findTemplate(t, other)!;
+    expect(r).not.toBeNull();
+    expect(r.start).toBeCloseTo(95, 0);
+    expect(r.end).toBeCloseTo(102, 0);
+    // An episode without it.
+    expect(findTemplate(t, episode(30, 50, {}))).toBeNull();
+  });
+});

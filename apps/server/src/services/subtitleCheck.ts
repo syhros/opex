@@ -1,0 +1,162 @@
+/**
+ * Subtitle timing check: in the background, every subtitle file (downloaded or next to the video)
+ * that has no timing yet is lined up with the speech at a third and two thirds of the way in.
+ * When both samples agree on a real fix (a second or more, or a frame-rate speed), Needs
+ * attention offers it with one click. Nothing is changed unasked: a near miss on a subtitle that
+ * was right all along would be worse than leaving it. Embedded tracks aren't checked: they come
+ * with the release and are almost always timed for it.
+ */
+import path from 'node:path';
+import { and, eq } from 'drizzle-orm';
+import { isTextSubtitle } from '@opex/shared';
+import type { Ctx } from '../context';
+import { mediaFiles, mediaStreams, subtitleChecks, type MediaStream } from '../db/schema';
+import { syncSubtitle, type SyncResult } from '../playback/subsync';
+import type { JobContext } from './jobs';
+import { agree } from './seriesSubtitleSync';
+import { setTiming, subKey } from './subtitleTiming';
+
+export const CHECK_JOB = 'subtitle-check';
+/** Subtitles checked per job run; the job goes back in the queue while there are more. */
+const BATCH = 20;
+/** Smaller shifts aren't worth flagging (and are within auto sync's own error). */
+export const DRIFT_MIN_S = 1;
+
+export interface CheckOutcome {
+  state: 'ok' | 'drift' | 'unsure';
+  offsetS: number;
+  speed: number;
+}
+
+/** What two samples of one subtitle say. */
+export function classify(a: SyncResult, b: SyncResult | null): CheckOutcome {
+  if (!b || !agree(a, b)) return { state: 'unsure', offsetS: 0, speed: 1 };
+  const offsetS = Math.round(((a.offsetS + b.offsetS) / 2) * 1000) / 1000;
+  const speed = a.speed ?? 1;
+  if (Math.abs(offsetS) < DRIFT_MIN_S && speed === 1) return { state: 'ok', offsetS, speed };
+  return { state: 'drift', offsetS, speed };
+}
+
+/** Subtitle files with neither timing set (by hand or auto sync) nor a check yet, oldest files first. */
+export function uncheckedSubtitles(ctx: Ctx, limit: number): MediaStream[] {
+  const done = new Set(
+    (
+      ctx.db.$client
+        .prepare(`SELECT file_id AS fileId, sub_key AS k FROM subtitle_checks UNION SELECT file_id, sub_key FROM subtitle_timing WHERE source != 'download'`)
+        .all() as { fileId: number; k: string }[]
+    ).map((r) => `${r.fileId}:${r.k}`),
+  );
+  const rows = ctx.db.$client
+    .prepare(
+      `SELECT s.id FROM media_streams s JOIN media_files f ON f.id = s.file_id
+        WHERE s.type = 'subtitle' AND s.external_path IS NOT NULL AND f.missing_since IS NULL AND f.probe_state = 'done' AND f.duration >= 600
+        ORDER BY f.id, s.idx`,
+    )
+    .all() as { id: number }[];
+  const out: MediaStream[] = [];
+  for (const r of rows) {
+    const st = ctx.db.select().from(mediaStreams).where(eq(mediaStreams.id, r.id)).get();
+    if (!st || !isTextSubtitle(st.codec) || done.has(`${st.fileId}:${subKey(st)}`)) continue;
+    out.push(st);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function registerSubtitleCheck(ctx: Ctx): void {
+  ctx.jobs.register(CHECK_JOB, (_p, jc) => runCheck(ctx, jc), { concurrency: 1, maxAttempts: 1 });
+}
+
+/** Queue a check run if the setting is on (it finds its own work). */
+export function queueSubtitleCheck(ctx: Ctx, delayMs = 0): void {
+  if (!ctx.settings.get().subtitleCheck) return;
+  ctx.jobs.enqueue(CHECK_JOB, {}, { dedupeKey: CHECK_JOB, priority: -9, ...(delayMs ? { delayMs } : {}) });
+}
+
+function record(ctx: Ctx, st: MediaStream, o: CheckOutcome): void {
+  const values = { state: o.state, offsetS: o.offsetS, speed: o.speed, checkedAt: new Date().toISOString() };
+  ctx.db
+    .insert(subtitleChecks)
+    .values({ fileId: st.fileId, subKey: subKey(st), ...values })
+    .onConflictDoUpdate({ target: [subtitleChecks.fileId, subtitleChecks.subKey], set: values })
+    .run();
+}
+
+async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
+  if (!ctx.settings.get().subtitleCheck) return;
+  const todo = uncheckedSubtitles(ctx, BATCH);
+  let drift = 0;
+  for (let i = 0; i < todo.length; i++) {
+    if (jc.signal.aborted) return;
+    const st = todo[i]!;
+    const file = ctx.db.select().from(mediaFiles).where(eq(mediaFiles.id, st.fileId)).get();
+    const audio =
+      ctx.db.select().from(mediaStreams).where(and(eq(mediaStreams.fileId, st.fileId), eq(mediaStreams.type, 'audio'), eq(mediaStreams.isDefault, true))).get() ??
+      ctx.db.select().from(mediaStreams).where(and(eq(mediaStreams.fileId, st.fileId), eq(mediaStreams.type, 'audio'))).orderBy(mediaStreams.idx).get();
+    if (!file?.duration || !audio) {
+      record(ctx, st, { state: 'unsure', offsetS: 0, speed: 1 });
+      continue;
+    }
+    const input = ctx.downloads?.inputFor(file.path) ?? file.path;
+    const at = (f: number) => syncSubtitle(ctx, { input, audioIndex: audio.idx, subtitle: st, positionS: file.duration! * f, durationS: file.duration! });
+    try {
+      const a = await at(1 / 3);
+      const b = a.matched ? await at(2 / 3) : null;
+      const o = classify(a, b);
+      if (o.state === 'drift') drift++;
+      record(ctx, st, o);
+    } catch (err) {
+      if (jc.signal.aborted) return;
+      jc.log.debug({ fileId: st.fileId, sub: path.basename(st.externalPath ?? ''), err: (err as Error).message }, 'subtitle check failed');
+      record(ctx, st, { state: 'unsure', offsetS: 0, speed: 1 });
+    }
+    jc.progress((i + 1) / todo.length);
+  }
+  if (drift) jc.log.info({ checked: todo.length, drift }, 'subtitles out of time');
+  // More to do: this job goes back in the queue (a new one would be folded into this one).
+  if (todo.length === BATCH) jc.deferUntil(new Date(Date.now() + 30_000), 'More subtitles to check');
+}
+
+/** Subtitles the check found out of time (and not fixed or timed since), for Needs attention. */
+export function driftedSubtitles(ctx: Ctx): { fileId: number; itemId: number; subKey: string; path: string; offsetS: number; speed: number }[] {
+  return ctx.db.$client
+    .prepare(
+      `SELECT c.file_id AS fileId, f.item_id AS itemId, c.sub_key AS subKey, c.offset_s AS offsetS, c.speed, s.external_path AS path
+         FROM subtitle_checks c
+         JOIN media_files f ON f.id = c.file_id
+         JOIN media_streams s ON s.file_id = c.file_id AND s.type = 'subtitle' AND s.external_path IS NOT NULL
+        WHERE c.state = 'drift' AND f.item_id IS NOT NULL AND f.missing_since IS NULL
+          -- Timing set since (by hand, auto sync, or a download's frame rate that already covers it).
+          AND NOT EXISTS (SELECT 1 FROM subtitle_timing t WHERE t.file_id = c.file_id AND t.sub_key = c.sub_key
+                            AND (t.source != 'download' OR (abs(t.speed - c.speed) < 0.0001 AND abs(t.offset_s - c.offset_s) < ${DRIFT_MIN_S})))
+        LIMIT 1000`,
+    )
+    .all()
+    .filter((r) => {
+      const row = r as { subKey: string; path: string };
+      return row.subKey === `file:${path.basename(row.path)}`;
+    }) as { fileId: number; itemId: number; subKey: string; path: string; offsetS: number; speed: number }[];
+}
+
+/** In words: "shows 2.4 s late", "drifts (timed for another frame rate)". */
+export function describeDrift(offsetS: number, speed: number): string {
+  const parts: string[] = [];
+  if (speed !== 1) parts.push('drifts as it plays (timed for another frame rate)');
+  if (Math.abs(offsetS) >= 0.1) parts.push(`shows ${Math.abs(offsetS).toFixed(1)} s ${offsetS > 0 ? 'early' : 'late'}`);
+  return parts.join(' and ');
+}
+
+/** Apply a found fix: the subtitle's timing, for everyone. False if there's nothing to apply. */
+export function applyDrift(ctx: Ctx, fileId: number, key: string): boolean {
+  const c = ctx.db.select().from(subtitleChecks).where(and(eq(subtitleChecks.fileId, fileId), eq(subtitleChecks.subKey, key))).get();
+  if (!c || c.state !== 'drift') return false;
+  const st = ctx.db
+    .select()
+    .from(mediaStreams)
+    .where(and(eq(mediaStreams.fileId, fileId), eq(mediaStreams.type, 'subtitle')))
+    .all()
+    .find((s) => subKey(s) === key);
+  if (!st) return false;
+  setTiming(ctx, fileId, st, { offsetS: c.offsetS, speed: c.speed, source: 'auto' });
+  return true;
+}

@@ -42,6 +42,8 @@ export type PlaybackStatus = 'loading' | 'ready' | 'error';
 
 interface Options {
   itemId: number;
+  /** A particular file of the item (else the server picks). */
+  fileId?: number;
   profile: CapabilityProfile;
   initialQuality: QualityId;
   /** Explicit start (from ?t=); otherwise the server resumes. */
@@ -56,7 +58,7 @@ interface Options {
 }
 
 export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>, opts: Options) {
-  const { itemId, profile, playlistId } = opts;
+  const { itemId, fileId, profile, playlistId } = opts;
   const [session, setSession] = useState<PlaybackSession | null>(null);
   const [status, setStatus] = useState<PlaybackStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -254,6 +256,7 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
         const prev = sessionRef.current;
         const body: CreateSessionInput = {
           itemId,
+          fileId,
           profile,
           quality: next.forcedStep ?? next.quality,
           measuredBps: next.forcedStep ? undefined : bps,
@@ -283,7 +286,7 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
         setStatus('error');
       }
     },
-    [itemId, profile, playlistId, attach, stopSession],
+    [itemId, fileId, profile, playlistId, attach, stopSession],
   );
 
   // First session.

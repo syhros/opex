@@ -106,6 +106,34 @@
       "when": 1796500000000,
       "tag": "0014_usage_gpu_video",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796600000000,
+      "tag": "0015_episode_prints",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796700000000,
+      "tag": "0016_subtitle_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796800000000,
+      "tag": "0017_item_collections",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796900000000,
+      "tag": "0018_item_anime",
+      "breakpoints": true
     }
   ]
 }

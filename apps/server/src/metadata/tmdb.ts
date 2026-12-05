@@ -86,6 +86,7 @@ export interface TmdbMovie {
   backdrop_path?: string | null;
   imdb_id?: string | null;
   production_companies?: { id: number; name: string }[];
+  belongs_to_collection?: { id: number; name: string } | null;
   credits?: TmdbCredits;
   images?: TmdbImages;
   release_dates?: { results: { iso_3166_1: string; release_dates: { certification: string; type: number }[] }[] };
@@ -116,6 +117,8 @@ export interface TmdbTv {
   id: number;
   name: string;
   original_name?: string;
+  original_language?: string;
+  origin_country?: string[];
   overview?: string | null;
   tagline?: string | null;
   genres?: TmdbGenre[];

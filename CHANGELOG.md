@@ -4,6 +4,45 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Added
+- Intros & credits (a new Server section in Settings): every series with how many episodes have an
+  intro found, which haven't been checked yet, and which were set by hand. Open a series to see each
+  episode's intro and where its credits start, preview it in a small player (from 3 seconds before
+  to 3 seconds after), nudge the start and end a second at a time or set them where the player is,
+  or mark an episode as having no intro or credits. **Find this in the other episodes** looks for the
+  marked intro or credits across the season or the whole series. Hand-set ones are never changed by
+  detection; **Back to automatic** hands one back.
+- Skip intros (Settings, Playback): show a button (as before), skip automatically, or don't offer.
+  Skip automatically skips the intro when you play on from the episode before, so each sitting
+  starts with it, and a Watch intro button brings it back.
+- Subtitles out of time: opex checks subtitle files against the speech in the background, and Needs
+  attention lists the ones that are a second or more out (or drift as they play), with Apply to fix
+  their timing for everyone. It never changes timing by itself. Turn it off with Check subtitle
+  timing in Settings, Transcoding.
+- Up next after a film offers the next film of its collection when it's in the same library (no
+  countdown: it only plays when you press it).
+- Anime: release names like `[Group] Show - 112 (1080p)`, `Show S2 - 03` and `Show 2nd Season -
+  05v2` are read, and OVAs and ONAs go to Specials. Episodes that TMDB counts differently are put
+  where TMDB has them: numbers counted from the start of the show carry on into later seasons, and a
+  season TMDB keeps as one long season lands at the right episode. Shows TMDB can't find by their
+  romaji or season-part names ("Kaen no Ken 2nd Season Part 2") are looked up on
+  [AniList](https://anilist.co) and mapped to TMDB with the
+  [anime-lists](https://github.com/Fribb/anime-lists) ID list. A show counts as anime when TMDB has
+  it as Animation from Japan; Edit details lets you say otherwise. Turn it off with Anime from
+  AniList in Settings, Libraries.
+
+### Changed
+- Intro detection matches pictures as well as sound: each episode's first 10 minutes and last 5 are
+  read once (sound fingerprint and tiny frame thumbnails in one pass) and kept, so silent title cards
+  and intros with changing music are found, and re-checking a series never reads the files again.
+  TV end credits are found the same way, so Up next and Skip credits work on more episodes. Every
+  episode is read once after updating, at low priority.
+- Sync subtitles finds speech better: it listens to the centre channel of 5.1 and 7.1 audio (where
+  the dialogue is), judges speech against the loudness around it rather than the whole film (so
+  quiet scenes after loud ones count), lines up word onsets, not only stretches of speech, and
+  then settles the exact shift on the speech alone. On 24 films it now lands within a quarter of
+  a second three times in four (from three in five), and gives up rather than guess wrong.
+
 ## [1.0.6]
 
 ### Changed

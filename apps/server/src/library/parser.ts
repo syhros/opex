@@ -48,6 +48,10 @@ export interface ParsedEpisode extends IdHints {
   /** Last episode of a multi-episode file (S01E03-E04 → 4), else null. */
   episodeEnd: number | null;
   episodeTitle: string | null;
+  /** Numbered from the start of the whole show ("Show - 112"), not within a season. */
+  absolute?: boolean;
+  /** Named the way anime releases are ("[Group] Show - 12 (1080p)"). */
+  animeStyle?: boolean;
   /** Show identity ("show:<title>[:<year>]"). */
   folderKey: string;
   /** Relative folder of the show (first path segment) or null when the file sits at the root. */
@@ -87,6 +91,14 @@ const X_RE = /(^|[^a-z0-9])(\d{1,2})x(\d{2,3})((?:-(?:\d{1,2}x)?\d{2,3})*)(?![a-
 const E_ONLY_RE = /(^|[^a-z0-9])(?:e|ep|episode)[ ._-]?(\d{1,3})(?![0-9])/i;
 /** "Special 2", "SP02": a special, which TMDB keeps in season 0. */
 const SPECIAL_RE = /(^|[^a-z0-9])(?:specials?|sp)[ ._-]?(\d{1,3})(?![0-9])/i;
+/** "OVA 2", "OAD", "ONA1": anime extras, also season 0 (no number: the first). */
+const OVA_RE = /(^|[^a-z0-9])(?:ova|oad|ona)(?:[ ._-]?(\d{1,3}))?(?![a-z0-9])/i;
+/** Anime release numbering: "Show - 12", "Show - 112v2 (1080p)", "[Group] Show - 03 [ABCD1234]". */
+const DASH_NUMBER_RE = /(\s)-\s(\d{1,4})(?:v\d)?(?=$|[\s.[(_])/;
+/** A season named just before the dash: "Show S2 - 03", "Show Season 2 - 03", "Show 2nd Season - 03". */
+const SEASON_WORDS_RE = /[\s._-](?:s(\d{1,2})|season[ ._]?(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)[ ._]season)$/i;
+/** A fansub group tag at the start of a name: "[SubsPlease] …". */
+const GROUP_TAG_RE = /^\s*\[[^\]]{2,40}\]/;
 
 const MAX_YEAR = new Date().getFullYear() + 2;
 const plausibleYear = (y: number) => y >= 1888 && y <= MAX_YEAR;
@@ -261,6 +273,8 @@ interface EpisodeMatch {
   /** Index where the episode marker starts / ends in the stem. */
   start: number;
   end: number;
+  /** "Show - 112" with no season anywhere: counted from the start of the show. */
+  absolute?: boolean;
 }
 
 export function matchEpisode(stem: string, seasonHint: number | null): EpisodeMatch | null {
@@ -282,16 +296,39 @@ export function matchEpisode(stem: string, seasonHint: number | null): EpisodeMa
     const start = sp.index + sp[1]!.length;
     return { season: 0, episode: Number(sp[2]), episodeEnd: null, start, end: sp.index + sp[0].length };
   }
+  const ova = OVA_RE.exec(stem);
+  if (ova && ova.index > 0) {
+    const start = ova.index + ova[1]!.length;
+    return { season: 0, episode: Number(ova[2] ?? 1), episodeEnd: null, start, end: ova.index + ova[0].length };
+  }
   const e = E_ONLY_RE.exec(stem);
   if (e) {
     const start = e.index + e[1]!.length;
     return { season: seasonHint, episode: Number(e[2]), episodeEnd: null, start, end: e.index + e[0].length };
+  }
+  const dash = DASH_NUMBER_RE.exec(stem);
+  if (dash && dash.index > 0) {
+    const n = Number(dash[2]);
+    // "Show - 2019": a year, not episode 2019.
+    if (!(dash[2]!.length === 4 && plausibleYear(n))) {
+      const words = SEASON_WORDS_RE.exec(stem.slice(0, dash.index));
+      const named = words ? Number(words[1] ?? words[2] ?? words[3]) : null;
+      const season = named ?? seasonHint;
+      return { season, episode: n, episodeEnd: null, start: words ? words.index : dash.index, end: dash.index + dash[0].length, absolute: season === null };
+    }
   }
   if (seasonHint !== null) {
     const lead = /^(\d{1,3})(?=$|[ ._-])/.exec(stem);
     if (lead) return { season: seasonHint, episode: Number(lead[1]), episodeEnd: null, start: 0, end: lead[0].length };
   }
   return null;
+}
+
+/** Named the way anime releases are: a "[Group]" tag first, or "Show - 12" with no season. */
+export function looksLikeAnimeRelease(stem: string): boolean {
+  if (GROUP_TAG_RE.test(stem)) return true;
+  const ep = matchEpisode(stem, null);
+  return !!ep?.absolute;
 }
 
 function episodeTitleFrom(rest: string): string | null {
@@ -397,6 +434,7 @@ function parseEpisodePath(dirs: string[], stem: string): ParseResult {
     showYear = parseName(before.replace(/[\s._-]+$/, '') || before).year;
   }
   const season = ep.season ?? seasonHint ?? 1;
+  const animeStyle = GROUP_TAG_RE.test(stem) || !!ep.absolute;
   return {
     kind: 'episode',
     showTitle,
@@ -405,6 +443,8 @@ function parseEpisodePath(dirs: string[], stem: string): ParseResult {
     episode: ep.episode,
     episodeEnd: ep.episodeEnd,
     episodeTitle: episodeTitleFrom(stem.slice(ep.end)),
+    ...(ep.absolute ? { absolute: true } : {}),
+    ...(animeStyle ? { animeStyle: true } : {}),
     ...stripIdHints(ids),
     folderKey: `show:${normalizeTitleKey(showTitle)}${folderYear ? `:${folderYear}` : ''}`,
     showFolder,

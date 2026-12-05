@@ -88,6 +88,20 @@ export function DetailExtras({ item }: { item: ItemDetail }) {
           {item.originalTitle && item.originalTitle !== item.title ? <Field label="Original title">{item.originalTitle}</Field> : null}
           <Field label={isShow ? 'Network & studios' : 'Studios'}>{item.studios.join(', ')}</Field>
           <Field label="TMDB rating">{item.rating ? `★ ${item.rating.toFixed(1)} / 10` : null}</Field>
+          {item.anime && (item.anime.set ?? item.anime.auto) ? (
+            <Field label="Anime numbering">
+              <span data-testid="anime-credit">
+                With{' '}
+                <a className="underline decoration-line-2 underline-offset-2 hover:text-fg-0" href="https://anilist.co" target="_blank" rel="noreferrer">
+                  AniList
+                </a>{' '}
+                and{' '}
+                <a className="underline decoration-line-2 underline-offset-2 hover:text-fg-0" href="https://github.com/Fribb/anime-lists" target="_blank" rel="noreferrer">
+                  anime-lists
+                </a>
+              </span>
+            </Field>
+          ) : null}
         </Block>
         {!isShow && (audio || subs) ? (
           <Block title="Languages">

@@ -75,6 +75,10 @@ export interface Config {
   tmdbApiBase: string;
   tmdbImageBase: string;
   openSubtitlesApiBase: string;
+  /** AniList's GraphQL API, for anime that TMDB can't find or numbers differently. */
+  anilistApiBase: string;
+  /** The anime ID mapping list (AniList ↔ TMDB, with seasons and episode offsets). */
+  animeIdsUrl: string;
   /** "auto" | "true" | "false" */
   cookieSecure: 'auto' | 'true' | 'false';
   /**
@@ -122,6 +126,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     tmdbApiBase: env('TMDB_API_BASE', 'https://api.themoviedb.org/3')!,
     tmdbImageBase: env('TMDB_IMAGE_BASE', 'https://image.tmdb.org/t/p')!,
     openSubtitlesApiBase: env('OPENSUBTITLES_API_BASE', 'https://api.opensubtitles.com/api/v1')!,
+    anilistApiBase: env('ANILIST_API_BASE', 'https://graphql.anilist.co')!,
+    animeIdsUrl: env('ANIME_IDS_URL', 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')!,
     cookieSecure: (env('COOKIE_SECURE', 'auto') as Config['cookieSecure']) ?? 'auto',
     trustedProxies: (env('TRUSTED_PROXIES', '') ?? '')
       .split(/[;,\s]+/)

@@ -27,6 +27,8 @@ export const userPrefsSchema = z.object({
   subtitleMode: subtitleModeSchema.default('forced'),
   quality: qualityIdSchema.default('auto'),
   autoplayNext: z.boolean().default(true),
+  /** "Skip intro": a button, skipped automatically when playing on from the episode before, or not offered. */
+  skipIntro: z.enum(['button', 'auto', 'off']).default('button'),
   subtitleStyle: subtitleStyleSchema.default({}),
   /** Draw ASS/SSA subtitles with their own fonts, colours and positions (else plain text). */
   styledSubtitles: z.boolean().default(true),
@@ -51,6 +53,8 @@ export type SeriesSubtitlePref = z.infer<typeof seriesSubtitleSchema>;
 export const serverSettingsSchema = z.object({
   metadataLanguage: z.string().default('en-GB'),
   metadataRegion: z.string().length(2).default('GB'),
+  /** Anime: look titles up on AniList and fix episode numbers TMDB counts differently. */
+  animeMetadata: z.boolean().default(true),
   hardwareAcceleration: z.boolean().default(true),
   encoderPreset: z.enum(['fast', 'balanced', 'quality']).default('balanced'),
   maxTranscodes: z.number().int().min(1).max(16).default(3),
@@ -80,6 +84,8 @@ export const serverSettingsSchema = z.object({
     .default(''),
   /** Find TV intros (chapters, then audio fingerprints across a season) for "Skip intro". */
   introDetection: z.boolean().default(true),
+  /** Check subtitle files against the speech in the background; Needs attention lists the ones out of time. */
+  subtitleCheck: z.boolean().default(true),
   /** OpenSubtitles: languages to download (ISO 639-1, comma-separated, e.g. "en" or "en,fr"). */
   subtitleLanguages: z
     .string()

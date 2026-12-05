@@ -26,7 +26,7 @@ interface SheetProps {
   container?: HTMLElement | null;
   /** Below 1024px: hide all but [data-peek-keep] content so what's behind shows through. */
   peek?: boolean;
-  /** Side panel width on desktop (a className can't override the default: classes don't merge). */
+  /** Side panel (or centred dialog) width on desktop (a className can't override the default: classes don't merge). */
   width?: keyof typeof PANEL_WIDTHS;
 }
 
@@ -53,7 +53,7 @@ export function Sheet({
     bottom: 'inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl animate-sheet-up pb-safe',
     right: `inset-y-0 right-0 w-full ${PANEL_WIDTHS[width]} animate-sheet-right`,
     center:
-      'left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl max-h-[85dvh] animate-pop-in',
+      `left-1/2 top-1/2 w-[calc(100%-2rem)] ${width === 'md' ? 'max-w-lg' : PANEL_WIDTHS[width]} -translate-x-1/2 -translate-y-1/2 rounded-xl max-h-[85dvh] animate-pop-in`,
     auto: `inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl animate-sheet-up pb-safe lg:inset-x-auto lg:inset-y-0 lg:right-0 lg:bottom-auto lg:h-full lg:max-h-none lg:w-full ${PANEL_WIDTHS_LG[width]} lg:rounded-none lg:rounded-l-xl lg:animate-sheet-right lg:pb-0`,
   }[side];
   return (

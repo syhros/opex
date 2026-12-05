@@ -189,6 +189,8 @@ export interface ItemDetail extends ItemSummary {
   /** Episodes: previous/next in order. */
   previousEpisode: ItemSummary | null;
   nextEpisode: ItemSummary | null;
+  /** Shows: whether it's anime, by TMDB (auto) and by the admin (null: not set). */
+  anime?: { auto: boolean; set: boolean | null };
 }
 
 export interface PersonSummary {
@@ -755,6 +757,8 @@ export const itemPatchSchema = z.object({
   overview: z.string().max(10000).nullable().optional(),
   tagline: z.string().max(1000).nullable().optional(),
   lock: z.boolean().optional(),
+  /** Shows: anime or not (null: go by TMDB). */
+  anime: z.boolean().nullable().optional(),
 });
 export interface ArtworkOption {
   sourcePath: string;
@@ -772,11 +776,13 @@ export const artworkSelectSchema = z.object({
 export interface AttentionItem {
   /** Null for a file opex couldn't turn into a title at all (`unparsed`). */
   item: ItemSummary | null;
-  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed';
+  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed' | 'subtitle_drift';
   detail: string;
   path: string | null;
-  /** The file behind a `probe_failed` row, for Try again. */
+  /** The file behind a `probe_failed` row (for Try again) or a `subtitle_drift` row (for Apply). */
   fileId?: number | null;
+  /** The subtitle a `subtitle_drift` row is about, for Apply. */
+  subKey?: string;
 }
 
 // ── Playback ─────────────────────────────────────────────────────────────
@@ -1207,4 +1213,78 @@ export interface HistoryImportResult {
   /** opex already has a newer play of these. */
   keptNewer: number;
   unmatched: string[];
+}
+
+// ── Intros and credits (Settings → Server → Intros & credits) ─────────────
+
+/** How a marker was found (see the server's library/intro.ts). Hand-set and template markers stay put. */
+export type MarkerSource = 'chapter' | 'audio' | 'video' | 'audio+video' | 'manual' | 'template';
+
+export interface IntroShowSummary {
+  showId: number;
+  title: string;
+  posterId: number | null;
+  episodes: number;
+  /** Episodes with an intro. */
+  intro: number;
+  /** Episodes with end credits. */
+  credits: number;
+  /** Checked, and no intro found. */
+  notFound: number;
+  /** Not checked yet. */
+  unchecked: number;
+  /** Set by hand, or found from a hand-set one. */
+  manual: number;
+}
+
+export interface IntroShowsResponse {
+  shows: IntroShowSummary[];
+  /** Seasons waiting for (or in) an intro job. */
+  queued: number;
+}
+
+export interface IntroEpisode {
+  fileId: number;
+  itemId: number;
+  season: number;
+  episode: number | null;
+  title: string;
+  durationS: number;
+  intro: { start: number; end: number; source: MarkerSource } | null;
+  credits: { start: number; source: MarkerSource } | null;
+  checked: boolean;
+  /** Its prints are stored (so it can be compared without reading the file). */
+  printed: boolean;
+  /** Where the stored head prints end: a template can only be taken from inside them. */
+  headEndS: number | null;
+}
+
+export interface IntroShowResponse {
+  showId: number;
+  title: string;
+  seasons: { season: number; episodes: IntroEpisode[] }[];
+}
+
+const markerRange = z.object({ start: z.number().min(0), end: z.number().min(0) }).refine((r) => r.end > r.start, 'end must be after start');
+
+/** PUT /api/admin/intros/files/:fileId: set markers by hand (null: none), or hand them back to detection. */
+export const introMarkerSchema = z.object({
+  intro: markerRange.nullable().optional(),
+  credits: z.object({ start: z.number().min(0) }).nullable().optional(),
+  reset: z.array(z.enum(['intro', 'credits'])).optional(),
+});
+export type IntroMarkerInput = z.infer<typeof introMarkerSchema>;
+
+/** POST /api/admin/intros/files/:fileId/apply: look for this episode's marker in the other episodes. */
+export const introApplySchema = z.object({
+  part: z.enum(['intro', 'credits']),
+  scope: z.enum(['season', 'show']),
+});
+export type IntroApplyInput = z.infer<typeof introApplySchema>;
+
+export interface IntroApplyResult {
+  found: number;
+  missed: number;
+  /** Set by hand already, or not read yet. */
+  skipped: number;
 }

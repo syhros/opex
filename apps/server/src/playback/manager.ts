@@ -43,7 +43,7 @@ import { HttpError, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, libraries, mediaFiles, mediaStreams, userItemState, type Item, type MediaFile, type MediaStream } from '../db/schema';
 import { isInsideRoots } from '../library/paths';
-import { loadItemSummaries, nextEpisodeId } from '../dto/items';
+import { loadItemSummaries, nextEpisodeId, nextFilmId } from '../dto/items';
 import { prefsForItem } from '../services/prefs';
 import { resumePositionFor } from '../services/watch';
 import { DISK_HEAVY_JOBS } from '../services/jobs';
@@ -472,7 +472,9 @@ export class PlaybackManager {
 
   describe(s: Session, userId: number): PlaybackSession {
     const summaries = loadItemSummaries(this.ctx, userId, [s.itemId]);
-    const nextId = this.ctx.db.select().from(items).where(eq(items.id, s.itemId)).get()?.kind === 'episode' ? nextEpisodeId(this.ctx, s.itemId) : null;
+    const kind = this.ctx.db.select({ kind: items.kind }).from(items).where(eq(items.id, s.itemId)).get()?.kind;
+    // The next episode, or for a film the next one in its collection.
+    const nextId = kind === 'episode' ? nextEpisodeId(this.ctx, s.itemId) : kind === 'movie' ? nextFilmId(this.ctx, s.itemId) : null;
     const nextSummary = nextId ? (loadItemSummaries(this.ctx, userId, [nextId]).get(nextId) ?? this.fallbackSummary(nextId)) : null;
     const audioTracks: TrackOption[] = s.streams
       .filter((x) => x.type === 'audio')
@@ -531,7 +533,7 @@ export class PlaybackManager {
       fontsUrl: `${base}/fonts`,
       videoFps: s.streams.find((x) => x.type === 'video')?.fps ?? null,
       subtitleTimings: timingsFor(this.ctx, s.file.id, s.streams),
-      intro: s.file.intro ? { start: s.file.intro.start, end: s.file.intro.end } : null,
+      intro: s.file.intro && s.file.intro.end > s.file.intro.start ? { start: s.file.intro.start, end: s.file.intro.end } : null,
       item: summaries.get(s.itemId) ?? this.fallbackSummary(s.itemId),
       next: nextSummary,
     };
