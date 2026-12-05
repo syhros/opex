@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.7]
+
 ### Added
 - Intros & credits (a new Server section in Settings): every series with how many episodes have an
   intro found, which haven't been checked yet, and which were set by hand. Open a series to see each
