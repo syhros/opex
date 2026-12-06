@@ -31,6 +31,7 @@ const idParam = z.object({ id: z.coerce.number().int().positive() });
 /** ffprobe's error, with what it most likely means in plain words first. */
 export function explainProbeError(raw: string | null): string {
   const e = raw ?? '';
+  if (/failed to start/i.test(e)) return `opex couldn’t run ffprobe, so it can’t read any file. Reinstall opex (on Linux or Docker, check ffmpeg is installed). (${e})`;
   const why = /moov atom not found|end of file|truncat|partial file/i.test(e)
     ? 'The file looks incomplete: still copying, or a download that didn’t finish.'
     : /invalid data found|EBML|corrupt|error reading header/i.test(e)
@@ -379,7 +380,10 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .where(and(eq(mediaFiles.probeState, 'failed'), isNotNull(mediaFiles.itemId)))
       .limit(500)
       .all();
+    // ffprobe itself not starting fails every file, not just this one: one row says so.
+    const noFfprobe = failed.filter((f) => /failed to start/i.test(f.error ?? ''));
     for (const f of failed) {
+      if (noFfprobe.length > 1 && noFfprobe.includes(f)) continue;
       rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: explainProbeError(f.error), path: f.path, fileId: f.id });
     }
 
@@ -412,6 +416,14 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
 
     const summaries = summariesFor(ctx, user.id, rows.map((r) => r.itemId));
     const out: AttentionItem[] = [];
+    if (noFfprobe.length > 1) {
+      out.push({
+        item: null,
+        reason: 'probe_failed',
+        detail: `${noFfprobe.length} files couldn’t be read. ${explainProbeError(noFfprobe[0]!.error)}`,
+        path: null,
+      });
+    }
     for (const r of rows) {
       const item = summaries.get(r.itemId);
       if (item) out.push({ item, reason: r.reason, detail: r.detail, path: r.path, ...(r.fileId ? { fileId: r.fileId } : {}), ...(r.subKey ? { subKey: r.subKey } : {}) });
@@ -441,9 +453,11 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   const attentionKey = (a: AttentionItem) => `${a.reason}:${a.item?.id ?? 0}:${a.path ?? ''}`;
   const dismissed = () => new Set(ctx.settings.getValue<string[]>(DISMISSED) ?? []);
 
+  /** What needs fixing; with ?ignored=1, the issues the admin chose to ignore instead. */
   app.get('/admin/attention', admin, async (req) => {
+    const { ignored } = z.object({ ignored: z.enum(['0', '1']).optional() }).parse(req.query);
     const hidden = dismissed();
-    return buildAttention(requireUser(req)).filter((a) => !hidden.has(attentionKey(a)));
+    return buildAttention(requireUser(req)).filter((a) => hidden.has(attentionKey(a)) === (ignored === '1'));
   });
 
   app.get('/admin/attention/dismissed', admin, async () => ({ count: dismissed().size }));
@@ -459,11 +473,25 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     return { dismissed: keys.length };
   });
 
-  /** Check again: a quick (incremental) scan of every library. Returns the scan statuses. */
+  /** List ignored issues again: the given ones, or (no keys) all of them. */
+  app.post('/admin/attention/restore', admin, async (req) => {
+    const body = z.object({ keys: z.array(z.string().max(2000)).max(5000).optional() }).parse(req.body ?? {});
+    const drop = body.keys ? new Set(body.keys) : null;
+    const next = drop ? [...dismissed()].filter((k) => !drop.has(k)) : [];
+    ctx.settings.setValue(DISMISSED, next);
+    return { ignored: next.length };
+  });
+
+  /**
+   * Retry everything: read the files that failed again, search TMDB again for unmatched and
+   * doubtful titles, and quickly scan every library. Returns the scan statuses; each library
+   * stays busy until that work is done, then the list holds only what's still wrong.
+   */
   app.post('/admin/attention/refresh', admin, async () => {
     // Files that couldn't be read get another go (a lock or a half-copied file may have
     // cleared although size and date are the same); a routine quick scan leaves them be.
     ctx.library.reprobeFailed();
+    if (getTmdb(ctx).hasKey()) ctx.library.retryMatching();
     ctx.library.scanAll('incremental');
     return ctx.library.scanStatus();
   });

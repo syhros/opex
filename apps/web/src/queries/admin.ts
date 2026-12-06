@@ -34,10 +34,11 @@ export function useKillStream() {
   });
 }
 
-export function useAttention() {
+/** What needs fixing; `ignored`: the issues the admin chose to ignore instead. */
+export function useAttention(ignored = false) {
   return useQuery({
-    queryKey: qk.attention,
-    queryFn: async () => asArray<AttentionItem>(await api.get<unknown>('/api/admin/attention')),
+    queryKey: ignored ? [...qk.attention, 'ignored'] : qk.attention,
+    queryFn: async () => asArray<AttentionItem>(await api.get<unknown>('/api/admin/attention', ignored ? { query: { ignored: '1' } } : undefined)),
   });
 }
 
@@ -61,19 +62,23 @@ export function useApplySubtitleFix() {
   });
 }
 
-/** How many Needs-attention issues are hidden, and dismiss / restore them. */
+/** How many Needs-attention issues are ignored; ignore some, or list some (or, no keys, all) again. */
 export function useAttentionDismissal() {
   const qc = useQueryClient();
   const count = useQuery({ queryKey: [...qk.attention, 'dismissed'], queryFn: () => api.get<{ count: number }>('/api/admin/attention/dismissed') });
   const refresh = () => void qc.invalidateQueries({ queryKey: qk.attention });
   const dismiss = useMutation({ mutationFn: (keys?: string[]) => api.post<{ dismissed: number }>('/api/admin/attention/dismiss', keys ? { keys } : {}), onSuccess: refresh });
-  const restore = useMutation({ mutationFn: () => api.del<{ ok: true }>('/api/admin/attention/dismissed'), onSuccess: refresh });
+  const restore = useMutation({
+    mutationFn: (keys?: string[]) => api.post<{ ignored: number }>('/api/admin/attention/restore', keys ? { keys } : {}),
+    onSuccess: refresh,
+  });
   return { count: count.data?.count ?? 0, dismiss, restore };
 }
 
 /**
- * Refresh Needs attention: a quick scan of every library, then the list again once the scans
- * (and the probing and matching after them) have finished. `checking` is true until then.
+ * Retry Needs attention: the list empties, files that failed are read again, unmatched titles
+ * are searched for again and every library gets a quick scan; the list comes back once that
+ * has all finished, with only what's still wrong. `checking` is true until then.
  */
 export function useAttentionRefresh() {
   const qc = useQueryClient();
@@ -83,6 +88,7 @@ export function useAttentionRefresh() {
     mutationFn: () => api.post<ScanStatus[]>('/api/admin/attention/refresh'),
     onSuccess: (list) => {
       qc.setQueryData<Record<number, ScanStatus>>(qk.scans, (prev) => ({ ...(prev ?? {}), ...Object.fromEntries(list.map((s) => [s.libraryId, s])) }));
+      qc.setQueryData<AttentionItem[]>(qk.attention, []);
       setChecking(true);
     },
   });

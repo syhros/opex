@@ -796,7 +796,7 @@ export const artworkSelectSchema = z.object({
 });
 
 export interface AttentionItem {
-  /** Null for a file opex couldn't turn into a title at all (`unparsed`). */
+  /** Null for a file opex couldn't turn into a title at all (`unparsed`), or a problem with every file (ffprobe not running). */
   item: ItemSummary | null;
   reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed' | 'subtitle_drift';
   detail: string;

@@ -2,6 +2,8 @@
 import { Link } from '@tanstack/react-router';
 import {
   AlertTriangle,
+  ArrowLeft,
+  Eye,
   Film,
   HardDrive,
   EyeOff,
@@ -589,51 +591,117 @@ export function useRunAdminAction() {
   return { action, run };
 }
 
+/** Rows shown per reason before "Show all": a library-wide problem can list hundreds. */
+const GROUP_PREVIEW = 20;
+
+function AttentionRow({ a, children }: { a: AttentionItem; children: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 p-3" data-testid="attention-row" data-reason={a.reason}>
+      {a.item ? (
+        <Artwork image={a.item.poster} alt="" aspect="poster" sizes="40px" width={160} widths={[160]} className="w-10 shrink-0" />
+      ) : (
+        <span className="grid aspect-[2/3] w-10 shrink-0 place-items-center rounded-md bg-bg-3 text-fg-2" aria-hidden>
+          <FileQuestion className="size-4" />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium">{a.item?.title ?? (a.path ? fileName(a.path) : REASONS[a.reason])}</p>
+        <p className="text-xs [overflow-wrap:anywhere]">
+          <span className="text-danger">{REASONS[a.reason]}</span> <span className="text-fg-2">· {a.detail}</span>
+        </p>
+        {a.path ? (
+          <p className="truncate font-mono text-2xs text-fg-2" title={a.path}>
+            {a.path}
+          </p>
+        ) : null}
+      </div>
+      {children}
+    </li>
+  );
+}
+
+/** One reason's rows under a heading with its count; long groups show the first few until asked. */
+function AttentionGroup({
+  reason,
+  rows,
+  action,
+  children,
+}: {
+  reason: AttentionItem['reason'];
+  rows: AttentionItem[];
+  action: React.ReactNode;
+  children: (a: AttentionItem) => React.ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, GROUP_PREVIEW);
+  return (
+    <section data-testid="attention-group" data-reason={reason}>
+      <div className="mb-2 flex items-center gap-2">
+        <h3 className="text-sm font-semibold">
+          {REASONS[reason]} <span className="tabular font-normal text-fg-2">· {rows.length}</span>
+        </h3>
+        <div className="ml-auto">{action}</div>
+      </div>
+      <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
+        {shown.map((a) => (
+          <AttentionRow key={attentionKey(a)} a={a}>
+            {children(a)}
+          </AttentionRow>
+        ))}
+      </ul>
+      {rows.length > shown.length ? (
+        <Button size="sm" variant="ghost" className="mt-1" onClick={() => setAll(true)}>
+          Show all {rows.length}
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+function groupByReason(list: AttentionItem[]): [AttentionItem['reason'], AttentionItem[]][] {
+  const order = Object.keys(REASONS) as AttentionItem['reason'][];
+  const groups = new Map<AttentionItem['reason'], AttentionItem[]>();
+  for (const a of list) {
+    const g = groups.get(a.reason);
+    if (g) g.push(a);
+    else groups.set(a.reason, [a]);
+  }
+  return order.filter((r) => groups.has(r)).map((r) => [r, groups.get(r)!]);
+}
+
 export function Attention() {
+  const [showIgnored, setShowIgnored] = useState(false);
+  return showIgnored ? <IgnoredAttention onBack={() => setShowIgnored(false)} /> : <OpenAttention onShowIgnored={() => setShowIgnored(true)} />;
+}
+
+function OpenAttention({ onShowIgnored }: { onShowIgnored: () => void }) {
   const q = useAttention();
-  const { action, run } = useRunAdminAction();
   const dismissal = useAttentionDismissal();
   const check = useAttentionRefresh();
   const reprobe = useReprobe();
   const applyFix = useApplySubtitleFix();
-  const showIgnored = dismissal.count ? (
-    <button
-      type="button"
-      className="font-medium text-accent-text hover:underline"
-      onClick={() => dismissal.restore.mutate()}
-      data-testid="attention-restore"
-    >
-      Show {dismissal.count} ignored
-    </button>
-  ) : null;
   const notes = (
     <>
       {check.checking
-        ? 'Checking your libraries again: anything that’s been fixed drops off the list when the scan finishes.'
-        : 'Refresh scans your libraries again and lists only what’s still wrong. Ignore hides one for good.'}{' '}
-      {showIgnored}
+        ? 'Checking everything again. The list comes back with only what’s still wrong once that’s done.'
+        : 'Retry reads failed files again, searches again for unmatched titles and rescans your libraries. Ignore hides one for good.'}{' '}
+      {dismissal.count ? (
+        <button type="button" className="font-medium text-accent-text hover:underline" onClick={onShowIgnored} data-testid="attention-show-ignored">
+          Show {dismissal.count} ignored
+        </button>
+      ) : null}
     </>
   );
   const actions = (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<RotateCw className="size-4" />}
-        loading={check.checking}
-        onClick={check.refresh}
-        data-testid="attention-refresh"
-      >
-        {check.checking ? 'Checking…' : 'Refresh'}
-      </Button>
-      <Button
-        size="sm"
-        loading={action.isPending}
-        onClick={() => run('post', '/api/admin/matching/retry', 'Searching again for', 'titles')}
-      >
-        <RefreshCw className="size-4" /> Retry matching
-      </Button>
-    </>
+    <Button
+      size="sm"
+      loading={check.checking}
+      icon={<RefreshCw className="size-4" />}
+      onClick={check.refresh}
+      data-testid="attention-refresh"
+    >
+      {check.checking ? 'Checking…' : 'Retry'}
+    </Button>
   );
   const [fixing, setFixing] = useState<ItemDetail | null>(null);
   const [loadingId, setLoadingId] = useState<number | null>(null);
@@ -647,6 +715,14 @@ export function Attention() {
       setLoadingId(null);
     }
   };
+  if (check.checking)
+    return (
+      <SettingsSection title="To fix" description={notes} action={actions} bare>
+        <EmptyState icon={<RotateCw className="animate-spin" />} title="Checking everything again">
+          Anything that’s been fixed won’t come back.
+        </EmptyState>
+      </SettingsSection>
+    );
   if (q.isPending) return <Skeleton className="h-48" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (q.data.length === 0)
@@ -657,99 +733,134 @@ export function Attention() {
         </EmptyState>
       </SettingsSection>
     );
+  const ignore = (keys: string[]) => dismissal.dismiss.mutate(keys);
   return (
     <SettingsSection title="To fix" description={notes} action={actions} bare>
-      <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
-        {q.data.map((a) => (
-          <li key={attentionKey(a)} className="flex items-center gap-3 p-3" data-testid="attention-row" data-reason={a.reason}>
-            {a.item ? (
-              <Artwork
-                image={a.item.poster}
-                alt=""
-                aspect="poster"
-                sizes="40px"
-                width={160}
-                widths={[160]}
-                className="w-10 shrink-0"
-              />
-            ) : (
-              <span className="grid aspect-[2/3] w-10 shrink-0 place-items-center rounded-md bg-bg-3 text-fg-2" aria-hidden>
-                <FileQuestion className="size-4" />
-              </span>
+      <div className="flex flex-col gap-5">
+        {groupByReason(q.data).map(([reason, rows]) => (
+          <AttentionGroup
+            key={reason}
+            reason={reason}
+            rows={rows}
+            action={
+              rows.length > 1 ? (
+                <Button size="sm" variant="ghost" icon={<EyeOff className="size-4" />} onClick={() => ignore(rows.map(attentionKey))}>
+                  Ignore all {rows.length}
+                </Button>
+              ) : null
+            }
+          >
+            {(a) => (
+              <>
+                {/* A file that can't be read or is gone isn't fixed by choosing another match. */}
+                {a.item && (a.reason === 'unmatched' || a.reason === 'low_confidence') ? (
+                  <Button size="sm" loading={loadingId === a.item.id} onClick={() => void openFix(a.item!.id)}>
+                    Fix match
+                  </Button>
+                ) : null}
+                {a.reason === 'probe_failed' && a.fileId ? (
+                  <Button
+                    size="sm"
+                    loading={reprobe.isPending && reprobe.variables === a.fileId}
+                    onClick={() =>
+                      reprobe.mutate(a.fileId!, {
+                        onSuccess: () => toast({ title: 'Reading the file again', description: 'It drops off the list if it works.' }),
+                        onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+                      })
+                    }
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+                {a.reason === 'subtitle_drift' && a.fileId && a.subKey ? (
+                  <Button
+                    size="sm"
+                    loading={applyFix.isPending && applyFix.variables?.subKey === a.subKey && applyFix.variables.fileId === a.fileId}
+                    onClick={() =>
+                      applyFix.mutate(
+                        { fileId: a.fileId!, subKey: a.subKey! },
+                        {
+                          onSuccess: () => toast({ title: 'Subtitle timing fixed', description: 'It plays in time for everyone now.' }),
+                          onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+                        },
+                      )
+                    }
+                  >
+                    Apply
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<EyeOff className="size-4" />}
+                  aria-label={`Ignore ${a.item?.title ?? fileName(a.path)}: stop listing it here`}
+                  loading={dismissal.dismiss.isPending && dismissal.dismiss.variables?.length === 1 && dismissal.dismiss.variables[0] === attentionKey(a)}
+                  onClick={() => ignore([attentionKey(a)])}
+                >
+                  Ignore
+                </Button>
+              </>
             )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{a.item?.title ?? fileName(a.path)}</p>
-              <p className="text-xs [overflow-wrap:anywhere]">
-                <span className="text-danger">{REASONS[a.reason]}</span>{' '}
-                <span className="text-fg-2">· {a.detail}</span>
-              </p>
-              {a.path ? (
-                <p className="truncate font-mono text-2xs text-fg-2" title={a.path}>
-                  {a.path}
-                </p>
-              ) : null}
-            </div>
-            {/* A file that can't be read or is gone isn't fixed by choosing another match. */}
-            {a.item && (a.reason === 'unmatched' || a.reason === 'low_confidence') ? (
-              <Button
-                size="sm"
-                loading={loadingId === a.item.id}
-                onClick={() => void openFix(a.item!.id)}
-              >
-                Fix match
-              </Button>
-            ) : null}
-            {a.reason === 'probe_failed' && a.fileId ? (
-              <Button
-                size="sm"
-                loading={reprobe.isPending && reprobe.variables === a.fileId}
-                onClick={() =>
-                  reprobe.mutate(a.fileId!, {
-                    onSuccess: () => toast({ title: 'Reading the file again', description: 'It drops off the list if it works.' }),
-                    onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
-                  })
-                }
-              >
-                Try again
-              </Button>
-            ) : null}
-            {a.reason === 'subtitle_drift' && a.fileId && a.subKey ? (
-              <Button
-                size="sm"
-                loading={applyFix.isPending && applyFix.variables?.subKey === a.subKey && applyFix.variables.fileId === a.fileId}
-                onClick={() =>
-                  applyFix.mutate(
-                    { fileId: a.fileId!, subKey: a.subKey! },
-                    {
-                      onSuccess: () => toast({ title: 'Subtitle timing fixed', description: 'It plays in time for everyone now.' }),
-                      onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
-                    },
-                  )
-                }
-              >
-                Apply
-              </Button>
-            ) : null}
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<EyeOff className="size-4" />}
-              aria-label={`Ignore ${a.item?.title ?? fileName(a.path)}: stop listing it here`}
-              loading={dismissal.dismiss.isPending && dismissal.dismiss.variables?.[0] === attentionKey(a)}
-              onClick={() => dismissal.dismiss.mutate([attentionKey(a)])}
-            >
-              Ignore
-            </Button>
-          </li>
+          </AttentionGroup>
         ))}
-      </ul>
-      {fixing ? (
-        <FixMatchDialog
-          item={fixing}
-          open
-          onOpenChange={(o) => !o && (setFixing(null), void q.refetch())}
-        />
+      </div>
+      {fixing ? <FixMatchDialog item={fixing} open onOpenChange={(o) => !o && (setFixing(null), void q.refetch())} /> : null}
+    </SettingsSection>
+  );
+}
+
+/** The issues the admin ignored, each of which can go back on the list. */
+function IgnoredAttention({ onBack }: { onBack: () => void }) {
+  const q = useAttention(true);
+  const dismissal = useAttentionDismissal();
+  const unignore = (keys?: string[]) =>
+    dismissal.restore.mutate(keys, {
+      onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+    });
+  const actions = (
+    <>
+      <Button size="sm" variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={onBack} data-testid="attention-back">
+        Back to the list
+      </Button>
+      {q.data?.length ? (
+        <Button size="sm" loading={dismissal.restore.isPending && !dismissal.restore.variables} onClick={() => unignore()} data-testid="attention-restore">
+          <Eye className="size-4" /> List all again
+        </Button>
       ) : null}
+    </>
+  );
+  const notes = 'Issues you chose to ignore. List one again and it’s back under To fix.';
+  if (q.isPending) return <Skeleton className="h-48" />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  if (q.data.length === 0)
+    return (
+      <SettingsSection title="Ignored" description={notes} action={actions} bare>
+        <EmptyState icon={<EyeOff />} title="Nothing ignored">
+          Anything you ignore shows up here.
+        </EmptyState>
+      </SettingsSection>
+    );
+  return (
+    <SettingsSection title="Ignored" description={notes} action={actions} bare>
+      <div className="flex flex-col gap-5">
+        {groupByReason(q.data).map(([reason, rows]) => (
+          <AttentionGroup key={reason} reason={reason} rows={rows} action={null}>
+            {(a) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Eye className="size-4" />}
+                aria-label={`List ${a.item?.title ?? fileName(a.path)} again`}
+                loading={dismissal.restore.isPending && dismissal.restore.variables?.[0] === attentionKey(a)}
+                onClick={() => unignore([attentionKey(a)])}
+                data-testid="attention-unignore"
+              >
+                List again
+              </Button>
+            )}
+          </AttentionGroup>
+        ))}
+      </div>
     </SettingsSection>
   );
 }

@@ -240,13 +240,19 @@ export class LibraryService {
       .from(mediaFiles)
       .where(and(eq(mediaFiles.probeState, 'failed'), isNull(mediaFiles.missingSince)))
       .all();
-    for (const f of failed) this.reprobe(f.id);
+    for (const f of failed) this.reprobe(f.id, true);
     return failed.length;
   }
 
-  reprobe(fileId: number): boolean {
+  /** Read a file again. `track`: count it in its library's progress, so the library shows busy until it's done. */
+  reprobe(fileId: number, track = false): boolean {
     const file = this.ctx.db.select({ id: mediaFiles.id, libraryId: mediaFiles.libraryId }).from(mediaFiles).where(eq(mediaFiles.id, fileId)).get();
     if (!file) return false;
+    if (track) {
+      const t = this.tracker(file.libraryId);
+      if (!t.probe.has(fileId)) t.probeTotal++;
+      t.probe.add(fileId);
+    }
     this.ctx.db.update(mediaFiles).set({ probeState: 'pending', probeError: null }).where(eq(mediaFiles.id, fileId)).run();
     this.ctx.jobs.enqueue('probe', { fileId, libraryId: file.libraryId }, { dedupeKey: `probe:${fileId}`, priority: 8 });
     return true;
@@ -413,6 +419,10 @@ export class LibraryService {
       )
       .all();
     for (const r of rows) {
+      // Counted in the library's progress, so Needs attention's Retry waits for these too.
+      const t = this.tracker(r.libraryId);
+      if (!t.match.has(r.id)) t.matchTotal++;
+      t.match.add(r.id);
       this.ctx.jobs.enqueue('match', { itemId: r.id, libraryId: r.libraryId, mode: 'reidentify' }, { dedupeKey: `match:${r.id}`, priority: 2 });
     }
     return rows.length;

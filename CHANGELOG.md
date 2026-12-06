@@ -6,15 +6,23 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [1.0.10]
 
+### Changed
+- Needs attention has one **Retry** button. It empties the list, reads the files that failed
+  again, searches TMDB again for unmatched and doubtful titles and rescans every library. The list
+  comes back once all that's done, with only what's still wrong. Issues are grouped by reason, a
+  long group shows its first 20 until you ask for the rest, and each group can be ignored at once.
+- **Show N ignored** opens the ignored issues instead of putting them all back on the list. Each
+  one has **List again**, and **List all again** brings back the lot.
+- Silent updates on Windows write what they did to `%APPDATA%\opex\setup-log.txt`, since they
+  have no window to show an error in.
+
 ### Fixed
+- When ffprobe can't start, Needs attention shows one row saying so, instead of every file as
+  "Couldn't read file" with the advice that the file wasn't there.
 - Opening **Uninstall opex.exe** from the install folder uninstalls opex. It used to open the
   update window instead. Uninstalling from Windows Settings → Apps already worked.
 - Windows Settings → Apps shows the version that's installed after an update. The entry is now
   written straight after the files, before shortcuts and settings.
-
-### Changed
-- Silent updates on Windows write what they did to `%APPDATA%\opex\setup-log.txt`, since they
-  have no window to show an error in.
 
 ## [1.0.9]
 

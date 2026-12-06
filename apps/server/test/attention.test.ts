@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { items, libraries } from '../src/db/schema';
+import { eq } from 'drizzle-orm';
+import { items, libraries, mediaFiles } from '../src/db/schema';
 import { createTestEnv, type TestEnv } from './helpers';
 
 let env: TestEnv;
@@ -34,6 +35,25 @@ describe('Needs attention: clearing', () => {
 
     await env.app.inject({ method: 'DELETE', url: '/api/admin/attention/dismissed', headers: { cookie: env.cookie } });
     expect(await list()).toHaveLength(2);
+  });
+
+  it('lists ignored issues on their own, and puts one back without the others', async () => {
+    const keys = (await list()).map((a) => `${a.reason}:${a.item.id}:${a.path ?? ''}`);
+    await env.app.inject({ method: 'POST', url: '/api/admin/attention/dismiss', headers: { cookie: env.cookie }, payload: {} });
+    const ignored = async () =>
+      ((await env.app.inject({ method: 'GET', url: '/api/admin/attention?ignored=1', headers: { cookie: env.cookie } })).json() as { item: { title: string } }[]).map(
+        (a) => a.item.title,
+      );
+    expect((await ignored()).sort()).toEqual(['Odd One', 'Odd Two']);
+
+    const back = await env.app.inject({ method: 'POST', url: '/api/admin/attention/restore', headers: { cookie: env.cookie }, payload: { keys: [keys[0]] } });
+    expect(back.json()).toEqual({ ignored: 1 });
+    expect(await list()).toHaveLength(1);
+    expect(await ignored()).toHaveLength(1);
+
+    await env.app.inject({ method: 'POST', url: '/api/admin/attention/restore', headers: { cookie: env.cookie }, payload: {} });
+    expect(await list()).toHaveLength(2);
+    expect(await ignored()).toEqual([]);
   });
 });
 
@@ -78,11 +98,33 @@ describe('Needs attention: files the scan could not name', () => {
   });
 });
 
+describe('Needs attention: ffprobe not starting', () => {
+  it('shows one row for every file instead of one per file', async () => {
+    const lib = env.ctx.db.select().from(libraries).get()!;
+    const films = env.ctx.db.select().from(items).all().filter((i) => i.kind === 'movie');
+    const ids = films.map(
+      (f, n) =>
+        env.ctx.db
+          .insert(mediaFiles)
+          .values({ libraryId: lib.id, itemId: f.id, path: `${env.dir}/f${n}.mkv`, size: 1, mtime: 1, probeState: 'failed', probeError: 'ffprobe failed to start: spawn ffprobe ENOENT' })
+          .returning()
+          .get().id,
+    );
+    const rows = (await list()).filter((a) => a.reason === 'probe_failed');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.item).toBeNull();
+    expect(rows[0]!.detail).toMatch(/2 files couldn’t be read.*couldn’t run ffprobe/);
+    for (const id of ids) env.ctx.db.delete(mediaFiles).where(eq(mediaFiles.id, id)).run();
+  });
+});
+
 describe('explainProbeError', () => {
   it('turns ffprobe errors into plain words', async () => {
     const { explainProbeError } = await import('../src/routes/metadata');
     expect(explainProbeError('moov atom not found')).toMatch(/incomplete/i);
     expect(explainProbeError('Permission denied')).toMatch(/permission/i);
     expect(explainProbeError(null)).toBeTruthy();
+    // Not the file's fault: ffprobe itself couldn't run.
+    expect(explainProbeError('ffprobe failed to start: spawn ffprobe ENOENT')).toMatch(/couldn’t run ffprobe/);
   });
 });
