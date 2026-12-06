@@ -1,4 +1,3 @@
-import { listJoinedItems } from '../services/joined';
 import {
   libraryItemsQuerySchema,
   type HomeResponse,
@@ -7,6 +6,7 @@ import {
   type LibraryItemsResponse,
   type PersonDetail,
   type SeasonSummary,
+  type TitleSourcesResponse,
 } from '@opex/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import type { Ctx } from '../context';
 import { loadItemDetail, loadSeasons, summariesInOrder } from '../dto/items';
 import { filterVisible, loadItemRows, loadShowEpisodes, showIdOf } from '../dto/queries';
 import { getHome, getPerson, listLibraryItems } from '../services/browse';
-import { getJoinedHome } from '../services/joined';
+import { findTitleSources, getJoinedHome, listJoinedItems } from '../services/joined';
 
 const idParams = z.object({ id: z.coerce.number().int().positive() });
 const episodesQuery = z.object({ season: z.coerce.number().int().min(0).optional() });
@@ -40,6 +40,22 @@ export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void
     const { id } = idParams.parse(req.params);
     if (req.federationLink) throw new HttpError(403, 'not_allowed', 'Not available to linked servers');
     return listJoinedItems(ctx, user, id, libraryItemsQuerySchema.parse(req.query));
+  });
+
+  /** Every copy of a film or show: yours and friends' (joined libraries: Play from…). */
+  app.get('/joined/sources', async (req): Promise<TitleSourcesResponse> => {
+    const user = requireUser(req);
+    if (req.federationLink) throw new HttpError(403, 'not_allowed', 'Not available to linked servers');
+    const q = z
+      .object({
+        kind: z.enum(['movie', 'show']),
+        title: z.string().trim().min(1).max(300),
+        year: z.coerce.number().int().min(1800).max(3000).optional(),
+        tmdbId: z.coerce.number().int().positive().optional(),
+      })
+      .parse(req.query);
+    const sources = await findTitleSources(ctx, user, { kind: q.kind, title: q.title, sortTitle: q.title, year: q.year ?? null, tmdbId: q.tmdbId ?? null });
+    return { sources };
   });
 
   app.get('/items/:id', async (req): Promise<ItemDetail> => {

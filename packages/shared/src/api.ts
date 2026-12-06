@@ -54,6 +54,23 @@ export interface UserItemState {
   lastPlayedAt: string | null;
 }
 
+/** One server's copy of a title (joined libraries). serverId null: this server. */
+export interface TitleSource {
+  serverId: number | null;
+  serverName: string | null;
+  itemId: number;
+  resolution: string | null;
+  hdr: string | null;
+}
+
+/** GET /api/joined/sources → copies of one title across this server and friends'. */
+export interface TitleSourcesResponse {
+  sources: TitleSource[];
+}
+
+/** GET /api/friends/servers/speeds → recent download speed from each friend's server (null: unreachable). */
+export type FriendSpeeds = Record<string, { mbps: number; latencyMs: number } | null>;
+
 /** Card-level item (posters, rows, grids, search results). */
 export interface ItemSummary {
   id: number;
@@ -85,6 +102,11 @@ export interface ItemSummary {
   tmdbId?: number | null;
   /** Joined libraries: the title comes from a linked friend's server (and plays from there). */
   remote?: { serverId: number; serverName: string } | null;
+  /**
+   * Joined libraries: every copy of this title (yours and friends'), when there is more than one.
+   * Play picks the best one; the title's page lets you choose.
+   */
+  sources?: TitleSource[] | null;
   // Episode / season context
   showId: number | null;
   showTitle: string | null;

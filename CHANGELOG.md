@@ -4,6 +4,17 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Added
+- A title on your server and a friend's (joined libraries) is one card. **Play** uses your own copy
+  when you have one. Otherwise it plays the friend's copy with the fastest connection (a short
+  speed test, kept for 10 minutes). A title's page has **Play from** to choose a copy yourself. For
+  shows it's **Copies**, which opens that server's copy.
+
+### Fixed
+- Joined libraries and the joined Home no longer show a title twice when the friend's copy has no
+  TMDB match, a different one, or a release year one off. Names are compared loosely: case, accents,
+  punctuation and a leading "The" are ignored.
+
 ## [1.0.8]
 
 ### Added

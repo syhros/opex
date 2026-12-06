@@ -15,6 +15,7 @@ import {
   type RemoteServerInfo,
   type SharingOverview,
   type SharingSetupStatus,
+  type FriendSpeeds,
   type SpeedTestResult,
 } from '@opex/shared';
 import crypto from 'node:crypto';
@@ -36,6 +37,7 @@ import {
   sharedLibrariesFor,
   sharingOverview,
   speedTest,
+  friendSpeeds,
   updateLink,
 } from '../federation/service';
 
@@ -124,6 +126,15 @@ export async function federationRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl
   app.post('/friends/servers/:id/refresh', async (req): Promise<RemoteServerInfo> => {
     requireUser(req);
     return refreshRemote(ctx, idParams.parse(req.params).id, fetchImpl);
+  });
+
+  /** Recent speed from each friend's server (?ids=1,2), for picking which copy of a title to play. */
+  app.get('/friends/servers/speeds', async (req): Promise<FriendSpeeds> => {
+    requireUser(req);
+    if (req.federationLink) throw new HttpError(403, 'not_allowed', 'Not available to linked servers');
+    const { ids } = z.object({ ids: z.string().max(200).default('') }).parse(req.query);
+    const list = ids.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 20);
+    return friendSpeeds(ctx, list, fetchImpl);
   });
 
   app.post('/friends/servers/:id/speedtest', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req): Promise<SpeedTestResult> => {

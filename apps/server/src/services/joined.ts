@@ -2,13 +2,15 @@
  * Joined libraries: one Films (or TV) list with this server's titles and the same kind of
  * library from every linked friend's server.
  *
- * A title on several servers shows once. This server's copy always wins (it plays from home,
- * at full quality); among friends, the copy with the best resolution does. Friends' titles
- * carry `remote` so the app shows a friend badge and opens and plays them through that
- * friend's server. A friend who can't be reached simply drops out of the list for now.
+ * A title on several servers shows once (see sameTitle.ts for how copies are recognised), with
+ * every copy listed in `sources` so Play can pick one and the title's page can offer a choice.
+ * This server's copy is the card when there is one; among friends, the copy with the best
+ * resolution is. Friends' titles carry `remote` so the app shows a friend badge and opens and
+ * plays them through that friend's server. A friend who can't be reached simply drops out of
+ * the list for now.
  */
 import { eq } from 'drizzle-orm';
-import type { HomeResponse, HomeRow, HomeRowKind, ItemSummary, LibraryItemsQuery, LibraryItemsResponse } from '@opex/shared';
+import type { HomeResponse, HomeRow, HomeRowKind, ItemSummary, LibraryItemsQuery, LibraryItemsResponse, SearchResponse, TitleSource } from '@opex/shared';
 import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
@@ -17,6 +19,9 @@ import { noteRemoteResult } from '../federation/service';
 import { fetchForRemote } from '../federation/remoteFetch';
 import { getHome, listLibraryItems } from './browse';
 import { fetchRemoteJson, markRemoteWatchlist } from './remoteWatchlist';
+import { sameTitle, TitleIndex, type TitleLike } from './sameTitle';
+import { summariesInOrder } from '../dto/items';
+import { filterVisible } from '../dto/queries';
 
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const CACHE_MS = 60_000;
@@ -65,19 +70,39 @@ async function remoteLibrary(ctx: Ctx, user: AuthUser, remote: RemoteServer, lib
   return out;
 }
 
-const identity = (i: ItemSummary) => (i.tmdbId ? `t${i.tmdbId}` : `n${i.sortTitle.toLowerCase()}|${i.year ?? ''}`);
+const rank = (i: Pick<ItemSummary, 'resolution'>) => RES_RANK[i.resolution ?? ''] ?? 0;
 
-/** Merge friends' titles into this server's list: one per title, home first, then best resolution. */
+export function sourceOf(i: ItemSummary): TitleSource {
+  return { serverId: i.remote?.serverId ?? null, serverName: i.remote?.serverName ?? null, itemId: i.id, resolution: i.resolution, hdr: i.hdr };
+}
+
+/** Add a copy to a title's sources (yours first, then by resolution). */
+function addSource(to: ItemSummary, copy: ItemSummary): void {
+  const list = to.sources?.length ? to.sources : [sourceOf(to)];
+  if (!list.some((s) => s.serverId === (copy.remote?.serverId ?? null) && s.itemId === copy.id)) list.push(sourceOf(copy));
+  list.sort((a, b) => (a.serverId === null ? -1 : 0) - (b.serverId === null ? -1 : 0) || (RES_RANK[b.resolution ?? ''] ?? 0) - (RES_RANK[a.resolution ?? ''] ?? 0));
+  to.sources = list;
+}
+
+/**
+ * Merge friends' titles into this server's list: one card per title, carrying every copy in
+ * `sources`. Your copy is the card when you have one; otherwise the friend copy with the best
+ * resolution.
+ */
 export function mergeJoined(local: ItemSummary[], remote: ItemSummary[]): ItemSummary[] {
-  const home = new Set(local.map(identity));
-  const best = new Map<string, ItemSummary>();
-  for (const r of remote) {
-    const id = identity(r);
-    if (home.has(id)) continue;
-    const cur = best.get(id);
-    if (!cur || (RES_RANK[r.resolution ?? ''] ?? 0) > (RES_RANK[cur.resolution ?? ''] ?? 0)) best.set(id, r);
+  const out = local.map((i) => ({ ...i }));
+  const index = new TitleIndex(out.filter((i) => i.kind === 'movie' || i.kind === 'show'));
+  for (const r of [...remote].sort((a, b) => rank(b) - rank(a))) {
+    const card = index.find(r);
+    if (card) {
+      addSource(card, r);
+      continue;
+    }
+    const mine = { ...r };
+    out.push(mine);
+    index.add(mine);
   }
-  return [...local, ...best.values()];
+  return out;
 }
 
 function compare(q: LibraryItemsQuery) {
@@ -197,11 +222,12 @@ const byDesc = (key: (i: ItemSummary) => string | null | undefined) => (a: ItemS
  * and Recently Added rows mixed into yours by date, and some of their featured titles in the
  * hero. A title you have yourself shows once, as yours.
  */
-export function mergeHomes(local: HomeResponse, friends: { remote: RemoteServer; home: HomeResponse }[]): HomeResponse {
+export function mergeHomes(local: HomeResponse, friends: { remote: RemoteServer; home: HomeResponse }[], library: TitleLike[] = []): HomeResponse {
   if (!friends.length) return local;
-  // Titles here (a friend's on your Watchlist row is still theirs).
-  const mine = new Set([...local.hero, ...local.rows.flatMap((r) => r.items)].filter((i) => !i.remote && (i.kind === 'movie' || i.kind === 'show')).map(identity));
-  const theirs = (i: ItemSummary) => !((i.kind === 'movie' || i.kind === 'show') && mine.has(identity(i)));
+  // Titles here: your whole library, and what's on your Home (a friend's on your Watchlist row is still theirs).
+  const homeTitles = [...local.hero, ...local.rows.flatMap((r) => r.items)].filter((i) => !i.remote && (i.kind === 'movie' || i.kind === 'show'));
+  const mine = new TitleIndex<TitleLike>([...library, ...homeTitles]);
+  const theirs = (i: ItemSummary) => !((i.kind === 'movie' || i.kind === 'show') && mine.find(i));
   const rowsOut: HomeRow[] = [];
   for (const kind of SHARED_ROWS) {
     const own = local.rows.find((r) => r.kind === kind);
@@ -212,15 +238,18 @@ export function mergeHomes(local: HomeResponse, friends: { remote: RemoteServer;
     if (!own && !others.length) continue;
     const template = own ?? friends.map((f) => f.home.rows.find((r) => r.kind === kind)).find((r) => !!r)!;
     const sort = kind === 'continue' ? byDesc((i) => i.state?.lastPlayedAt) : byDesc((i) => i.addedAt);
-    const seen = new Set<string>();
+    const seen = new TitleIndex<ItemSummary>();
     const items = [...(own?.items ?? []), ...others]
       .sort(sort)
       .filter((i) => {
-        // The same film from two friends shows once.
-        if (i.kind !== 'movie') return true;
-        const k = identity(i);
-        if (seen.has(k)) return false;
-        seen.add(k);
+        // The same film from two friends shows once, with both copies to play from.
+        if (i.kind !== 'movie' || kind === 'continue') return true;
+        const first = seen.find(i);
+        if (first) {
+          addSource(first, i);
+          return false;
+        }
+        seen.add(i);
         return true;
       })
       .slice(0, HOME_ROW_LIMIT);
@@ -230,10 +259,23 @@ export function mergeHomes(local: HomeResponse, friends: { remote: RemoteServer;
   // Hero: yours and theirs taking turns.
   const pools = [local.hero, ...friends.map((f) => tagged(f.home.hero, f.remote).filter(theirs))];
   const hero: ItemSummary[] = [];
+  const inHero = new TitleIndex<ItemSummary>();
   for (let i = 0; hero.length < HOME_HERO && pools.some((p) => i < p.length); i++) {
-    for (const p of pools) if (p[i] && hero.length < HOME_HERO) hero.push(p[i]!);
+    for (const p of pools) {
+      const h = p[i];
+      if (!h || hero.length >= HOME_HERO || inHero.find(h)) continue;
+      inHero.add(h);
+      hero.push(h);
+    }
   }
   return { hero, rows: rowsOut };
+}
+
+/** Films and shows in this server's libraries, for spotting friends' copies of them. */
+export function libraryTitles(ctx: Ctx): TitleLike[] {
+  return ctx.db.$client
+    .prepare("SELECT kind, title, sort_title AS sortTitle, year, tmdb_id AS tmdbId FROM items WHERE kind IN ('movie', 'show')")
+    .all() as TitleLike[];
 }
 
 export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher = fetch): Promise<HomeResponse> {
@@ -254,5 +296,61 @@ export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher
       }),
     )
   ).filter((f): f is NonNullable<typeof f> => !!f);
-  return mergeHomes(local, friends);
+  return mergeHomes(local, friends, libraryTitles(ctx));
+}
+
+// ── Copies of one title ──────────────────────────────────────────────────
+
+const sourcesCache = new Map<string, { at: number; items: ItemSummary[] }>();
+
+/** A friend's films or shows found by name (their search), cached for a minute. */
+async function remoteMatches(user: AuthUser, remote: RemoteServer, kind: 'movie' | 'show', title: string, fetchImpl: Fetcher): Promise<ItemSummary[]> {
+  const key = `${user.id}:${remote.id}:${kind}:${title.toLowerCase()}`;
+  const hit = sourcesCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
+  const qs = new URLSearchParams({ q: title, type: kind === 'movie' ? 'films' : 'tv', limit: '20' });
+  const res = await fetchRemoteJson<SearchResponse>(remote, user, `/api/search?${qs}`, fetchImpl, 6_000);
+  const items = tagged(kind === 'movie' ? res.films : res.shows, remote);
+  sourcesCache.set(key, { at: Date.now(), items });
+  return items;
+}
+
+/**
+ * Every copy of a film or show: this server's (that you can see) and each friend's. Yours come
+ * first, then friends' by resolution. A friend who can't be reached is left out.
+ */
+export async function findTitleSources(ctx: Ctx, user: AuthUser, want: TitleLike, fetchImpl: Fetcher = fetch): Promise<TitleSource[]> {
+  const year = want.year ?? null;
+  const rows = ctx.db.$client
+    .prepare(
+      `SELECT id, kind, title, sort_title AS sortTitle, year, tmdb_id AS tmdbId FROM items
+       WHERE kind = ? AND (tmdb_id = ? OR ? IS NULL OR year IS NULL OR year BETWEEN ? - 1 AND ? + 1)`,
+    )
+    .all(want.kind, want.tmdbId ?? -1, year, year, year) as (TitleLike & { id: number })[];
+  const ids = rows.filter((r) => sameTitle(r, want)).map((r) => r.id);
+  const visible = filterVisible(ctx, user.id, ids);
+  const local = summariesInOrder(ctx, user.id, ids.filter((id) => visible.has(id)));
+
+  const libType = want.kind === 'movie' ? 'movies' : 'shows';
+  const remotes = ctx.db.select().from(remoteServers).all().filter((r) => r.libraries.some((l) => l.type === libType));
+  const found = await Promise.all(
+    remotes.map(async (r) => {
+      try {
+        const items = await remoteMatches(user, r, want.kind as 'movie' | 'show', want.title, fetchImpl);
+        noteRemoteResult(ctx, r.id, null);
+        return items.filter((i) => sameTitle(i, want));
+      } catch (err) {
+        ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend left out of a title’s copies');
+        return [];
+      }
+    }),
+  );
+  const sources = [...local.map(sourceOf), ...found.flat().sort((a, b) => rank(b) - rank(a)).map(sourceOf)];
+  const seen = new Set<string>();
+  return sources.filter((s) => {
+    const k = `${s.serverId ?? ''}:${s.itemId}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }

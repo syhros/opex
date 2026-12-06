@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast';
 import { openAddToPlaylist } from './addToPlaylist';
 import { useScopedNavigate } from '@/components/ScopedLink';
 import { isInProgress } from '@/lib/format';
+import { usePlayBest } from '@/queries/sources';
 
 /** Films and shows, yours or a friend's (your watchlist keeps friends' titles too). */
 export function canWatchlist(item: ItemSummary) {
@@ -27,8 +28,10 @@ export function useItemActions(item: ItemSummary) {
   const navigate = useScopedNavigate();
   const watchlist = useToggleWatchlist();
   const watched = useSetWatched();
+  const playBest = usePlayBest();
   return {
-    play: () => void navigate({ to: '/watch/$itemId', params: { itemId: String(item.id) } }),
+    // A title on several servers (joined libraries) plays from the best copy.
+    play: () => void playBest(item, item.sources),
     toggleWatchlist: () => {
       const add = !item.inWatchlist;
       watchlist.mutate(

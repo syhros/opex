@@ -11,7 +11,7 @@
  *  proxy in proxy.ts forwards this server's users' requests there. Tokens never reach browsers.
  */
 import crypto from 'node:crypto';
-import { parseInvite, type AcceptInviteResponse, type PendingInvite, type RemoteServerInfo, type SharedLink, type SharingOverview, type SpeedTestResult } from '@opex/shared';
+import { parseInvite, type AcceptInviteResponse, type PendingInvite, type RemoteServerInfo, type SharedLink, type SharingOverview, type SpeedTestResult, type FriendSpeeds } from '@opex/shared';
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { HttpError, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
@@ -287,6 +287,48 @@ export async function speedTest(ctx: Ctx, id: number, fetchImpl: typeof fetch = 
   const elapsed = (performance.now() - start) / 1000;
   noteRemoteResult(ctx, id, null);
   return { mbps: Math.round(((bytes * 8) / 1e6 / Math.max(elapsed, 0.001)) * 10) / 10, latencyMs, bytes, seconds: Math.round(elapsed * 10) / 10 };
+}
+
+const SPEED_MS = 10 * 60_000;
+const speeds = new Map<number, { at: number; result: { mbps: number; latencyMs: number } | null }>();
+const speedRuns = new Map<number, Promise<{ mbps: number; latencyMs: number } | null>>();
+
+/**
+ * Recent download speed from friends' servers (a short test, kept for 10 minutes), for picking
+ * which copy of a title to play. null: the friend couldn't be reached.
+ */
+export async function friendSpeeds(ctx: Ctx, ids: number[], fetchImpl: typeof fetch = fetch): Promise<FriendSpeeds> {
+  const known = new Set(ctx.db.select({ id: remoteServers.id }).from(remoteServers).all().map((r) => r.id));
+  const out: FriendSpeeds = {};
+  await Promise.all(
+    [...new Set(ids)]
+      .filter((id) => known.has(id))
+      .map(async (id) => {
+        const hit = speeds.get(id);
+        if (hit && Date.now() - hit.at < SPEED_MS) {
+          out[id] = hit.result;
+          return;
+        }
+        let run = speedRuns.get(id);
+        if (!run) {
+          run = speedTest(ctx, id, fetchImpl, 2, 8)
+            .then((r) => ({ mbps: r.mbps, latencyMs: r.latencyMs }))
+            .catch(() => null)
+            .then((result) => {
+              speeds.set(id, { at: Date.now(), result });
+              speedRuns.delete(id);
+              return result;
+            });
+          speedRuns.set(id, run);
+        }
+        out[id] = await run;
+      }),
+  );
+  return out;
+}
+
+export function forgetFriendSpeeds(): void {
+  speeds.clear();
 }
 
 export function sharedLibrariesFor(ctx: Ctx, link: FederationLink) {

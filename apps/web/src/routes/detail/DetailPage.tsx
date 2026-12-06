@@ -1,7 +1,7 @@
 import { useParams, useRouterState, useSearch } from '@tanstack/react-router';
 import { BackButton } from '@/components/shell/BackButton';
-import { Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Download, Info, ListPlus, MoreHorizontal, Play, RefreshCw, Wrench } from 'lucide-react';
-import type { ItemDetail, PersonCredit } from '@opex/shared';
+import { Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Download, Info, ListPlus, MoreHorizontal, Play, RefreshCw, Server, Wrench } from 'lucide-react';
+import type { ItemDetail, PersonCredit, TitleSource } from '@opex/shared';
 import { imageSrcSet, imageUrl } from '@/lib/images';
 import { onePerPerson } from '@/lib/people';
 import { useState } from 'react';
@@ -16,7 +16,9 @@ import { Artwork } from '@/components/media/Artwork';
 import { TechBadgeList } from '@/components/media/Bits';
 import { openAddToPlaylist } from '@/components/media/addToPlaylist';
 import { Row, RowItem } from '@/components/media/Row';
-import { DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from '@/components/ui/Menu';
+import { DropdownContent, DropdownItem, DropdownLabel, DropdownMenu, DropdownRadioGroup, DropdownRadioItem, DropdownSeparator, DropdownTrigger } from '@/components/ui/Menu';
+import { useOpenSource, usePlayBest, useTitleSources } from '@/queries/sources';
+import { sourceLabel } from '@/lib/playSource';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { useMe } from '@/queries/auth';
@@ -55,7 +57,8 @@ function Detail({ item }: { item: ItemDetail }) {
   const navigate = useScopedNavigate();
   const me = useMe();
   // On a friend's server: browsing, watching and your watchlist (kept here); no admin tools, playlists or downloads.
-  const remote = useServerScope() !== null;
+  const scope = useServerScope();
+  const remote = scope !== null;
   const localAdmin = !!me.data?.isAdmin && !remote;
   const search = useSearch({ strict: false }) as { season?: number };
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -87,8 +90,20 @@ function Detail({ item }: { item: ItemDetail }) {
     item.genres.slice(0, 3).join(', '),
   ].filter(Boolean);
 
+  // Joined libraries: the same title on your server and friends'. Play takes the best copy
+  // unless you pick one; a show's copies open on their own server (episodes and progress live there).
+  const copies = useTitleSources(item).data;
+  const sources = copies && copies.length > 1 ? copies : null;
+  const [from, setFrom] = useState('auto');
+  const playBest = usePlayBest();
+  const openSource = useOpenSource();
   const play = () => {
-    if (target) void navigate({ to: '/watch/$itemId', params: { itemId: String(target.id) } });
+    if (!target) return;
+    if (sources && !isShow) {
+      const chosen = sources.find((s) => sourceKey(s) === from);
+      return chosen ? openSource('movie', chosen) : void playBest(item, sources);
+    }
+    void navigate({ to: '/watch/$itemId', params: { itemId: String(target.id) } });
   };
 
   return (
@@ -153,6 +168,39 @@ function Detail({ item }: { item: ItemDetail }) {
               <span>{verb}</span>
               {detail ? <span className="font-normal opacity-80">· {detail}</span> : null}
             </Button>
+            {sources ? (
+              <DropdownMenu>
+                <DropdownTrigger asChild>
+                  <ActionButton testId="play-from" label={isShow ? 'Copies' : 'Play from'} fullLabel={isShow ? 'Open another copy' : 'Choose which copy to play'} icon={<Server className="size-5" />} />
+                </DropdownTrigger>
+                <DropdownContent align="start">
+                  {isShow ? (
+                    <>
+                      <DropdownLabel>Open from</DropdownLabel>
+                      {sources.map((s) => (
+                        <DropdownItem key={sourceKey(s)} icon={s.serverId === scope && s.itemId === item.id ? <Check /> : <Server />} onSelect={() => openSource('show', s)}>
+                          <SourceText s={s} />
+                        </DropdownItem>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <DropdownLabel>Play from</DropdownLabel>
+                      <DropdownRadioGroup value={from} onValueChange={setFrom}>
+                        <DropdownRadioItem value="auto">
+                          Best connection <span className="text-fg-2">· automatic</span>
+                        </DropdownRadioItem>
+                        {sources.map((s) => (
+                          <DropdownRadioItem key={sourceKey(s)} value={sourceKey(s)}>
+                            <SourceText s={s} />
+                          </DropdownRadioItem>
+                        ))}
+                      </DropdownRadioGroup>
+                    </>
+                  )}
+                </DropdownContent>
+              </DropdownMenu>
+            ) : null}
             {(item.kind === 'movie' || isShow) ? (
               <ActionButton
                 testId="watchlist-toggle"
@@ -348,5 +396,17 @@ function DetailSkeleton() {
         <Skeleton className="mt-2 h-4 w-5/6 max-w-xl" />
       </div>
     </div>
+  );
+}
+
+const sourceKey = (s: TitleSource) => `${s.serverId ?? 'home'}:${s.itemId}`;
+
+function SourceText({ s }: { s: TitleSource }) {
+  const { name, quality } = sourceLabel(s);
+  return (
+    <>
+      {name}
+      {quality ? <span className="text-fg-2"> · {quality}</span> : null}
+    </>
   );
 }

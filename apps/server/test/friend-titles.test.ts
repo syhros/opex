@@ -62,6 +62,17 @@ describe('mergeHomes', () => {
     expect(out.hero.map((i) => i.title)).toEqual(['Mine A', 'Theirs A', 'Mine B']);
   });
 
+  it('leaves out friends’ copies of anything in your library, matched loosely', () => {
+    const local: HomeResponse = { hero: [], rows: [row('recent-movies', [])] };
+    const friend: HomeResponse = {
+      hero: [card(200, 'avatar', { year: 2009 })],
+      rows: [row('recent-movies', [card(200, 'avatar', { year: 2009 }), card(201, 'Orbit', { year: 2020 })])],
+    };
+    const out = mergeHomes(local, [{ remote: sam, home: friend }], [{ kind: 'movie', title: 'Avatar', sortTitle: 'Avatar', year: 2009, tmdbId: 19995 }]);
+    expect(out.rows[0]!.items.map((i) => i.title)).toEqual(['Orbit']);
+    expect(out.hero).toEqual([]);
+  });
+
   it('is just your Home with no friends', () => {
     const local: HomeResponse = { hero: [], rows: [row('continue', [card(1, 'Mine')])] };
     expect(mergeHomes(local, [])).toBe(local);

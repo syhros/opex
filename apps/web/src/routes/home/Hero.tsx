@@ -12,6 +12,7 @@ import { formatRuntime, playButtonLabel } from '@/lib/format';
 import { useReducedMotion } from '@/lib/hooks';
 import { Button } from '@/components/ui/Button';
 import { ScopedLink, useScopedNavigate, useServerScope } from '@/components/ScopedLink';
+import { usePlayBest } from '@/queries/sources';
 
 const ROTATE_MS = 9000;
 
@@ -158,6 +159,7 @@ function HeroBackdrop({ item, active, priority, load }: { item: ItemSummary; act
 
 function HeroContent({ item }: { item: ItemSummary }) {
   const navigate = useScopedNavigate();
+  const playBest = usePlayBest();
   const { verb, detail } = playButtonLabel(item);
   const meta = [item.year, item.kind === 'show' ? 'TV' : formatRuntime(item.runtimeMin), item.certification, item.genres.slice(0, 2).join(', ')].filter(Boolean);
   const detailLink =
@@ -196,7 +198,7 @@ function HeroContent({ item }: { item: ItemSummary }) {
           onClick={() => {
             // Shows: play the server's resume/next target via the detail's playTarget; the show page handles it.
             if (item.kind === 'show') void navigate({ to: '/show/$id', params: { id: String(item.id) } });
-            else void navigate({ to: '/watch/$itemId', params: { itemId: String(item.id) } });
+            else void playBest(item, item.sources);
           }}
         >
           {verb}
