@@ -107,7 +107,7 @@ describe('home shell', () => {
     for (const url of ['/search?q=x', '/']) {
       const res = await env.app.inject({ method: 'GET', url, headers: { cookie: env.cookie } });
       const img = String(res.headers['content-security-policy']).split('; ').find((d) => d.startsWith('img-src'));
-      expect(img).toBe("img-src 'self' data: blob: https://image.tmdb.org");
+      expect(img).toBe("img-src 'self' data: blob: https://image.tmdb.org https://s4.anilist.co");
     }
   });
 

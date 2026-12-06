@@ -3,6 +3,7 @@ import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { loadItemSummaries } from '../dto/items';
 import { filterVisible, nowIso, row, rows, run } from '../dto/queries';
+import { remoteWatchlistItems } from './remoteWatchlist';
 
 type WlCtx = Pick<Ctx, 'db' | 'settings' | 'events'>;
 
@@ -34,6 +35,8 @@ export function getWatchlist(ctx: WlCtx, userId: number, filter: WatchlistFilter
     const item = summaries.get(r.itemId);
     if (item) entries.push({ item, addedAt: r.addedAt, finished: isFinished(item) });
   }
+  // Friends' titles, from the copy of their card kept here (see remoteWatchlist.ts).
+  for (const r of remoteWatchlistItems(ctx, userId)) entries.push({ ...r, finished: isFinished(r.item) });
   entries = entries.filter((e) => {
     switch (filter) {
       case 'films':
@@ -58,7 +61,9 @@ export function getWatchlist(ctx: WlCtx, userId: number, filter: WatchlistFilter
     return b.addedAt.localeCompare(a.addedAt);
   };
   // Finished items are flagged and sorted to the end.
-  return entries.sort((a, b) => Number(a.finished) - Number(b.finished) || cmp(a, b) || a.item.id - b.item.id);
+  return entries.sort(
+    (a, b) => Number(a.finished) - Number(b.finished) || cmp(a, b) || (a.item.remote?.serverId ?? 0) - (b.item.remote?.serverId ?? 0) || a.item.id - b.item.id,
+  );
 }
 
 function assertWatchlistable(ctx: Pick<Ctx, 'db'>, itemId: number): void {

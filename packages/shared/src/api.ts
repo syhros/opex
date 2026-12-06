@@ -1124,6 +1124,31 @@ export interface DiscoverResult {
   inLibraryItemId: number | null;
   /** On your watchlist as a wanted title. */
   wanted: boolean;
+  /** Found through AniList (the search named it by another title, such as its romaji name). */
+  via?: 'anilist';
+}
+
+/** An AniList search result opex can't tie to a TMDB title: shown with a link, not addable. */
+export interface AnimeSearchResult {
+  anilistId: number;
+  title: string;
+  /** Its other main name (romaji when the title is English, or the other way round). */
+  altTitle: string | null;
+  year: number | null;
+  /** TV, MOVIE, OVA, ONA, SPECIAL, … */
+  format: string | null;
+  episodes: number | null;
+  /** AniList cover, loaded from AniList's image server. */
+  posterUrl: string | null;
+  url: string;
+}
+
+/** GET /api/discover/anime: AniList's answer to a search, when "Anime from AniList" is on. */
+export interface AnimeDiscoverResponse {
+  enabled: boolean;
+  /** Shows the anime ID list ties to TMDB (addable to Wanted like any TMDB result). */
+  mapped: DiscoverResult[];
+  other: AnimeSearchResult[];
 }
 
 /** A film or show from TMDB that may not be in a library (the info page for wanted titles). */
@@ -1241,6 +1266,8 @@ export interface IntroShowsResponse {
   shows: IntroShowSummary[];
   /** Seasons waiting for (or in) an intro job. */
   queued: number;
+  /** Episodes still to be read: new ones, and (once, after 1.0.7) those not settled before. */
+  toRead: number;
 }
 
 export interface IntroEpisode {

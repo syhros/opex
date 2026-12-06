@@ -41,6 +41,7 @@ import { downloadRoutes } from './routes/downloads';
 import { getHome } from './services/browse';
 import { isWithin } from './library/paths';
 import { BASE_SECURITY_HEADERS, contentSecurityPolicy, inlineScriptHashes, newNonce, originOf } from './http/security';
+import { ANILIST_IMAGE_ORIGIN } from './metadata/anime';
 
 /** JSON that is safe inside an inline <script>: no "</script>", no HTML comment openers, no JS line separators. */
 
@@ -146,7 +147,8 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
   const pageScriptHashes =
     dist0 && fs.existsSync(path.join(dist0, 'index.html')) ? inlineScriptHashes(fs.readFileSync(path.join(dist0, 'index.html'), 'utf8')) : [];
   const tmdbImages = originOf(ctx.config.tmdbImageBase);
-  const imageOrigins = tmdbImages ? [tmdbImages] : [];
+  // TMDB's posters, and AniList's covers for anime search results opex can't tie to TMDB.
+  const imageOrigins = [...(tmdbImages ? [tmdbImages] : []), ANILIST_IMAGE_ORIGIN];
   const pageCsp = contentSecurityPolicy({ scriptHashes: pageScriptHashes, imageOrigins });
   app.addHook('onSend', async (_req, reply, payload) => {
     for (const [k, v] of Object.entries(BASE_SECURITY_HEADERS)) if (!reply.hasHeader(k)) reply.header(k, v);

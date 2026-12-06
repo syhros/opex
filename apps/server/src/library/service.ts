@@ -499,7 +499,7 @@ export class LibraryService {
     this.ctx.jobs.enqueue('intro', { seasonId: ep.parentId }, { dedupeKey: `intro:${ep.parentId}`, priority: -8, delayMs: 60_000 });
   }
 
-  /** Queue every season that has episode files never checked for an intro. */
+  /** Queue every season with episode files still to be read for intros (new, or not settled before 1.0.7). */
   queueIntroBacklog(): number {
     const seasons = seasonsNeedingIntro(this.ctx);
     for (const id of seasons) this.ctx.jobs.enqueue('intro', { seasonId: id }, { dedupeKey: `intro:${id}`, priority: -8 });
@@ -515,7 +515,7 @@ export class LibraryService {
       .where(eq(items.parentId, Number(payload.seasonId)))
       .all();
     if (this.deferWhileDownloading(jc, seasonFiles.map((f) => f.id))) return;
-    const found = await detectSeasonIntros(this.ctx, Number(payload.seasonId), jc.signal, (p) => jc.progress(p));
+    const found = await detectSeasonIntros(this.ctx, Number(payload.seasonId), jc.signal, (p) => jc.progress(p), { all: payload.all === true });
     if (found) jc.log.info({ seasonId: payload.seasonId, found }, 'intros detected');
   }
 

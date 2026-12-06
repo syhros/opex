@@ -68,7 +68,7 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
   const remove = useRemoveFromWatchlist();
   const [editing, setEditing] = useState(false);
   const toggleWanted = useToggleWanted();
-  // Selection is by card key (`i<itemId>` for library titles, `w<kind><tmdbId>` for wanted ones).
+  // Selection is by card key (`i<serverId>-<itemId>` for library titles, a friend's or this server's; `w<kind><tmdbId>` for wanted ones).
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const entries = q.data ?? [];
   const wantedQ = useWanted();
@@ -76,7 +76,7 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
   const wanted = (wantedQ.data ?? []).filter((w) => !w.inLibraryItemId && (filter === 'all' || filter === 'notstarted' || (filter === 'films' ? w.kind === 'movie' : filter === 'tv' ? w.kind === 'show' : false)));
   type Cell = { key: string; added: string; title: string; year: number | null; lib?: (typeof entries)[number]; wanted?: (typeof wanted)[number] };
   const cells: Cell[] = [
-    ...entries.map((e) => ({ key: `i${e.item.id}`, added: e.addedAt, title: e.item.sortTitle ?? e.item.title, year: e.item.year, lib: e })),
+    ...entries.map((e) => ({ key: `i${e.item.remote?.serverId ?? ''}-${e.item.id}`, added: e.addedAt, title: e.item.sortTitle ?? e.item.title, year: e.item.year, lib: e })),
     ...wanted.map((w) => ({ key: `w${w.kind}${w.tmdbId}`, added: w.addedAt, title: w.title, year: w.year, wanted: w })),
   ];
   // Library entries arrive sorted by the server; merge the wanted ones in the same order.
@@ -134,9 +134,9 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
             icon={<Trash2 className="size-4" />}
             onClick={() => {
               const picked = cells.filter((c) => selected.has(c.key));
-              const ids = picked.flatMap((c) => (c.lib ? [c.lib.item.id] : []));
+              const items = picked.flatMap((c) => (c.lib ? [c.lib.item] : []));
               const onError = (e: unknown) => toast({ title: 'Couldn’t remove', description: errorMessage(e), variant: 'error' });
-              if (ids.length) remove.mutate(ids, { onError });
+              if (items.length) remove.mutate(items, { onError });
               for (const c of picked) if (c.wanted) toggleWanted.mutate({ add: false, input: { kind: c.wanted.kind, tmdbId: c.wanted.tmdbId, title: c.wanted.title } }, { onError });
               toast({ title: `Removed ${plural(picked.length, 'title')} from your Watchlist` });
               setSelected(new Set());

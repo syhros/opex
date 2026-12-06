@@ -7,10 +7,11 @@ import { blurbCandidates } from '@/lib/blurb';
 import { blurhashToDataUrl } from '@/lib/blurhash';
 import { cn } from '@/lib/cn';
 import { ItemLink } from '@/components/media/ItemLink';
+import { ItemScope, titleKey } from '@/components/media/ItemScope';
 import { formatRuntime, playButtonLabel } from '@/lib/format';
 import { useReducedMotion } from '@/lib/hooks';
 import { Button } from '@/components/ui/Button';
-import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
+import { ScopedLink, useScopedNavigate, useServerScope } from '@/components/ScopedLink';
 
 const ROTATE_MS = 9000;
 
@@ -34,6 +35,7 @@ export function Hero({ items }: { items: ItemSummary[] }) {
   const [paused, setPaused] = useState(false);
   const reduced = useReducedMotion();
   const engaged = useEngaged();
+  const scope = useServerScope();
   const count = items.length;
 
   // Auto-advance once the viewer is actually using the page, so the first screen settles
@@ -63,13 +65,15 @@ export function Hero({ items }: { items: ItemSummary[] }) {
 
   if (count === 0) return null;
   const item = items[index % count]!;
+  // Under the top bar on your own Home; on a friend's, below the "You're watching" banner.
+  const underNav = scope === null;
 
   return (
     <section
       data-testid="hero"
       aria-roledescription="carousel"
       aria-label="Featured"
-      className="relative mb-6 touch-pan-y lg:-mt-[var(--topnav-h)] lg:mb-10"
+      className={cn('relative mb-6 touch-pan-y lg:mb-10', underNav && 'lg:-mt-[var(--topnav-h)]')}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -85,14 +89,16 @@ export function Hero({ items }: { items: ItemSummary[] }) {
           {items.map((it, i) => (
             // Other slides only fetch artwork once rotation can actually reach them (stacked in the
           // viewport, loading="lazy" would not defer them and they'd compete with the first image).
-          <HeroBackdrop key={it.id} item={it} active={i === index % count} priority={i === 0} load={i === index % count || engaged} />
+          <HeroBackdrop key={titleKey(it)} item={it} active={i === index % count} priority={i === 0} load={i === index % count || engaged} />
           ))}
           <div className="hero-scrim absolute inset-0" />
         </div>
         {/* Lined up with the rows below (the left gutter). The width cap sits inside it. */}
         <div className="page-gutter absolute inset-x-0 bottom-0 pb-2 lg:bottom-[12%] lg:pb-0">
           <div className="lg:max-w-[41rem]">
-            <HeroContent key={item.id} item={item} />
+            <ItemScope key={titleKey(item)} item={item}>
+              <HeroContent item={item} />
+            </ItemScope>
           </div>
         </div>
       </div>
@@ -100,7 +106,7 @@ export function Hero({ items }: { items: ItemSummary[] }) {
         <div className="page-gutter mt-4 flex justify-center gap-1.5 lg:absolute lg:right-0 lg:bottom-[12%] lg:mt-0" role="tablist" aria-label="Featured items">
           {items.map((it, i) => (
             <button
-              key={it.id}
+              key={titleKey(it)}
               type="button"
               role="tab"
               aria-selected={i === index % count}
@@ -119,6 +125,8 @@ function HeroBackdrop({ item, active, priority, load }: { item: ItemSummary; act
   const img = item.backdrop ?? item.still ?? item.poster;
   const mobilePoster = item.poster ?? img;
   const placeholder = img ? blurhashToDataUrl(img.blurhash) : null;
+  // A friend's featured title (joined Home) loads its artwork from their server.
+  const scope = item.remote ? item.remote.serverId : undefined;
   return (
     <div
       aria-hidden={!active}
@@ -128,11 +136,11 @@ function HeroBackdrop({ item, active, priority, load }: { item: ItemSummary; act
       {img && load ? (
         <picture>
           {mobilePoster && mobilePoster !== img ? (
-            <source media="(max-width: 639px)" srcSet={imageSrcSet(mobilePoster.id, [480, 640, 960, 1280])} sizes="100vw" />
+            <source media="(max-width: 639px)" srcSet={imageSrcSet(mobilePoster.id, [480, 640, 960, 1280], 'webp', scope)} sizes="100vw" />
           ) : null}
           <img
-            src={imageUrl(img.id, 1280)}
-            srcSet={imageSrcSet(img.id, [640, 960, 1280, 1920])}
+            src={imageUrl(img.id, 1280, 'webp', scope)}
+            srcSet={imageSrcSet(img.id, [640, 960, 1280, 1920], 'webp', scope)}
             sizes="100vw"
             alt=""
             width={1920}
@@ -168,7 +176,7 @@ function HeroContent({ item }: { item: ItemSummary }) {
       <ItemLink item={item} className="block w-fit max-w-full" aria-label={`${item.title}, more info`}>
         {item.logo ? (
           <img
-            src={imageUrl(item.logo.id, 640, 'webp')}
+            src={imageUrl(item.logo.id, 640, 'webp', item.remote ? item.remote.serverId : undefined)}
             alt={item.title}
             width={item.logo.width ?? 640}
             height={item.logo.height ?? 240}

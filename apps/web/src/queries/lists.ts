@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ItemSummary, PlaylistDetail, PlaylistQueue, PlaylistSummary, RecentSearch, TmdbArtwork, WatchlistEntry } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
-import { patchItemsInCache } from '@/lib/cachePatch';
+import { patchServerItems } from '@/lib/cachePatch';
+import { currentScope } from '@/lib/serverScope';
 import { qk } from '@/lib/queryKeys';
 import { applyEntryOrder } from '@/lib/reorder';
 
@@ -14,17 +15,22 @@ export function useWatchlist(filter: string, sort: string) {
   });
 }
 
+/** Your watchlist entry for a title: this server's, or a friend's title kept here (`server`). */
+function watchlistPath(itemId: number, server: number | null): string {
+  return server === null ? `/api/watchlist/${itemId}` : `/api/watchlist/remote/${server}/${itemId}`;
+}
+
 /** Toggle watchlist with an optimistic patch of every cached copy of the item. */
 export function useToggleWatchlist() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ itemId, add }: { itemId: number; add: boolean }) =>
-      add ? api.put<unknown>(`/api/watchlist/${itemId}`) : api.del<unknown>(`/api/watchlist/${itemId}`),
-    onMutate: ({ itemId, add }) => {
-      patchItemsInCache(qc, [itemId], (i) => ({ ...i, inWatchlist: add }));
+    mutationFn: ({ itemId, add, server = currentScope() }: { itemId: number; add: boolean; server?: number | null }) =>
+      add ? api.put<unknown>(watchlistPath(itemId, server), undefined, { scope: null }) : api.del<unknown>(watchlistPath(itemId, server), { scope: null }),
+    onMutate: ({ itemId, add, server = currentScope() }) => {
+      patchServerItems(qc, server, [itemId], (i) => ({ ...i, inWatchlist: add }));
     },
-    onError: (_e, { itemId, add }) => {
-      patchItemsInCache(qc, [itemId], (i) => ({ ...i, inWatchlist: !add }));
+    onError: (_e, { itemId, add, server = currentScope() }) => {
+      patchServerItems(qc, server, [itemId], (i) => ({ ...i, inWatchlist: !add }));
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.watchlistAll });
@@ -36,13 +42,14 @@ export function useToggleWatchlist() {
 export function useRemoveFromWatchlist() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (itemIds: number[]) => {
-      await Promise.all(itemIds.map((id) => api.del<unknown>(`/api/watchlist/${id}`)));
+    mutationFn: async (items: ItemSummary[]) => {
+      await Promise.all(items.map((i) => api.del<unknown>(watchlistPath(i.id, i.remote?.serverId ?? null), { scope: null })));
     },
-    onMutate: (itemIds) => {
-      patchItemsInCache(qc, itemIds, (i) => ({ ...i, inWatchlist: false }));
-      const set = new Set(itemIds);
-      qc.setQueriesData<WatchlistEntry[]>({ queryKey: qk.watchlistAll }, (prev) => prev?.filter((e) => !set.has(e.item.id)));
+    onMutate: (items) => {
+      for (const i of items) patchServerItems(qc, i.remote?.serverId ?? null, [i.id], (x) => ({ ...x, inWatchlist: false }));
+      const key = (i: ItemSummary) => `${i.remote?.serverId ?? ''}:${i.id}`;
+      const set = new Set(items.map(key));
+      qc.setQueriesData<WatchlistEntry[]>({ queryKey: qk.watchlistAll }, (prev) => prev?.filter((e) => !set.has(key(e.item))));
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.watchlistAll });

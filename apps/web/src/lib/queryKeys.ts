@@ -27,6 +27,7 @@ export const qk = {
   matchSearch: (id: number, q: string, year: string) => ['match-search', id, q, year] as const,
   artwork: (id: number, type: string) => ['artwork', id, type] as const,
   discover: (q: string) => ['discover', q] as const,
+  discoverAnime: (q: string) => ['discover', 'anime', q] as const,
   discoverAll: ['discover'] as const,
   tmdbTitle: (kind: string, tmdbId: number) => ['discover', 'title', kind, tmdbId] as const,
   wanted: ['wanted'] as const,

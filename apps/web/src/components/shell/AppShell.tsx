@@ -23,6 +23,16 @@ const TABS = [
   { to: '/settings', label: 'Profile', icon: User },
 ] as const;
 
+/**
+ * Joined libraries: a friend's title opened from your own grid is a visit, so the bar stays
+ * yours (your Home, your libraries). Separate: the bar follows the friend's server you're on.
+ */
+function useOwnNav(): boolean {
+  const prefs = usePrefs();
+  const scope = useRouterState({ select: (st) => scopeFromPath(st.location.pathname) });
+  return prefs.joinedLibraries && scope !== null;
+}
+
 function useActive() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const tab = useRouterState({ select: (s) => (s.location.search as { tab?: string }).tab });
@@ -64,7 +74,9 @@ export function AppShell() {
 /** Mobile/tablet floating tab bar (hidden ≥1024px). */
 function TabBar() {
   const isActive = useActive();
-  const libraries = useLibraries();
+  const own = useOwnNav();
+  const libraries = useLibraries(true, { local: own });
+  const NavLink = own ? Link : ScopedLink;
   // The library on screen, else the last one viewed on this device (the page stores it after render).
   const path = useRouterState({ select: (s) => s.location.pathname });
   const onScreen = /^\/library\/(\d+)/.exec(path)?.[1];
@@ -93,13 +105,13 @@ function TabBar() {
             <li key={t.to} className="flex flex-1">
               {t.to === '/library' ? (
                 firstLib ? (
-                  <ScopedLink to="/library/$id" params={{ id: String(firstLib.id) }} className={cls} aria-current={active ? 'page' : undefined}>
+                  <NavLink to="/library/$id" params={{ id: String(firstLib.id) }} className={cls} aria-current={active ? 'page' : undefined}>
                     {inner}
-                  </ScopedLink>
+                  </NavLink>
                 ) : (
-                  <ScopedLink to="/library" className={cls} aria-current={active ? 'page' : undefined}>
+                  <NavLink to="/library" className={cls} aria-current={active ? 'page' : undefined}>
                     {inner}
-                  </ScopedLink>
+                  </NavLink>
                 )
               ) : t.to === '/lists' ? (
                 // Watchlist and Playlists share one tab; the page has its own switch between them.
@@ -122,13 +134,15 @@ function TabBar() {
 /** Desktop top nav (≥1024px): links, inline search, profile menu. */
 function TopNav() {
   const isActive = useActive();
-  const libraries = useLibraries();
   const me = useMe();
   // "Separate" friends' libraries: each friend's server gets its own place in the bar.
   const prefs = usePrefs();
   const friends = useFriendServers();
   const scope = useRouterState({ select: (st) => scopeFromPath(st.location.pathname) });
   const friendServers = prefs.joinedLibraries ? [] : (friends.data ?? []);
+  const own = useOwnNav();
+  const libraries = useLibraries(true, { local: own });
+  const NavLink = own ? Link : ScopedLink;
   const navigate = useScopedNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [q, setQ] = useState('');
@@ -186,15 +200,15 @@ function TopNav() {
         scrolled ? 'glass border-b border-line-1' : 'bg-gradient-to-b from-bg-0/80 to-transparent',
       )}
     >
-      <ScopedLink to="/" aria-label="opex home" className="flex items-center gap-2 rounded-md">
+      <NavLink to="/" aria-label="opex home" className="flex items-center gap-2 rounded-md">
         <Logo />
-      </ScopedLink>
+      </NavLink>
       <nav aria-label="Primary" className="flex items-center gap-1">
-        <ScopedLink to="/" className={linkCls(isActive('/', true))} aria-current={isActive('/', true) ? 'page' : undefined}>
+        <NavLink to="/" className={linkCls(isActive('/', true))} aria-current={isActive('/', true) ? 'page' : undefined} data-testid="nav-home">
           Home
-        </ScopedLink>
+        </NavLink>
         {(libraries.data ?? []).map((l) => (
-          <ScopedLink
+          <NavLink
             key={l.id}
             to="/library/$id"
             params={{ id: String(l.id) }}
@@ -202,7 +216,7 @@ function TopNav() {
             activeProps={{ className: 'text-fg-0 bg-bg-3/70', 'aria-current': 'page' }}
           >
             {l.name}
-          </ScopedLink>
+          </NavLink>
         ))}
         <Link to="/lists" search={{ tab: 'watchlist' }} className={linkCls(isActive('/lists'))} aria-current={isActive('/lists') ? 'page' : undefined}>
           Watchlist

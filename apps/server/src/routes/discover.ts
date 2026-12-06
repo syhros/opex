@@ -3,7 +3,7 @@
  * wanted titles that aren't in a library yet. When a wanted title turns up in a library
  * (same TMDB id), entries link to it.
  */
-import { pickTrailer, ratingAllowed, wantedInputSchema, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
+import { pickTrailer, ratingAllowed, wantedInputSchema, type AnimeDiscoverResponse, type AnimeSearchResult, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ import { adoptWantedTitles } from '../services/watchlist';
 import { normalizeTitleKey } from '../library/parser';
 import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity } from '../metadata/matcher';
 import { getTmdb, tmdbHttpError, type TmdbCredits } from '../metadata/tmdb';
+import { animeIds, discoverAnilist } from '../metadata/anime';
 import { userAccess } from '../dto/queries';
 
 const yearOf = (d: string | null | undefined): number | null => {
@@ -36,6 +37,11 @@ function libraryIds(ctx: Ctx, userId: number, kind: 'movie' | 'show', tmdbIds: n
   const out = new Map<number, number>();
   for (const r of rows) if (r.tmdbId && !out.has(r.tmdbId)) out.set(r.tmdbId, r.id);
   return out;
+}
+
+/** Your wanted titles, as `kind:tmdbId`. */
+function wantedKeys(ctx: Ctx, userId: number): Set<string> {
+  return new Set(ctx.db.select({ kind: wanted.kind, tmdbId: wanted.tmdbId }).from(wanted).where(eq(wanted.userId, userId)).all().map((w) => `${w.kind}:${w.tmdbId}`));
 }
 
 const trailerCaches = new WeakMap<Ctx, Map<string, { at: number; trailer: Trailer }>>();
@@ -86,7 +92,7 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       movie: libraryIds(ctx, user.id, 'movie', list.filter((x) => x.kind === 'movie').map((x) => x.tmdbId)),
       show: libraryIds(ctx, user.id, 'show', list.filter((x) => x.kind === 'show').map((x) => x.tmdbId)),
     };
-    const mine = new Set(ctx.db.select({ kind: wanted.kind, tmdbId: wanted.tmdbId }).from(wanted).where(eq(wanted.userId, user.id)).all().map((w) => `${w.kind}:${w.tmdbId}`));
+    const mine = wantedKeys(ctx, user.id);
     // TMDB also matches alternative titles and overviews ("Dune" → "Anatomy of a Fall"):
     // keep titles that contain the search, unless that leaves almost nothing.
     const key = normalizeTitleKey(q);
@@ -96,6 +102,81 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // results don't carry a rating to check.
     if (userAccess(ctx, user.id).maxAge !== null) shown = relevant.filter((x) => inLib[x.kind].has(x.tmdbId)).slice(0, 12);
     return shown.map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib[x.kind].get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
+  });
+
+  // AniList's answer to the same search, when "Anime from AniList" is on: anime TMDB knows by
+  // another name (romaji titles), tied to TMDB through the anime ID list, plus what the list
+  // can't tie (shown with a link only). Its own request, as AniList is paced to 1 per 2.5 s.
+  app.get('/discover/anime', async (req, reply): Promise<AnimeDiscoverResponse> => {
+    const user = requireUser(req);
+    const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query);
+    // Someone with an age limit gets TMDB's answer only (see above): AniList's carry no rating.
+    if (!ctx.settings.get().animeMetadata || q.length < 3 || userAccess(ctx, user.id).maxAge !== null) return { enabled: false, mapped: [], other: [] };
+    // A search typed past (the page moved on) shouldn't hold the queue.
+    const gone = new AbortController();
+    reply.raw.on('close', () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    });
+    let media;
+    try {
+      media = await discoverAnilist(ctx, q, gone.signal);
+    } catch (err) {
+      if (gone.signal.aborted) return { enabled: true, mapped: [], other: [] };
+      ctx.log.warn({ err: (err as Error).message }, 'AniList search failed');
+      throw new HttpError(502, 'anilist_unreachable', 'AniList isn’t answering right now');
+    }
+    const tmdb = getTmdb(ctx);
+    const toTmdb = new Map((tmdb.hasKey() ? await animeIds(ctx) : []).map((e) => [e.anilistId, e.tmdbTv]));
+    const asAnilist = (m: (typeof media)[number]): AnimeSearchResult | null => {
+      const title = m.title.english || m.title.romaji || m.title.native;
+      if (!title) return null;
+      return {
+        anilistId: m.id,
+        title,
+        altTitle: [m.title.romaji, m.title.english].find((t) => t && t !== title) ?? null,
+        year: m.seasonYear ?? null,
+        format: m.format ?? null,
+        episodes: m.episodes ?? null,
+        posterUrl: m.coverImage?.large ?? null,
+        url: m.siteUrl ?? `https://anilist.co/anime/${m.id}`,
+      };
+    };
+    // Several AniList entries (seasons, films) are often one TMDB show.
+    const byTv = new Map<number, typeof media>();
+    const untied: typeof media = [];
+    for (const m of media) {
+      const tv = toTmdb.get(m.id);
+      if (tv) byTv.set(tv, [...(byTv.get(tv) ?? []), m]);
+      else untied.push(m);
+    }
+    // The first few shows; one TMDB can't describe goes back to being an AniList result.
+    const tvIds = [...byTv.keys()];
+    const found = await Promise.all(tvIds.slice(0, 5).map((id) => tmdb.tv(id).catch(() => null)));
+    const shows = found.filter((t) => t !== null);
+    tvIds.forEach((id, i) => {
+      if (i >= 5 || found[i] === null) untied.push(byTv.get(id)![0]!);
+    });
+    const order = new Map(media.map((m, i) => [m.id, i]));
+    const other = untied
+      .sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+      .map(asAnilist)
+      .filter((x) => x !== null);
+    const inLib = libraryIds(ctx, user.id, 'show', shows.map((t) => t.id));
+    const mine = wantedKeys(ctx, user.id);
+    const mapped: DiscoverResult[] = shows.map((t) => ({
+      kind: 'show',
+      tmdbId: t.id,
+      title: t.name,
+      year: yearOf(t.first_air_date),
+      overview: t.overview || null,
+      posterPath: t.poster_path ?? null,
+      posterUrl: t.poster_path ? tmdb.imageUrl(t.poster_path, 'w342') : null,
+      rating: t.vote_average ? Math.round(t.vote_average * 10) / 10 : null,
+      inLibraryItemId: inLib.get(t.id) ?? null,
+      wanted: mine.has(`show:${t.id}`),
+      via: 'anilist',
+    }));
+    return { enabled: true, mapped, other: other.slice(0, 8) };
   });
 
   // A film's trailer (Watch trailer on its page). Kept a day: trailers rarely change.

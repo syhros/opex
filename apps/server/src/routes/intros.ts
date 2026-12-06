@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { HttpError, requireAdmin } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, mediaFiles, type MarkerSource } from '../db/schema';
-import { redetectShow } from '../library/intro';
+import { NEEDS_READ_SQL, redetectShow } from '../library/intro';
 import { findTemplate, templateFrom } from '../library/printMatch';
 import { loadPrints, partSpan } from '../library/prints';
 
@@ -85,7 +85,16 @@ export async function introRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
       )
       .all() as IntroShowsResponse['shows'];
     const queued = (ctx.db.$client.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE type = 'intro' AND status IN ('queued', 'running')`).get() as { n: number }).n;
-    return { shows: shows.map((s) => ({ ...s, intro: s.intro ?? 0, credits: s.credits ?? 0, notFound: s.notFound ?? 0, manual: s.manual ?? 0 })), queued };
+    // Episodes still to be read (new ones, and those not settled before prints existed).
+    const toRead = (
+      ctx.db.$client
+        .prepare(
+          `SELECT COUNT(*) AS n FROM media_files f JOIN items e ON e.id = f.item_id
+            WHERE e.kind = 'episode' AND f.missing_since IS NULL AND f.probe_state = 'done' AND ${NEEDS_READ_SQL}`,
+        )
+        .get() as { n: number }
+    ).n;
+    return { shows: shows.map((s) => ({ ...s, intro: s.intro ?? 0, credits: s.credits ?? 0, notFound: s.notFound ?? 0, manual: s.manual ?? 0 })), queued, toRead };
   });
 
   app.get('/admin/intros/:showId', async (req): Promise<IntroShowResponse> => {
@@ -194,7 +203,8 @@ export async function introRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
   app.post('/admin/intros/:showId/recheck', async (req): Promise<{ queued: number }> => {
     requireAdmin(req);
     const { showId } = z.object({ showId: z.coerce.number().int().positive() }).parse(req.params);
-    // Episodes already read are re-decided now; seasons with unread episodes get a job.
+    // Episodes already read are re-decided now; seasons with unread episodes get a job that
+    // reads every episode of the season, settled ones included.
     redetectShow(ctx, showId);
     const seasons = ctx.db.$client
       .prepare(
@@ -203,7 +213,7 @@ export async function introRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
             AND NOT EXISTS (SELECT 1 FROM episode_prints p WHERE p.file_id = f.id AND p.part = 'head')`,
       )
       .all(showId) as { id: number }[];
-    for (const s of seasons) ctx.jobs.enqueue('intro', { seasonId: s.id }, { dedupeKey: `intro:${s.id}`, priority: -4 });
+    for (const s of seasons) ctx.jobs.enqueue('intro', { seasonId: s.id, all: true }, { dedupeKey: `intro:${s.id}:all`, priority: -4 });
     return { queued: seasons.length };
   });
 }

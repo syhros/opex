@@ -8,14 +8,15 @@
  * friend's server. A friend who can't be reached simply drops out of the list for now.
  */
 import { eq } from 'drizzle-orm';
-import type { ItemSummary, LibraryItemsQuery, LibraryItemsResponse } from '@opex/shared';
+import type { HomeResponse, HomeRow, HomeRowKind, ItemSummary, LibraryItemsQuery, LibraryItemsResponse } from '@opex/shared';
 import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { libraries, remoteServers, type RemoteServer } from '../db/schema';
 import { noteRemoteResult } from '../federation/service';
 import { fetchForRemote } from '../federation/remoteFetch';
-import { listLibraryItems } from './browse';
+import { getHome, listLibraryItems } from './browse';
+import { fetchRemoteJson, markRemoteWatchlist } from './remoteWatchlist';
 
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const CACHE_MS = 60_000;
@@ -144,6 +145,7 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
     ),
   );
   const ok = fetched.filter((f): f is NonNullable<typeof f> => !!f);
+  for (const r of remotes) markRemoteWatchlist(ctx, user.id, r.id, ok.flatMap((f) => f.items).filter((i) => i.remote?.serverId === r.id));
   const merged = mergeJoined(
     local.items,
     ok.flatMap((f) => f.items),
@@ -163,4 +165,94 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
     decades: [...new Set([...local.decades, ...ok.flatMap((f) => f.decades)])].sort((a, b) => a - b),
     letters,
   };
+}
+
+// ── Joined Home ──────────────────────────────────────────────────────────
+
+const homeCache = new Map<string, { at: number; home: HomeResponse }>();
+const HOME_ROW_LIMIT = 20;
+const HOME_HERO = 5;
+/** Rows that take friends' titles too; the rest (watchlist, playlists, picks) are yours alone. */
+const SHARED_ROWS: HomeRowKind[] = ['continue', 'recent-movies', 'recent-episodes'];
+
+async function remoteHome(user: AuthUser, remote: RemoteServer, fetchImpl: Fetcher): Promise<HomeResponse> {
+  const key = `${user.id}:${remote.id}`;
+  const hit = homeCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.home;
+  const home = await fetchRemoteJson<HomeResponse>(remote, user, '/api/home', fetchImpl, 6_000);
+  homeCache.set(key, { at: Date.now(), home });
+  return home;
+}
+
+/** Forget cached friends' Homes for someone (after they change progress there). */
+export function forgetJoinedHome(userId: number): void {
+  for (const k of homeCache.keys()) if (k.startsWith(`${userId}:`)) homeCache.delete(k);
+}
+
+const tagged = (items: ItemSummary[], r: RemoteServer) => items.map((i) => ({ ...i, remote: { serverId: r.id, serverName: r.name } }));
+const byDesc = (key: (i: ItemSummary) => string | null | undefined) => (a: ItemSummary, b: ItemSummary) => (key(b) ?? '').localeCompare(key(a) ?? '');
+
+/**
+ * Your Home with friends' titles in it: their Continue Watching (your progress on their server)
+ * and Recently Added rows mixed into yours by date, and some of their featured titles in the
+ * hero. A title you have yourself shows once, as yours.
+ */
+export function mergeHomes(local: HomeResponse, friends: { remote: RemoteServer; home: HomeResponse }[]): HomeResponse {
+  if (!friends.length) return local;
+  // Titles here (a friend's on your Watchlist row is still theirs).
+  const mine = new Set([...local.hero, ...local.rows.flatMap((r) => r.items)].filter((i) => !i.remote && (i.kind === 'movie' || i.kind === 'show')).map(identity));
+  const theirs = (i: ItemSummary) => !((i.kind === 'movie' || i.kind === 'show') && mine.has(identity(i)));
+  const rowsOut: HomeRow[] = [];
+  for (const kind of SHARED_ROWS) {
+    const own = local.rows.find((r) => r.kind === kind);
+    const others = friends.flatMap((f) => {
+      const row = f.home.rows.find((r) => r.kind === kind);
+      return row ? tagged(row.items, f.remote).filter(theirs) : [];
+    });
+    if (!own && !others.length) continue;
+    const template = own ?? friends.map((f) => f.home.rows.find((r) => r.kind === kind)).find((r) => !!r)!;
+    const sort = kind === 'continue' ? byDesc((i) => i.state?.lastPlayedAt) : byDesc((i) => i.addedAt);
+    const seen = new Set<string>();
+    const items = [...(own?.items ?? []), ...others]
+      .sort(sort)
+      .filter((i) => {
+        // The same film from two friends shows once.
+        if (i.kind !== 'movie') return true;
+        const k = identity(i);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .slice(0, HOME_ROW_LIMIT);
+    rowsOut.push({ ...template, items, href: own?.href });
+  }
+  for (const r of local.rows) if (!SHARED_ROWS.includes(r.kind)) rowsOut.push(r);
+  // Hero: yours and theirs taking turns.
+  const pools = [local.hero, ...friends.map((f) => tagged(f.home.hero, f.remote).filter(theirs))];
+  const hero: ItemSummary[] = [];
+  for (let i = 0; hero.length < HOME_HERO && pools.some((p) => i < p.length); i++) {
+    for (const p of pools) if (p[i] && hero.length < HOME_HERO) hero.push(p[i]!);
+  }
+  return { hero, rows: rowsOut };
+}
+
+export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher = fetch): Promise<HomeResponse> {
+  const local = getHome(ctx, user.id);
+  const remotes = ctx.db.select().from(remoteServers).all();
+  const friends = (
+    await Promise.all(
+      remotes.map(async (remote) => {
+        try {
+          const home = await remoteHome(user, remote, fetchImpl);
+          noteRemoteResult(ctx, remote.id, null);
+          return { remote, home: markRemoteWatchlist(ctx, user.id, remote.id, structuredClone(home)) };
+        } catch (err) {
+          ctx.log.warn({ server: remote.name, err: (err as Error).message }, 'friend left out of the joined Home');
+          noteRemoteResult(ctx, remote.id, `Unreachable: ${(err as Error).message}`);
+          return null;
+        }
+      }),
+    )
+  ).filter((f): f is NonNullable<typeof f> => !!f);
+  return mergeHomes(local, friends);
 }

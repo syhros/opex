@@ -33,6 +33,13 @@ const SOURCE_LABEL: Record<MarkerSource, string> = {
 
 type Filter = 'all' | 'missing' | 'unchecked' | 'manual';
 
+/** " 1,234 left to read, catching up after the update (12 seasons queued)." — or nothing when caught up. */
+function introBacklog(toRead: number, unchecked: number, queued: number): string {
+  if (!toRead) return '';
+  const what = toRead > unchecked ? 'left to read, catching up after the update' : 'not checked yet';
+  return ` ${toRead.toLocaleString()} ${what}${queued ? ` (${plural(queued, 'season')} queued)` : ''}.`;
+}
+
 const hasIntro = (e: IntroEpisode) => !!e.intro && e.intro.end > e.intro.start;
 const hasCredits = (e: IntroEpisode) => !!e.credits && e.credits.start < e.durationS - 1;
 
@@ -72,7 +79,7 @@ function ShowList({ onOpen }: { onOpen: (id: number) => void }) {
       title="Intros & credits"
       description={
         q.data
-          ? `${totals.intro.toLocaleString()} of ${plural(totals.episodes, 'episode')} have an intro.${totals.unchecked ? ` ${totals.unchecked.toLocaleString()} not checked yet${q.data.queued ? ` (${plural(q.data.queued, 'season')} queued)` : ''}.` : ''} Open a series to see each episode, preview it and set it by hand.`
+          ? `${totals.intro.toLocaleString()} of ${plural(totals.episodes, 'episode')} have an intro.${introBacklog(q.data.toRead, totals.unchecked, q.data.queued)} Open a series to see each episode, preview it and set it by hand.`
           : 'Which episodes have their intro and end credits found.'
       }
       bare

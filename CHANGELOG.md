@@ -4,6 +4,28 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Added
+- Friends' titles in joined libraries get the same hover actions and menus as yours. **Mark as
+  watched** is saved on the friend's server, where the title plays. **Add to Watchlist** keeps it on
+  your own Watchlist (with the friend's name on it), even while their server is offline. Their info
+  pages have the Watchlist button too.
+- With joined libraries, Home mixes in your friends' titles: their Continue Watching (your progress on
+  their server) and Recently added rows, in date order, plus some of their featured titles at the top.
+  A title you have yourself shows once, as yours.
+- Search lists anime from [AniList](https://anilist.co) next to TMDB's "Not in your library" results
+  (when Anime from AniList is on). Shows TMDB knows by another name, such as their romaji title, can
+  be added to your Watchlist as usual. Ones that can't be tied to TMDB link to AniList.
+
+### Changed
+- After an update, intro detection reads only the episodes still missing an intro or credits, not
+  every episode again. Episodes with markers from chapters or set by hand are left alone. The Intros
+  page shows how many are left, and **Check again** on a series still reads all of it.
+
+### Fixed
+- On a friend's server (not joined), Home, Films and TV in the top bar stay on their server, and the
+  "You're viewing" bar shows on their Home too. With joined libraries, Home and your libraries in the
+  top bar always go to your own.
+
 ## [1.0.7]
 
 ### Added

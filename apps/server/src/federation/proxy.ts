@@ -12,6 +12,8 @@ import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { fetchForRemote } from './remoteFetch';
 import { getRemote, noteRemoteResult } from './service';
+import { markRemoteWatchlist } from '../services/remoteWatchlist';
+import { forgetJoinedHome } from '../services/joined';
 
 /**
  * What a linked server's people may do on this server: browse, play, keep their place, and
@@ -106,6 +108,8 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
       throw new HttpError(502, 'friend_unreachable', `${remote.name} isn’t reachable right now`);
     }
     noteRemoteResult(ctx, serverId, res.status === 401 || res.status === 403 ? 'Your access was removed by their server' : null);
+    // Progress, watched or Continue Watching changed there: the joined Home asks again.
+    if (user && req.method !== 'GET' && req.method !== 'HEAD') forgetJoinedHome(user.id);
 
     reply.status(res.status);
     for (const h of PASS_RESPONSE) {
@@ -116,8 +120,10 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
     if (res.headers.get('content-encoding')) reply.removeHeader('content-length');
     const type = res.headers.get('content-type') ?? '';
     if (type.startsWith('application/json')) {
-      const json = (await res.json().catch(() => null)) as unknown;
+      let json = (await res.json().catch(() => null)) as unknown;
       reply.removeHeader('content-length');
+      // Whether their titles are on your watchlist is kept here, not on their server.
+      if (user && res.ok && req.method === 'GET') json = markRemoteWatchlist(ctx, user.id, serverId, json);
       return reply.send(rewriteUrls(json, `/api/remote/${serverId}`));
     }
     if (!res.body) return reply.send();

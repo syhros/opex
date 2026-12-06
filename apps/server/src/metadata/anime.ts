@@ -137,7 +137,7 @@ const SEARCH = `query ($q: String) {
 let gapMs = 2500;
 let nextAt = 0;
 let queue: Promise<unknown> = Promise.resolve();
-const cache = new Map<string, { at: number; media: AnilistMedia[] }>();
+const cache = new Map<string, { at: number; media: unknown[] }>();
 const CACHE_MS = 24 * 3600_000;
 
 /** Tests: no wait between requests. */
@@ -154,38 +154,63 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('aborted'))), { once: true });
   });
 
-async function post(ctx: Ctx, q: string, signal?: AbortSignal, retried = false): Promise<AnilistMedia[]> {
+async function post<T>(ctx: Ctx, query: string, variables: Record<string, unknown>, signal?: AbortSignal, retried = false): Promise<T | null> {
   await sleep(nextAt - Date.now(), signal);
   nextAt = Date.now() + gapMs;
   const res = await fetch(ctx.config.anilistApiBase, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ query: SEARCH, variables: { q } }),
-    signal: signal ?? AbortSignal.timeout(20_000),
+    body: JSON.stringify({ query, variables }),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
   });
   if (res.status === 429 && !retried) {
     // Over the limit: AniList says how long the timeout lasts (a minute at most).
     const ra = res.headers.get('retry-after');
     const wait = Math.min(ra !== null && Number.isFinite(Number(ra)) ? Number(ra) : 60, 90) * 1000;
     nextAt = Date.now() + wait;
-    return post(ctx, q, signal, true);
+    return post<T>(ctx, query, variables, signal, true);
   }
   if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
-  const body = (await res.json()) as { data?: { Page?: { media?: AnilistMedia[] } } };
-  return body.data?.Page?.media ?? [];
+  const body = (await res.json()) as { data?: T };
+  return body.data ?? null;
 }
 
-/** Search AniList for anime by title, one request at a time, cached for a day. */
-export function searchAnilist(ctx: Ctx, title: string, signal?: AbortSignal): Promise<AnilistMedia[]> {
-  const key = title.trim().toLowerCase();
+/** One AniList search at a time (paced), each answer cached for a day. */
+function pagedSearch<M>(ctx: Ctx, key: string, query: string, q: string, signal?: AbortSignal): Promise<M[]> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.media);
-  const run = queue.then(() => post(ctx, title, signal));
+  if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.media as M[]);
+  const run = queue.then(async () => (await post<{ Page?: { media?: M[] } }>(ctx, query, { q }, signal))?.Page?.media ?? []);
   queue = run.catch(() => undefined);
   return run.then((media) => {
-    cache.set(key, { at: Date.now(), media });
+    cache.set(key, { at: Date.now(), media: media as unknown[] });
     return media;
   });
+}
+
+/** Search AniList for anime by title (matching a show TMDB couldn't find). */
+export function searchAnilist(ctx: Ctx, title: string, signal?: AbortSignal): Promise<AnilistMedia[]> {
+  return pagedSearch<AnilistMedia>(ctx, `m:${title.trim().toLowerCase()}`, SEARCH, title, signal);
+}
+
+export interface AnilistCard extends AnilistMedia {
+  coverImage: { large: string | null } | null;
+  siteUrl: string | null;
+}
+
+const DISCOVER = `query ($q: String) {
+  Page(perPage: 12) {
+    media(search: $q, type: ANIME, isAdult: false, sort: SEARCH_MATCH) {
+      id format episodes seasonYear title { romaji english native } synonyms coverImage { large } siteUrl
+    }
+  }
+}`;
+
+/** Where AniList's cover images come from (allowed by the pages' Content-Security-Policy). */
+export const ANILIST_IMAGE_ORIGIN = 'https://s4.anilist.co';
+
+/** Search AniList for the Search page (titles not in your library), never adult entries. */
+export function discoverAnilist(ctx: Ctx, q: string, signal?: AbortSignal): Promise<AnilistCard[]> {
+  return pagedSearch<AnilistCard>(ctx, `d:${q.trim().toLowerCase()}`, DISCOVER, q, signal);
 }
 
 /** Every name AniList knows a title by. */

@@ -15,6 +15,7 @@ import { HomeUpdateCard } from '@/components/Updates';
 import { EmptyState, ErrorState } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
 import { Hero, HeroSkeleton } from './Hero';
+import { titleKey } from '@/components/media/ItemScope';
 
 export function HomePage() {
   useDocumentTitle('Home');
@@ -93,7 +94,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
       }
     >
       {row.items.map((item) => (
-        <RowItem key={item.id} layout={layout}>
+        <RowItem key={titleKey(item)} layout={layout}>
           {layout === 'landscape' ? <LandscapeCard item={item} /> : <PosterCard item={item} noRating={row.kind === 'recent-movies'} />}
         </RowItem>
       ))}
@@ -127,7 +128,7 @@ function ContinueRow({ row }: { row: HomeRow }) {
       }
     >
       {row.items.map((item, i) => (
-        <RowItem key={item.id} layout="landscape">
+        <RowItem key={titleKey(item)} layout="landscape">
           <LandscapeCard item={item} play splash onRemove={() => onRemove(item)} priority={i < 2} />
         </RowItem>
       ))}
@@ -137,9 +138,10 @@ function ContinueRow({ row }: { row: HomeRow }) {
 
 /** Recently added episodes, one card per show (the server may pre-group via newEpisodeCount). */
 export function groupEpisodesByShow(items: ItemSummary[]): { item: ItemSummary; count: number }[] {
-  const groups = new Map<number | string, { item: ItemSummary; count: number }>();
+  const groups = new Map<string, { item: ItemSummary; count: number }>();
   for (const it of items) {
-    const key = it.showId ?? `i${it.id}`;
+    // A friend's show (joined Home) is apart from a show of the same id here.
+    const key = `${it.remote?.serverId ?? ''}:${it.showId ?? `i${it.id}`}`;
     const g = groups.get(key);
     const n = it.newEpisodeCount ?? 1;
     if (g) g.count += n;
@@ -153,7 +155,7 @@ function RecentEpisodesRow({ row }: { row: HomeRow }) {
   return (
     <Row title={row.title} testId="home-row-recent-episodes" layout="landscape" inset="gutter">
       {groups.map(({ item, count }) => (
-        <RowItem key={item.showId ?? item.id} layout="landscape">
+        <RowItem key={titleKey(item, item.showId ?? item.id)} layout="landscape">
           <LandscapeCard
             item={item.showId ? { ...item, kind: 'season', id: item.id } : item}
             title={item.showTitle ?? item.title}

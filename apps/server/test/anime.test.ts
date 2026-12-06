@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import type { ItemDetail } from '@opex/shared';
+import type { AnimeDiscoverResponse, ItemDetail } from '@opex/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../src/context';
@@ -116,6 +116,11 @@ const MEDIA = [
   { id: 6001, format: 'TV', episodes: 12, seasonYear: 2022, title: { romaji: 'Kaen no Ken', english: 'Ember Blade', native: null }, synonyms: [] },
   { id: 6002, format: 'TV', episodes: 12, seasonYear: 2023, title: { romaji: 'Kaen no Ken 2nd Season Part 2', english: null, native: null }, synonyms: [] },
 ];
+/** Only the Search page's AniList search (it asks for covers) also finds these, which the ID list doesn't know. */
+const SEARCH_ONLY = [
+  { id: 8001, format: 'MOVIE', episodes: 1, seasonYear: 2024, title: { romaji: 'Kaen no Ken Gekijouban', english: 'Ember Blade: The Movie', native: null }, synonyms: [] },
+  { id: 8002, format: 'OVA', episodes: 2, seasonYear: 2021, title: { romaji: 'Hoshi no Tabibito OVA', english: null, native: null }, synonyms: [] },
+].map((m) => ({ ...m, coverImage: { large: `https://s4.anilist.co/file/${m.id}.jpg` }, siteUrl: `https://anilist.co/anime/${m.id}` }));
 const ID_LIST = [
   { type: 'TV', anilist_id: 5001, themoviedb_id: { tv: 910003 }, season: { tmdb: 1 } },
   { type: 'TV', anilist_id: 5002, themoviedb_id: { tv: 910003 }, season: { tmdb: 2 } },
@@ -123,6 +128,8 @@ const ID_LIST = [
   { type: 'TV', anilist_id: 7002, themoviedb_id: { tv: 910004 }, season: { tmdb: 1 }, episode_offset: { tmdb: 12 } },
   { type: 'TV', anilist_id: 6001, themoviedb_id: { tv: 910005 }, season: { tmdb: 1 } },
   { type: 'TV', anilist_id: 6002, themoviedb_id: { tv: 910005 }, season: { tmdb: 2 }, episode_offset: { tmdb: 12 } },
+  // A TMDB show the fake TMDB doesn't have.
+  { type: 'OVA', anilist_id: 8002, themoviedb_id: { tv: 919999 }, season: { tmdb: 0 } },
 ];
 
 interface FakeAnime {
@@ -148,10 +155,12 @@ async function startFakeAnime(): Promise<FakeAnime> {
           state.rateLimitNext--;
           return send(429, { data: null, errors: [{ message: 'Too Many Requests.', status: 429 }] }, { 'retry-after': '0' });
         }
-        const q = (JSON.parse(body) as { variables: { q: string } }).variables.q;
+        const { query, variables } = JSON.parse(body) as { query: string; variables: { q: string } };
+        const q = variables.q;
         state.searches.push(q);
         const words = q.toLowerCase().split(/\s+/);
-        const media = MEDIA.filter((m) => words.some((w) => w.length > 2 && JSON.stringify(m.title).toLowerCase().includes(w)));
+        const pool = query.includes('coverImage') ? [...MEDIA, ...SEARCH_ONLY] : MEDIA;
+        const media = pool.filter((m) => words.some((w) => w.length > 2 && JSON.stringify(m.title).toLowerCase().includes(w)));
         return send(200, { data: { Page: { media } } });
       }
       send(404, {});
@@ -272,5 +281,42 @@ describe('anime: scan to TMDB numbers', () => {
     await waitIdle(env.ctx);
     // Already moved episodes stay where TMDB has them.
     expect(episodesOf(910003).eps).toEqual(['S1E2 matched', 'S1E5 matched', 'S2E3 matched']);
+  });
+
+  it('searches AniList for the Search page: shows the ID list ties to TMDB, and the rest with a link', async () => {
+    const search = (q: string) => env.app.inject({ method: 'GET', url: `/api/discover/anime?q=${encodeURIComponent(q)}`, headers: { cookie: env.cookie } });
+    const res = await search('Kaen no Ken');
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json<AnimeDiscoverResponse>();
+    expect(body.enabled).toBe(true);
+    // Both AniList seasons are one TMDB show, which you have.
+    expect(body.mapped.map((m) => [m.tmdbId, m.via, m.inLibraryItemId !== null])).toEqual([[910005, 'anilist', true]]);
+    expect(body.other).toEqual([
+      expect.objectContaining({ anilistId: 8001, title: 'Ember Blade: The Movie', altTitle: 'Kaen no Ken Gekijouban', format: 'MOVIE', posterUrl: 'https://s4.anilist.co/file/8001.jpg', url: 'https://anilist.co/anime/8001' }),
+    ]);
+    // Asked once: the answer is kept.
+    const asked = anime.searches.length;
+    expect((await search('kaen no ken')).statusCode).toBe(200);
+    expect(anime.searches.length).toBe(asked);
+  });
+
+  it('lists a show TMDB can’t describe as an AniList result instead', async () => {
+    const res = await env.app.inject({ method: 'GET', url: '/api/discover/anime?q=Hoshi%20no%20Tabibito', headers: { cookie: env.cookie } });
+    const body = res.json<AnimeDiscoverResponse>();
+    expect(body.mapped.map((m) => m.tmdbId)).toEqual([910003]);
+    expect(body.other.map((o) => o.anilistId)).toEqual([8002]);
+  });
+
+  it('leaves AniList out of search when "Anime from AniList" is off, or the search is short', async () => {
+    const search = (q: string) => env.app.inject({ method: 'GET', url: `/api/discover/anime?q=${encodeURIComponent(q)}`, headers: { cookie: env.cookie } });
+    expect((await search('Ka')).json<AnimeDiscoverResponse>()).toEqual({ enabled: false, mapped: [], other: [] });
+    env.ctx.settings.update({ animeMetadata: false });
+    try {
+      const asked = anime.searches.length;
+      expect((await search('Hoshi no Tabibito')).json<AnimeDiscoverResponse>().enabled).toBe(false);
+      expect(anime.searches.length).toBe(asked);
+    } finally {
+      env.ctx.settings.update({ animeMetadata: true });
+    }
   });
 });

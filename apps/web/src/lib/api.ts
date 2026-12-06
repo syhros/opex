@@ -38,6 +38,8 @@ export interface RequestOptions {
   /** Don't trigger the global 401 handler (auth probes). */
   silent401?: boolean;
   headers?: Record<string, string>;
+  /** Which server to ask, overriding the page's (null: this server, even on a friend's pages). */
+  scope?: number | null;
 }
 
 let onUnauthorized: (() => void) | null = null;
@@ -45,9 +47,9 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
 }
 
-export function buildUrl(path: string, query?: Query): string {
+export function buildUrl(path: string, query?: Query, scope: number | null = currentScope()): string {
   // On a friend's server's pages (/s/<id>/…) library calls go through this server's proxy.
-  const url = scopedApiPath(path.startsWith('/') ? path : `/api/${path}`, currentScope());
+  const url = scopedApiPath(path.startsWith('/') ? path : `/api/${path}`, scope);
   if (!query) return url;
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) {
@@ -69,7 +71,7 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   }
   let res: Response;
   try {
-    res = await fetch(buildUrl(path, opts.query), {
+    res = await fetch(buildUrl(path, opts.query, opts.scope === undefined ? currentScope() : opts.scope), {
       method,
       headers,
       body,

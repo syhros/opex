@@ -6,17 +6,21 @@ import { Bookmark, BookmarkCheck, Check, CircleCheck, ListPlus, Play, Trash2, Tv
 import type { ItemSummary } from '@opex/shared';
 import type { ReactNode } from 'react';
 import { useToggleWatchlist } from '@/queries/lists';
-import { useSetWatched } from '@/queries/items';
+import { itemServer, useSetWatched } from '@/queries/items';
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger } from '@/components/ui/Menu';
 import { toast } from '@/lib/toast';
 import { openAddToPlaylist } from './addToPlaylist';
 import { useScopedNavigate } from '@/components/ScopedLink';
-import { currentScope } from '@/lib/serverScope';
 import { isInProgress } from '@/lib/format';
 
-/** Watchlist and playlists are this server's own: not offered on a friend's server's pages. */
+/** Films and shows, yours or a friend's (your watchlist keeps friends' titles too). */
 export function canWatchlist(item: ItemSummary) {
-  return (item.kind === 'movie' || item.kind === 'show') && currentScope() === null;
+  return item.kind === 'movie' || item.kind === 'show';
+}
+
+/** Playlists hold this server's titles only. */
+export function canPlaylist(item: ItemSummary) {
+  return itemServer(item) === null;
 }
 
 export function useItemActions(item: ItemSummary) {
@@ -28,7 +32,7 @@ export function useItemActions(item: ItemSummary) {
     toggleWatchlist: () => {
       const add = !item.inWatchlist;
       watchlist.mutate(
-        { itemId: item.id, add },
+        { itemId: item.id, add, server: itemServer(item) },
         {
           onError: () => toast({ title: 'Couldn’t update your watchlist', variant: 'error' }),
         },
@@ -39,14 +43,14 @@ export function useItemActions(item: ItemSummary) {
     toggleWatched: () => {
       const next = !item.state?.watched;
       watched.mutate(
-        { itemId: item.id, watched: next },
+        { itemId: item.id, watched: next, server: itemServer(item) },
         { onError: () => toast({ title: 'Couldn’t update watched state', variant: 'error' }) },
       );
     },
     /** Partly watched: back to the start without marking it watched first. */
     markUnwatched: () =>
       watched.mutate(
-        { itemId: item.id, watched: false },
+        { itemId: item.id, watched: false, server: itemServer(item) },
         { onError: () => toast({ title: 'Couldn’t update watched state', variant: 'error' }) },
       ),
     goToShow: item.showId
@@ -87,7 +91,7 @@ export function ItemContextMenu({
             {item.inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
           </ContextItem>
         ) : null}
-        {currentScope() === null ? (
+        {canPlaylist(item) ? (
           <ContextItem icon={<ListPlus />} onSelect={a.addToPlaylist}>
             Add to playlist…
           </ContextItem>
@@ -139,7 +143,7 @@ export function QuickActions({ item }: { item: ItemSummary }) {
           {item.inWatchlist ? <BookmarkCheck className="fill-current" /> : <Bookmark />}
         </button>
       ) : null}
-      {currentScope() === null ? (
+      {canPlaylist(item) ? (
         <button type="button" className={btn} aria-label="Add to playlist" title="Add to playlist" onClick={stop(a.addToPlaylist)}>
           <ListPlus />
         </button>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DiscoverResult, TmdbTitle, WantedEntry, WantedInput } from '@opex/shared';
+import type { AnimeDiscoverResponse, DiscoverResult, TmdbTitle, WantedEntry, WantedInput } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 
@@ -10,6 +10,20 @@ export function useDiscover(q: string, enabled: boolean) {
     queryFn: async () => asArray<DiscoverResult>(await api.get<unknown>('/api/discover/search', { query: { q } })),
     enabled: enabled && q.length >= 2,
     staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * AniList's answer to the same search (only when "Anime from AniList" is on: the server says
+ * `enabled: false` otherwise). Slower than TMDB's, as AniList is asked at most every 2.5 s.
+ */
+export function useAnimeDiscover(q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.discoverAnime(q),
+    queryFn: ({ signal }) => api.get<AnimeDiscoverResponse>('/api/discover/anime', { query: { q }, signal }),
+    enabled: enabled && q.length >= 3,
+    staleTime: 10 * 60_000,
     retry: false,
   });
 }
@@ -26,8 +40,10 @@ export function useToggleWanted() {
       add ? api.put<unknown>('/api/wanted', input) : api.del<unknown>(`/api/wanted/${input.kind}/${input.tmdbId}`),
     onMutate: ({ add, input }) => {
       // The 'discover' key holds search result lists and single-title objects (info pages).
-      qc.setQueriesData<DiscoverResult[] | TmdbTitle>({ queryKey: qk.discoverAll }, (data) => {
-        if (Array.isArray(data)) return data.map((r) => (r.kind === input.kind && r.tmdbId === input.tmdbId ? { ...r, wanted: add } : r));
+      const flip = (r: DiscoverResult) => (r.kind === input.kind && r.tmdbId === input.tmdbId ? { ...r, wanted: add } : r);
+      qc.setQueriesData<DiscoverResult[] | TmdbTitle | AnimeDiscoverResponse>({ queryKey: qk.discoverAll }, (data) => {
+        if (Array.isArray(data)) return data.map(flip);
+        if (data && 'mapped' in data) return { ...data, mapped: data.mapped.map(flip) };
         if (data && 'tmdbId' in data && data.kind === input.kind && data.tmdbId === input.tmdbId) return { ...data, wanted: add };
         return data;
       });

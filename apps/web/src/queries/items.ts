@@ -14,14 +14,23 @@ import type {
   SearchResponse,
 } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
-import { patchItemsInCache, watchedPatch, withState } from '@/lib/cachePatch';
+import { patchServerItems, restoreQueries, updateQueries, watchedPatch, withState } from '@/lib/cachePatch';
+import { currentScope } from '@/lib/serverScope';
+import { usePrefs } from '@/queries/auth';
 import { getDeviceId } from '@/lib/device';
 import { qk } from '@/lib/queryKeys';
 
 // ── Reads ────────────────────────────────────────────────────────────────
 
+/** Home. With joined libraries (on your own Home), friends' titles are mixed into its rows. */
 export function useHome() {
-  return useQuery({ queryKey: qk.home, queryFn: () => api.get<HomeResponse>('/api/home') });
+  const joined = usePrefs().joinedLibraries && currentScope() === null;
+  return useQuery({ queryKey: [...qk.home, joined ? 'joined' : 'own'], queryFn: () => api.get<HomeResponse>('/api/home', joined ? { query: { joined: 1 } } : {}) });
+}
+
+/** Which server a title is on: a friend's (joined lists, their pages) or null for this one. */
+export function itemServer(item: Pick<ItemSummary, 'remote'>): number | null {
+  return item.remote?.serverId ?? currentScope();
 }
 
 export function useContinue() {
@@ -71,10 +80,11 @@ export function usePerson(id: number) {
   return useQuery({ queryKey: qk.person(id), queryFn: () => api.get<PersonDetail>(`/api/people/${id}`) });
 }
 
-export function useLibraries(enabled = true) {
+/** The libraries of the server being browsed, or (local) this server's own wherever you are. */
+export function useLibraries(enabled = true, opts: { local?: boolean } = {}) {
   return useQuery({
-    queryKey: qk.libraries,
-    queryFn: async () => asArray<Library>(await api.get<unknown>('/api/libraries')),
+    queryKey: opts.local ? [...qk.libraries, 'local'] : qk.libraries,
+    queryFn: async () => asArray<Library>(await api.get<unknown>('/api/libraries', opts.local ? { scope: null } : {})),
     enabled,
     staleTime: 60_000,
   });
@@ -112,10 +122,11 @@ export function useSearch(q: string, type: string) {
 export function useSetWatched() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ itemId, watched }: { itemId: number; watched: boolean }) =>
-      api.post<unknown>(`/api/items/${itemId}/watched`, { watched }),
-    onMutate: ({ itemId, watched }) => {
-      patchItemsInCache(qc, [itemId], (i) => withState(i, watchedPatch(watched)));
+    // `server`: a friend's title is marked on their server, where its progress lives.
+    mutationFn: ({ itemId, watched, server = currentScope() }: { itemId: number; watched: boolean; server?: number | null }) =>
+      api.post<unknown>(server === null ? `/api/items/${itemId}/watched` : `/api/remote/${server}/items/${itemId}/watched`, { watched }, { scope: null }),
+    onMutate: ({ itemId, watched, server = currentScope() }) => {
+      patchServerItems(qc, server, [itemId], (i) => withState(i, watchedPatch(watched)));
     },
     onSettled: () => {
       for (const key of [qk.continue, qk.home, ['item'], ['episodes'], ['library-items'], qk.watchlistAll, ['playlist']]) {
@@ -125,31 +136,35 @@ export function useSetWatched() {
   });
 }
 
-export function postProgress(input: Omit<ProgressInput, 'deviceId'>, keepalive = false) {
-  return api.post<unknown>('/api/progress', { ...input, deviceId: getDeviceId() }, { keepalive });
+export function postProgress(input: Omit<ProgressInput, 'deviceId'>, keepalive = false, server: number | null = currentScope()) {
+  return api.post<unknown>(server === null ? '/api/progress' : `/api/remote/${server}/progress`, { ...input, deviceId: getDeviceId() }, { keepalive, scope: null });
 }
+
+const sameTitle = (a: ItemSummary, b: ItemSummary) => a.id === b.id && (a.remote?.serverId ?? null) === (b.remote?.serverId ?? null);
 
 /** Remove from Continue Watching (optimistic) — returns the removed item for undo. */
 export function useRemoveFromContinue() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (item: ItemSummary) => api.del<unknown>(`/api/continue/${item.id}`),
+    mutationFn: (item: ItemSummary) => {
+      const server = itemServer(item);
+      return api.del<unknown>(server === null ? `/api/continue/${item.id}` : `/api/remote/${server}/continue/${item.id}`, { scope: null });
+    },
     onMutate: async (item) => {
       await qc.cancelQueries({ queryKey: qk.continue });
       await qc.cancelQueries({ queryKey: qk.home });
-      const prevContinue = qc.getQueryData<ItemSummary[]>(qk.continue);
-      const prevHome = qc.getQueryData<HomeResponse>(qk.home);
-      if (prevContinue) qc.setQueryData<ItemSummary[]>(qk.continue, prevContinue.filter((i) => i.id !== item.id));
-      if (prevHome)
-        qc.setQueryData<HomeResponse>(qk.home, {
-          ...prevHome,
-          rows: prevHome.rows.map((r) => (r.kind === 'continue' ? { ...r, items: r.items.filter((i) => i.id !== item.id) } : r)),
-        });
-      return { prevContinue, prevHome };
+      // This server's Continue Watching and Home (the joined one too), not a friend's own pages.
+      const prev = [
+        ...updateQueries<ItemSummary[]>(qc, null, qk.continue, (list) => list.filter((i) => !sameTitle(i, item))),
+        ...updateQueries<HomeResponse>(qc, null, qk.home, (home) => ({
+          ...home,
+          rows: home.rows.map((r) => (r.kind === 'continue' ? { ...r, items: r.items.filter((i) => !sameTitle(i, item)) } : r)),
+        })),
+      ];
+      return { prev };
     },
     onError: (_e, _item, ctx) => {
-      if (ctx?.prevContinue) qc.setQueryData(qk.continue, ctx.prevContinue);
-      if (ctx?.prevHome) qc.setQueryData(qk.home, ctx.prevHome);
+      if (ctx) restoreQueries(ctx.prev);
     },
   });
 }
@@ -159,7 +174,7 @@ export async function undoRemoveFromContinue(qc: ReturnType<typeof useQueryClien
   const st = item.state;
   try {
     if (st && st.positionS > 0) {
-      await postProgress({ itemId: item.id, positionS: st.positionS, durationS: st.durationS, state: 'paused' });
+      await postProgress({ itemId: item.id, positionS: st.positionS, durationS: st.durationS, state: 'paused' }, false, itemServer(item));
     }
   } finally {
     void qc.invalidateQueries({ queryKey: qk.continue });

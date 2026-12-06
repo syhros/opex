@@ -4,7 +4,7 @@ import { memo, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { useItemDownload } from '@/queries/downloads';
 import { imageUrl } from '@/lib/images';
-import { ItemScopeContext } from '@/lib/itemScope';
+import { ItemScope } from './ItemScope';
 import { continueLabel, episodeCode, isInProgress, plural } from '@/lib/format';
 import { Artwork, TitleFallback } from './Artwork';
 import { CardBadges, NewBadge, ProgressBar, WatchedTick } from './Bits';
@@ -28,12 +28,15 @@ interface PosterCardProps {
 }
 
 /**
- * A friend's title (joined libraries) opens, plays and loads artwork through their server, and
- * has none of this server's actions (watchlist, playlists, mark watched act on this server's ids).
+ * A friend's title (joined libraries) opens, plays and loads artwork through their server. Its
+ * actions go there too (watched), or stay yours (watchlist); playlists aren't offered.
  */
 function CardFrame({ item, children }: { item: ItemSummary; children: ReactNode }) {
-  if (item.remote) return <ItemScopeContext.Provider value={item.remote.serverId}>{children}</ItemScopeContext.Provider>;
-  return <ItemContextMenu item={item}>{children}</ItemContextMenu>;
+  return (
+    <ItemScope item={item}>
+      <ItemContextMenu item={item}>{children}</ItemContextMenu>
+    </ItemScope>
+  );
 }
 
 export const PosterCard = memo(function PosterCard({ item, className, priority, finished, bare, subtitle, noRating }: PosterCardProps) {
@@ -73,7 +76,7 @@ export const PosterCard = memo(function PosterCard({ item, className, priority, 
               <ProgressBar value={item.state!.progress} className="absolute inset-x-2 bottom-2" />
             ) : null}
           </ItemLink>
-          {item.remote ? null : <QuickActions item={item} />}
+          <QuickActions item={item} />
           {finished ? (
             <span className="glass absolute bottom-2 left-2 rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide">
               Finished
@@ -163,7 +166,7 @@ export const LandscapeCard = memo(function LandscapeCard({
       <div className={cn('pointer-events-none absolute inset-0 rounded-md bg-gradient-to-t from-black/60 via-transparent to-transparent', logo && 'bg-gradient-to-tr from-black/75 via-black/10')} />
       {logo ? (
         <img
-          src={imageUrl(logo.id, 480, 'webp')}
+          src={imageUrl(logo.id, 480, 'webp', item.remote ? item.remote.serverId : undefined)}
           alt=""
           loading="lazy"
           decoding="async"
@@ -224,11 +227,13 @@ export const LandscapeCard = memo(function LandscapeCard({
       </div>
     </div>
   );
-  if (onSelect) return body;
+  if (onSelect) return <ItemScope item={item}>{body}</ItemScope>;
   return (
-    <ItemContextMenu item={item} onRemoveFromRow={onRemove}>
-      {body}
-    </ItemContextMenu>
+    <ItemScope item={item}>
+      <ItemContextMenu item={item} onRemoveFromRow={onRemove}>
+        {body}
+      </ItemContextMenu>
+    </ItemScope>
   );
 });
 

@@ -1,11 +1,11 @@
 import { Link, useSearch } from '@tanstack/react-router';
-import { Check, Clock, Download, Plus, Search as SearchIcon, SearchX, X } from 'lucide-react';
-import type { DiscoverResult, ItemSummary, PersonSummary, SearchResponse } from '@opex/shared';
+import { Check, Clock, Download, ExternalLink, Plus, Search as SearchIcon, SearchX, X } from 'lucide-react';
+import type { AnimeSearchResult, DiscoverResult, ItemSummary, PersonSummary, SearchResponse } from '@opex/shared';
 import { useEffect, useRef, useState } from 'react';
 import { itemSubtitle } from '@/lib/format';
 import { useDebounced, useDocumentTitle } from '@/lib/hooks';
 import { useSearch as useSearchQuery } from '@/queries/items';
-import { useDiscover, useToggleWanted } from '@/queries/discover';
+import { useAnimeDiscover, useDiscover, useToggleWanted } from '@/queries/discover';
 import { useClearRecentSearches, useRecentSearches, useRecordSearch } from '@/queries/lists';
 import { Button, IconButton } from '@/components/ui/Button';
 import { TmdbPoster } from '@/components/media/TmdbPoster';
@@ -79,7 +79,16 @@ export function SearchPage() {
   // TMDB titles "not in your library" are about this server's library, not a friend's.
   const discoverOn = (type === 'all' || type === 'films' || type === 'tv') && currentScope() === null;
   const discover = useDiscover(debounced, discoverOn);
-  const notInLibrary = (discover.data ?? []).filter((d) => !d.inLibraryItemId && (type === 'all' || (type === 'films' ? d.kind === 'movie' : d.kind === 'show')));
+  const anime = useAnimeDiscover(debounced, discoverOn);
+  const fromAnilist = anime.data?.enabled ? anime.data : null;
+  const tmdbFound = discover.data ?? [];
+  const ofType = (kind: 'movie' | 'show') => type === 'all' || (type === 'films' ? kind === 'movie' : kind === 'show');
+  // AniList's shows TMDB didn't find under this name (romaji titles) join TMDB's; the rest,
+  // which nothing ties to TMDB, are listed apart, with a link to AniList.
+  const notInLibrary = [...tmdbFound, ...(fromAnilist?.mapped ?? []).filter((m) => !tmdbFound.some((d) => d.kind === m.kind && d.tmdbId === m.tmdbId))].filter(
+    (d) => !d.inLibraryItemId && ofType(d.kind),
+  );
+  const anilistOnly = (fromAnilist?.other ?? []).filter((a) => ofType(a.format === 'MOVIE' ? 'movie' : 'show') && !tmdbFound.some((d) => sameAnime(a, d)));
 
   return (
     <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
@@ -145,7 +154,7 @@ export function SearchPage() {
         <ErrorState error={results.error} onRetry={() => void results.refetch()} />
       ) : !r ? (
         <ResultsSkeleton />
-      ) : total === 0 && !notInLibrary.length ? (
+      ) : total === 0 && !notInLibrary.length && !anilistOnly.length ? (
         <EmptyState icon={<SearchX />} title={`No results for “${debounced}”`}>
           Check the spelling, or try a person, a genre or an episode title.
         </EmptyState>
@@ -153,7 +162,8 @@ export function SearchPage() {
         <div className="flex flex-col gap-8" onClick={remember} aria-live="polite">
           {showFilms && r.films.length ? <ItemGroup title="Films" count={r.counts.films} items={r.films} /> : null}
           {showTv && r.shows.length ? <ItemGroup title="TV" count={r.counts.shows} items={r.shows} /> : null}
-          {discoverOn && notInLibrary.length ? <DiscoverGroup results={notInLibrary} /> : null}
+          {discoverOn && notInLibrary.length ? <DiscoverGroup results={notInLibrary} anilist={!!fromAnilist} /> : null}
+          {discoverOn && anilistOnly.length ? <AnilistGroup results={anilistOnly} /> : null}
           {showEps && r.episodes.length ? <ItemGroup title="Episodes" count={r.counts.episodes} items={r.episodes} landscape /> : null}
           {showPeople && r.people.length ? <PeopleGroup people={r.people} count={r.counts.people} /> : null}
         </div>
@@ -193,8 +203,16 @@ function ItemGroup({ title, count, items, landscape }: { title: string; count: n
   );
 }
 
+const titleKey = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** An AniList result TMDB's search already has (a film the ID list doesn't tie, say). */
+function sameAnime(a: AnimeSearchResult, d: DiscoverResult): boolean {
+  const names = [a.title, a.altTitle].filter((t): t is string => !!t).map(titleKey);
+  return names.includes(titleKey(d.title)) && (a.year === null || d.year === null || Math.abs(a.year - d.year) <= 1);
+}
+
 /** TMDB titles you don't have: add them to your watchlist to keep track. */
-function DiscoverGroup({ results }: { results: DiscoverResult[] }) {
+function DiscoverGroup({ results, anilist }: { results: DiscoverResult[]; anilist: boolean }) {
   const toggle = useToggleWanted();
   const me = useMe();
   const canSearch = useDownloadsReady(!!me.data?.isAdmin);
@@ -217,7 +235,7 @@ function DiscoverGroup({ results }: { results: DiscoverResult[] }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{d.title}</p>
                 <p className="truncate text-sm text-fg-2">
-                  {[d.kind === 'movie' ? 'Film' : 'TV', d.year, d.rating ? `★ ${d.rating}` : null].filter(Boolean).join(' · ')}
+                  {[d.kind === 'movie' ? 'Film' : 'TV', d.year, d.rating ? `★ ${d.rating}` : null, d.via === 'anilist' ? 'via AniList' : null].filter(Boolean).join(' · ')}
                 </p>
                 {d.overview ? <p className="line-clamp-2 text-xs text-fg-2">{d.overview}</p> : null}
               </div>
@@ -251,8 +269,44 @@ function DiscoverGroup({ results }: { results: DiscoverResult[] }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-2xs text-fg-3">Search results from TMDB.</p>
+      <p className="mt-2 text-2xs text-fg-3">{anilist ? 'Search results from TMDB and AniList.' : 'Search results from TMDB.'}</p>
       {releases ? <ReleaseSearchDialog open target={releases} onOpenChange={(v) => !v && setReleases(null)} /> : null}
+    </section>
+  );
+}
+
+const FORMAT: Record<string, string> = { TV: 'TV', TV_SHORT: 'TV short', MOVIE: 'Film', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music video' };
+
+/** Anime AniList found that opex can't tie to a TMDB title: can't be added, so they link out. */
+function AnilistGroup({ results }: { results: AnimeSearchResult[] }) {
+  return (
+    <section data-testid="anilist-results">
+      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-fg-2">Also on AniList</h2>
+      <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
+        {results.map((a) => (
+          <li key={a.anilistId}>
+            <a
+              href={a.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="anilist-result"
+              aria-label={`${a.title}${a.year ? `, ${a.year}` : ''}, on AniList (opens in a new tab)`}
+              className="flex items-center gap-3 rounded-md p-2 hover:bg-bg-2"
+            >
+              <TmdbPoster url={a.posterUrl} title={a.title} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{a.title}</p>
+                <p className="truncate text-sm text-fg-2">
+                  {[a.format ? (FORMAT[a.format] ?? a.format) : null, a.year, a.episodes && a.format !== 'MOVIE' ? `${a.episodes} episodes` : null].filter(Boolean).join(' · ')}
+                </p>
+                {a.altTitle ? <p className="truncate text-xs text-fg-2">{a.altTitle}</p> : null}
+              </div>
+              <ExternalLink className="size-4 shrink-0 text-fg-2" aria-hidden />
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-2xs text-fg-3">Not on TMDB under this name, so these can’t be added to your Watchlist.</p>
     </section>
   );
 }

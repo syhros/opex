@@ -54,7 +54,7 @@ export function DetailPage() {
 function Detail({ item }: { item: ItemDetail }) {
   const navigate = useScopedNavigate();
   const me = useMe();
-  // On a friend's server only browsing and watching apply: no admin tools, lists or downloads.
+  // On a friend's server: browsing, watching and your watchlist (kept here); no admin tools, playlists or downloads.
   const remote = useServerScope() !== null;
   const localAdmin = !!me.data?.isAdmin && !remote;
   const search = useSearch({ strict: false }) as { season?: number };
@@ -153,7 +153,7 @@ function Detail({ item }: { item: ItemDetail }) {
               <span>{verb}</span>
               {detail ? <span className="font-normal opacity-80">· {detail}</span> : null}
             </Button>
-            {(item.kind === 'movie' || isShow) && !remote ? (
+            {(item.kind === 'movie' || isShow) ? (
               <ActionButton
                 testId="watchlist-toggle"
                 label="Watchlist"

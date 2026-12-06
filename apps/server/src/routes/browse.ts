@@ -15,12 +15,18 @@ import type { Ctx } from '../context';
 import { loadItemDetail, loadSeasons, summariesInOrder } from '../dto/items';
 import { filterVisible, loadItemRows, loadShowEpisodes, showIdOf } from '../dto/queries';
 import { getHome, getPerson, listLibraryItems } from '../services/browse';
+import { getJoinedHome } from '../services/joined';
 
 const idParams = z.object({ id: z.coerce.number().int().positive() });
 const episodesQuery = z.object({ season: z.coerce.number().int().min(0).optional() });
 
 export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
-  app.get('/home', async (req): Promise<HomeResponse> => getHome(ctx, requireUser(req).id));
+  /** ?joined=1: with friends' titles mixed in (joined libraries). Never for a friend's server asking. */
+  app.get('/home', async (req): Promise<HomeResponse> => {
+    const user = requireUser(req);
+    const { joined } = z.object({ joined: z.enum(['0', '1']).optional() }).parse(req.query);
+    return joined === '1' && !req.federationLink ? getJoinedHome(ctx, user) : getHome(ctx, user.id);
+  });
 
   app.get('/libraries/:id/items', async (req): Promise<LibraryItemsResponse> => {
     const user = requireUser(req);

@@ -563,6 +563,28 @@ export const remoteServers = sqliteTable('remote_servers', {
   lastError: text('last_error'),
 });
 
+/**
+ * Watchlist entries for a friend's titles (joined libraries or their server's pages). Kept here,
+ * with the friend's item id and a copy of its card, so the Watchlist can show it while the
+ * friend is offline; the copy is refreshed whenever the title passes through.
+ */
+export const remoteWatchlist = sqliteTable(
+  'remote_watchlist',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    serverId: integer('server_id')
+      .notNull()
+      .references(() => remoteServers.id, { onDelete: 'cascade' }),
+    itemId: integer('item_id').notNull(),
+    /** The title's card (an ItemSummary) as the friend's server last described it. */
+    summary: text('summary').notNull(),
+    addedAt: text('added_at').notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.serverId, t.itemId] })],
+);
+
 /** A subtitle's timing for one file: delay and frame-rate speed, for everyone who plays it. */
 export const subtitleTiming = sqliteTable(
   'subtitle_timing',
