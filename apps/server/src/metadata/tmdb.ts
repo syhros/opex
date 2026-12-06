@@ -113,6 +113,23 @@ export interface TmdbSeason {
   episodes?: TmdbEpisode[];
   episode_count?: number;
 }
+/** One of a show's alternative orders ("Seasons", "Story Arcs", DVD order...). Type 6 is "TV". */
+export interface TmdbEpisodeGroupSummary {
+  id: string;
+  name: string;
+  type: number;
+  episode_count: number;
+  group_count: number;
+}
+export interface TmdbEpisodeGroup {
+  id: string;
+  name: string;
+  groups: {
+    name: string;
+    order: number;
+    episodes: { season_number: number; episode_number: number; order: number; name?: string }[];
+  }[];
+}
 export interface TmdbTv {
   id: number;
   name: string;
@@ -363,6 +380,12 @@ export class TmdbClient {
   }
   season(tvId: number, season: number, signal?: AbortSignal) {
     return this.get<TmdbSeason>(`/tv/${tvId}/season/${season}`, { language: this.lang() }, { signal });
+  }
+  episodeGroups(tvId: number, signal?: AbortSignal) {
+    return this.get<{ results?: TmdbEpisodeGroupSummary[] }>(`/tv/${tvId}/episode_groups`, {}, { signal });
+  }
+  episodeGroup(id: string, signal?: AbortSignal) {
+    return this.get<TmdbEpisodeGroup>(`/tv/episode_group/${id}`, {}, { signal });
   }
   person(id: number, signal?: AbortSignal) {
     return this.get<TmdbPerson>(`/person/${id}`, { language: this.lang() }, { signal });

@@ -328,6 +328,7 @@ export class PlexService {
   }
 
   private pendingUsers(): number[] {
+    if (!this.ctx.db.$client.open) return []; // shut down meanwhile
     const rows = this.ctx.db.$client.prepare("SELECT key FROM settings WHERE key LIKE 'plex_pending_%'").all() as { key: string }[];
     return rows.map((r) => Number(r.key.slice('plex_pending_'.length))).filter((n) => Number.isInteger(n));
   }

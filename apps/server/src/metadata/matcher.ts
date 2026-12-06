@@ -27,7 +27,7 @@ import { adoptWantedTitles } from '../services/watchlist';
 import path from 'node:path';
 import { applyLocalMetadata } from '../library/localmeta';
 import { looksLikeAnimeRelease, matchEpisode, normalizeTitleKey, parseName, sortTitleOf, type NameParse } from '../library/parser';
-import { animeByTmdb, animeIds, identifyAnime, planCour, planRenumber, type AnimeMatch, type EpisodeMove, type EpisodeNumbers } from './anime';
+import { animeByTmdb, animeIds, identifyAnime, planCour, planFromEpisodeGroup, planRenumber, unplaced, type AnimeMatch, type EpisodeMove, type EpisodeNumbers } from './anime';
 import { enqueueArtwork, upsertImage, type ImageType } from './artwork';
 import {
   getTmdb,
@@ -554,6 +554,15 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
     }
   }
 
+  // Seasons TMDB doesn't have, anime or not: one of its "Seasons" episode groups says where they are.
+  if (unplaced(episodeNumbers(ctx, show.id), t.seasons ?? []).length) {
+    const moves = await groupMoves(ctx, show, t, opts.signal);
+    if (moves.length) {
+      ctx.log.info({ showId: show.id, moved: moves.length }, 'episodes placed by TMDB episode group');
+      result.itemIds.push(...applyEpisodeMoves(ctx, show, moves));
+    }
+  }
+
   // Seasons & episodes we actually have on disk.
   const seasons = ctx.db.select().from(items).where(and(eq(items.showId, show.id), eq(items.kind, 'season'))).all();
   const known = new Set((t.seasons ?? []).map((s) => s.season_number));
@@ -735,6 +744,27 @@ function mayBeAnime(ctx: Ctx, item: Item): boolean {
 }
 
 /** A show's episodes, for renumbering. Locked and already renumbered ones stay put. */
+/** The "Seasons" episode group (type 6) that places the most of a show's unplaced episodes. */
+async function groupMoves(ctx: Ctx, show: Item, t: TmdbTv, signal?: AbortSignal): Promise<EpisodeMove[]> {
+  const tmdb = getTmdb(ctx);
+  let best: EpisodeMove[] = [];
+  try {
+    const groups = ((await tmdb.episodeGroups(t.id, signal)).results ?? [])
+      .filter((g) => g.type === 6)
+      .sort((a, b) => b.episode_count - a.episode_count)
+      .slice(0, 3);
+    const eps = episodeNumbers(ctx, show.id);
+    for (const g of groups) {
+      const moves = planFromEpisodeGroup(eps, t.seasons ?? [], await tmdb.episodeGroup(g.id, signal));
+      if (moves.length > best.length) best = moves;
+    }
+  } catch (err) {
+    if (err instanceof TmdbError && err.status === 499) throw err;
+    ctx.log.warn({ showId: show.id, err: String(err) }, 'tmdb episode groups unavailable');
+  }
+  return best;
+}
+
 function episodeNumbers(ctx: Ctx, showId: number): EpisodeNumbers[] {
   return ctx.db
     .select()

@@ -497,6 +497,45 @@ describe('library pipeline (synthetic tree + fake TMDB)', () => {
   });
 });
 
+describe('one downloads folder for films and TV', () => {
+  let tmdb: FakeTmdb;
+  let env: TestEnv;
+  afterAll(async () => {
+    await env.ctx.jobs.stop();
+    await env.close();
+    await tmdb.close();
+  });
+
+  it('keeps episodes out of the Films library and films out of the TV list of unreadable names', async () => {
+    tmdb = await startFakeTmdb();
+    env = await setupEnv(tmdb);
+    const { ctx } = env;
+    const dl = path.join(env.dir, 'Downloads');
+    const episode = path.join(dl, 'Signal.Lost.S01E02.1080p.WEB-DL.H.264-GRP.mkv');
+    writeDummy(episode);
+    writeDummy(path.join(dl, 'Signal.Lost.S01.1080p.WEB-DL-GRP', 'Signal.Lost.S01E03.1080p.WEB-DL-GRP.mkv'));
+    writeDummy(path.join(dl, 'Paper.Lanterns.2015.1080p.WEB-DL.H.264-GRP.mkv'));
+    const films = await addLibrary(env, 'Films', 'movies', dl);
+    await waitIdle(ctx);
+    // A Films library scanned before this fix took the episode as a film of its own.
+    const stale = ctx.db.insert(items).values({ libraryId: films.id, kind: 'movie', title: 'Signal Lost S01E02', sortTitle: 'Signal Lost S01E02', matchState: 'unmatched' }).returning().get();
+    ctx.db.insert(mediaFiles).values({ libraryId: films.id, itemId: stale.id, path: episode, size: 1, mtime: 1 }).run();
+    const tv = await addLibrary(env, 'TV', 'shows', dl);
+    await waitIdle(ctx);
+    ctx.library.scan(films.id, 'incremental');
+    await waitIdle(ctx);
+
+    const filmItems = ctx.db.select().from(items).where(eq(items.libraryId, films.id)).all();
+    expect(filmItems.map((i) => i.title)).toEqual(['Paper Lanterns']);
+    expect(ctx.db.select().from(mediaFiles).where(eq(mediaFiles.libraryId, films.id)).all().map((f) => path.basename(f.path))).toEqual([
+      'Paper.Lanterns.2015.1080p.WEB-DL.H.264-GRP.mkv',
+    ]);
+    const show = ctx.db.select().from(items).where(and(eq(items.libraryId, tv.id), eq(items.kind, 'show'))).get();
+    expect(show?.tmdbId).toBe(910001);
+    expect(ctx.settings.getValue<unknown[]>(`scan_unparsed_${tv.id}`) ?? []).toEqual([]);
+  });
+});
+
 describe('nightly schedule', () => {
   it('computes the delay to the next HH:MM', () => {
     const now = new Date(2026, 0, 1, 2, 30, 0);

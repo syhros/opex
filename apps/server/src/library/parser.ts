@@ -76,6 +76,12 @@ const STRONG_TOKEN =
 const WEAK_TOKEN =
   /(?:^|[\s.\-_[(])(repack|proper|internal|extended|unrated|remastered|imax|hybrid|multi|amzn|dsnp|nf|hmax|atvp|web|hdr|dv|ddp|dd|aac|ac3|eac3|dts|atmos|avc|av1)(?=$|[\s.\-_\])])/i;
 
+/** An edition at the end of a title ("Ong Bak 2 Theatrical Cut 2008"): not part of the name TMDB knows. */
+const EDITION_RE =
+  /\s+(?:(?:the\s+)?(?:theatrical|director'?s|directors|extended|ultimate|final|special|collector'?s|international|uncut|unrated)\s+(?:cut|edition|version)|(?:\d+(?:st|nd|rd|th)\s+)?anniversary\s+edition|extended|unrated|uncut|remastered)$/i;
+/** Plex-style edition tag in a name: "{edition-Director's Cut}". */
+const EDITION_TAG_RE = /\{\s*edition-[^}]*\}/gi;
+
 const EXTRA_DIR_RE =
   /^(?:extras?|featurettes?|behind[ ._-]?the[ ._-]?scenes|deleted[ ._-]?scenes|interviews?|scenes|shorts|trailers?|samples?|bonus(?:[ ._-]?features)?|special[ ._-]?features|other)$/i;
 const EXTRA_FILE_RE =
@@ -174,12 +180,12 @@ export interface NameParse extends IdHints {
 /** Parse "Title (Year)" or a scene name "Title.Year.1080p.WEB-DL…" into title + year. */
 export function parseName(raw: string): NameParse {
   const ids = parseIdHints(raw);
-  let s = raw.replace(ID_RE, ' ');
+  let s = raw.replace(ID_RE, ' ').replace(EDITION_TAG_RE, ' ');
 
   // Library style: "Title (2010)".
   const paren = /^(.*?)[\s._-]*\((\d{4})\)/.exec(s);
   if (paren && paren[1]!.trim() && plausibleYear(Number(paren[2]))) {
-    const title = cleanTitle(normalizeSeparators(paren[1]!.replace(/\[[^\]]*\]/g, ' ')));
+    const title = stripEdition(cleanTitle(normalizeSeparators(paren[1]!.replace(/\[[^\]]*\]/g, ' '))));
     if (title) return { ...ids, title, year: Number(paren[2]) };
   }
 
@@ -208,10 +214,21 @@ export function parseName(raw: string): NameParse {
     if (strongIdx > 0 && weakIdx > 0) end = Math.min(end, weakIdx);
     title = s.slice(0, end);
   }
-  title = cleanTitle(title);
+  title = stripEdition(cleanTitle(title));
   // A trailing release group without spaces ("Title-GRP") only survives when no year was found.
   if (!title) title = cleanTitle(s);
   return { ...ids, title, year };
+}
+
+function stripEdition(title: string): string {
+  for (;;) {
+    const m = EDITION_RE.exec(title);
+    if (!m) return title;
+    const rest = cleanTitle(title.slice(0, m.index));
+    // "The Final Cut" is a title, not an edition of "The".
+    if (!rest || /^the$/i.test(rest)) return title;
+    title = rest;
+  }
 }
 
 function mergeIds(target: IdHints, src: IdHints): void {
@@ -229,6 +246,8 @@ function stripIdHints<T extends IdHints>(o: T): IdHints {
 }
 
 function isExtraFile(stem: string): boolean {
+  // Anime discs: creditless openings and endings ("NCOP #01", "NCED 2").
+  if (/^(?:nc(?:op|ed)|creditless[ ._-]?(?:op|ed|opening|ending))(?:[ ._#-]|\d|$)/i.test(stem)) return true;
   return EXTRA_FILE_RE.test(stem) || /^sample(?:[-._ ]|$)/i.test(stem) || /[-._ ]sample[-._ ]/i.test(stem);
 }
 
@@ -365,6 +384,9 @@ export function parseMediaPath(relPath: string, libraryType: 'movies' | 'shows')
 }
 
 function parseMoviePath(dirs: string[], stem: string): ParseResult {
+  // An episode in a films folder (a downloads folder shared with a TV library, say) is the
+  // TV library's: matching it as a film only adds a wrong or unmatched title.
+  if (SE_RE.test(stem) || X_RE.test(stem) || dirs.some((d) => seasonFromDir(d) !== null || splitShowFolder(d).season !== null)) return { kind: 'ignored', reason: 'TV episode' };
   const ids: IdHints = {};
   const fileP = parseName(stem);
   mergeIds(ids, fileP);

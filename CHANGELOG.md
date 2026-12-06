@@ -4,6 +4,20 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Fixed
+- A Films library and a TV library on the same folder (one downloads folder for everything) no
+  longer flood Needs attention. A Films library skips anything named like an episode ("S01E03",
+  "1x03", a season folder) instead of matching each episode as a film of its own. A TV library no
+  longer lists the films there as "couldn't tell which episode". Episodes a Films library took
+  before go at the next scan.
+- Episodes in a season TMDB doesn't list are placed through TMDB's "Seasons" episode group: TMDB
+  keeps Jujutsu Kaisen as one long season, so "S03E03" is found as its episode 50.
+- An edition in a film's name ("Ong Bak 2 Theatrical Cut 2008", "{edition-Director's Cut}") is
+  left out of the title opex searches for.
+- Creditless openings and endings on anime discs ("NCOP", "NCED") are extras, not episodes.
+- Desktop app: the full-screen and profile buttons at the top right were only clickable on their
+  lower half, because the hidden window buttons above them still caught clicks.
+
 ## [1.0.11]
 
 ### Changed

@@ -319,6 +319,41 @@ export function planRenumber(eps: EpisodeNumbers[], tmdbSeasons: { season_number
   return moves;
 }
 
+/** Episodes numbered past what TMDB has: a season it doesn't list, or more episodes than it holds. */
+export function unplaced(eps: EpisodeNumbers[], tmdbSeasons: { season_number: number; episode_count?: number }[]): EpisodeNumbers[] {
+  const counts = new Map(tmdbSeasons.map((s) => [s.season_number, s.episode_count ?? 0]));
+  return eps.filter((ep) => !ep.fixed && ep.season >= 1 && ep.episode > (counts.get(ep.season) ?? 0));
+}
+
+/**
+ * A season TMDB doesn't have, found through one of its "Seasons" episode groups: TMDB keeps
+ * Jujutsu Kaisen as one 59-episode season, and its group says release season 3 starts at 1x48.
+ * Groups named "Season 3: Part 1" and "...Part 2" make one season, in order.
+ */
+export function planFromEpisodeGroup(
+  eps: EpisodeNumbers[],
+  tmdbSeasons: { season_number: number; episode_count?: number }[],
+  group: { groups: { name: string; order: number; episodes: { season_number: number; episode_number: number; order: number }[] }[] },
+): EpisodeMove[] {
+  const bySeason = new Map<number, { season_number: number; episode_number: number }[]>();
+  for (const g of [...group.groups].sort((a, b) => a.order - b.order)) {
+    const list = [...g.episodes].sort((a, b) => a.order - b.order);
+    if (!list.length || list.every((e) => e.season_number === 0)) continue;
+    const named = /season\s*(\d+)/i.exec(g.name);
+    const n = named ? Number(named[1]) : g.order;
+    if (n < 1) continue;
+    bySeason.set(n, [...(bySeason.get(n) ?? []), ...list]);
+  }
+  const moves: EpisodeMove[] = [];
+  for (const ep of unplaced(eps, tmdbSeasons)) {
+    const at = bySeason.get(ep.season)?.[ep.episode - 1];
+    if (!at) continue;
+    const m = moveTo(ep, at.season_number, at.episode_number);
+    if (m) moves.push(m);
+  }
+  return moves;
+}
+
 /** Episodes of a show found by its cour's name: where that cour sits in the TMDB show. */
 export function planCour(eps: EpisodeNumbers[], match: { season: number; offset: number }): EpisodeMove[] {
   const moves: EpisodeMove[] = [];

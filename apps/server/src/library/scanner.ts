@@ -390,6 +390,11 @@ export function pruneLibrary(ctx: Ctx, libraryId: number, graceDays: number, ids
     .returning({ id: mediaFiles.id })
     .all();
   if (!gone.length) return { files: 0, items: [] };
+  return { files: gone.length, items: sweepEmpty(ctx, libraryId) };
+}
+
+/** Titles left with no file (and seasons and shows with nothing in them): deleted. Returns their ids. */
+function sweepEmpty(ctx: Ctx, libraryId: number): number[] {
   const sqlite = ctx.db.$client;
   const deleted: number[] = [];
   const run = (q: string) => {
@@ -413,7 +418,7 @@ export function pruneLibrary(ctx: Ctx, libraryId: number, graceDays: number, ids
        AND id NOT IN (SELECT show_id FROM items WHERE kind = 'season' AND show_id IS NOT NULL)`,
     );
   })();
-  return { files: gone.length, items: deleted };
+  return deleted;
 }
 
 // ── Scan ─────────────────────────────────────────────────────────────────
@@ -466,6 +471,20 @@ export async function scanLibrary(
   const existing = new Map<string, MediaFile>();
   for (const f of ctx.db.select().from(mediaFiles).where(eq(mediaFiles.libraryId, libraryId)).all()) existing.set(f.path, f);
   const seen = new Set<number>();
+  // On disk but not this library's any more (an episode a Films library used to take): removed now.
+  const dropped: number[] = [];
+  // Folders a library of the other kind also covers (one downloads folder for films and TV):
+  // a film there isn't a badly named episode, and the other way round.
+  const others = ctx.db
+    .select()
+    .from(libraries)
+    .all()
+    .filter((l) => l.id !== libraryId);
+  const otherRoots = others.filter((l) => l.type !== lib.type).flatMap((l) => l.paths.map((p) => path.resolve(p)));
+  // Libraries sharing a folder with this one: a file this scan takes over leaves their title empty.
+  const overlapping = others
+    .filter((l) => l.paths.some((a) => lib.paths.some((b) => isWithin(a, b) || isWithin(b, a))))
+    .map((l) => l.id);
   const matchRoots = new Set<number>();
   const touchedItems = new Set<number>();
 
@@ -481,8 +500,18 @@ export async function scanLibrary(
     const parsed = parseMediaPath(relPath(w.root, w.path), lib.type);
     if (parsed.kind !== 'movie' && parsed.kind !== 'episode') {
       // A video that isn't an extra but whose name says nothing usable: worth telling about.
-      if (parsed.kind === 'ignored' && UNPARSED_REASONS.has(parsed.reason) && report.unparsed.length < 500) {
+      if (
+        parsed.kind === 'ignored' &&
+        UNPARSED_REASONS.has(parsed.reason) &&
+        report.unparsed.length < 500 &&
+        !otherRoots.some((r) => isWithin(r, w.path))
+      ) {
         report.unparsed.push({ path: w.path, reason: parsed.reason });
+      }
+      const prev = existing.get(w.path);
+      if (prev) {
+        seen.add(prev.id);
+        dropped.push(prev.id);
       }
       report.skipped++;
       continue;
@@ -604,13 +633,17 @@ export async function scanLibrary(
     if (f.itemId) touchedItems.add(f.itemId);
   }
 
+  if (dropped.length) {
+    ctx.db.update(mediaFiles).set({ missingSince: now }).where(inArray(mediaFiles.id, dropped)).run();
+  }
   const graceDays = Number(ctx.settings.getValue<number>('missingGraceDays') ?? DEFAULT_MISSING_GRACE_DAYS);
   const pruned = pruneLibrary(ctx, libraryId, Number.isFinite(graceDays) ? graceDays : DEFAULT_MISSING_GRACE_DAYS);
-  if (opts.forgetMissing) {
-    const now2 = pruneLibrary(ctx, libraryId, 0, goneNow);
+  for (const ids of [dropped, opts.forgetMissing ? goneNow : []]) {
+    const now2 = pruneLibrary(ctx, libraryId, 0, ids);
     pruned.files += now2.files;
     pruned.items.push(...now2.items);
   }
+  for (const id of overlapping) pruned.items.push(...sweepEmpty(ctx, id));
   report.pruned = pruned.files;
   ctx.db.update(libraries).set({ lastScannedAt: now }).where(eq(libraries.id, libraryId)).run();
 

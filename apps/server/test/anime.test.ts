@@ -11,6 +11,7 @@ import { parseMediaPath } from '../src/library/parser';
 import {
   animeByTmdb,
   planCour,
+  planFromEpisodeGroup,
   planRenumber,
   reduceAnimeIds,
   resetAnimeIds,
@@ -99,6 +100,29 @@ describe('anime: deciding and numbering', () => {
 
   it('leaves locked, already moved, specials and valid numbers alone', () => {
     expect(planRenumber([ep(1, 1, 15, { fixed: true }), ep(2, 0, 9), ep(3, 2, 4)], twoSeasons, [])).toEqual([]);
+  });
+
+  it('places seasons TMDB keeps as one through its "Seasons" episode group', () => {
+    const oneSeason = [{ season_number: 0, episode_count: 5 }, { season_number: 1, episode_count: 59 }];
+    const run = (from: number, n: number, name = `Season ${from}`, order = from) => ({
+      name,
+      order,
+      episodes: Array.from({ length: n }, (_, i) => ({ season_number: 1, episode_number: from === 1 ? i + 1 : from === 2 ? 25 + i : 48 + i, order: i })),
+    });
+    const group = {
+      groups: [
+        { name: 'Specials', order: 0, episodes: [{ season_number: 0, episode_number: 1, order: 0 }] },
+        run(1, 24),
+        run(2, 23),
+        { ...run(3, 6, 'Season 3: Part 1'), episodes: run(3, 6).episodes },
+        { name: 'Season 3: Part 2', order: 4, episodes: Array.from({ length: 6 }, (_, i) => ({ season_number: 1, episode_number: 54 + i, order: i })) },
+      ],
+    };
+    expect(planFromEpisodeGroup([ep(1, 3, 3), ep(2, 2, 1), ep(3, 3, 8), ep(4, 1, 5), ep(5, 3, 3, { fixed: true }), ep(6, 4, 1)], oneSeason, group)).toEqual([
+      { id: 1, season: 1, episode: 50, episodeEnd: null },
+      { id: 2, season: 1, episode: 25, episodeEnd: null },
+      { id: 3, season: 1, episode: 55, episodeEnd: null },
+    ]);
   });
 
   it('places a cour found by name', () => {

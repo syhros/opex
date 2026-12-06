@@ -56,6 +56,26 @@ describe('movie paths', () => {
     // "Behind" in a title is not an extra.
     expect(movie('Leave The World Behind (2023)/Leave.the.World.Behind.2023.2160p.mkv').title).toBe('Leave The World Behind');
   });
+  it('leaves TV episodes to the TV library (one downloads folder for both)', () => {
+    for (const p of [
+      'Alien.Earth.S01E03.Metamorphosis.2160p.DSNP.WEB-DL.DDP5.1.DV.HDR.H.265-FLUX.mkv',
+      '3.Body.Problem.S01.2024.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-HHWEB/3.Body.Problem.S01E01.2024.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-HHWEB.mkv',
+      'Show 1x02 Name.mkv',
+      'Some Show/Season 2/01 - Pilot.mkv',
+      'S01 Sword Art Online REMUX/Sword Art Online 01.mkv',
+    ]) {
+      expect(parseMediaPath(p, 'movies'), p).toEqual({ kind: 'ignored', reason: 'TV episode' });
+    }
+    expect(movie('Se7en.1995.1080p.BluRay.mkv')).toMatchObject({ title: 'Se7en', year: 1995 });
+    expect(movie('Blade.Runner.2049.2017.1920x1080.mkv').title).toBe('Blade Runner 2049');
+  });
+  it('drops an edition from the title', () => {
+    expect(movie('Ong Bak 2 Theatrical Cut 2008 1080p Blu-ray Remux VC-1 DTS-HD MA 5.1 - KRaLiMaRKo.mkv')).toMatchObject({ title: 'Ong Bak 2', year: 2008 });
+    expect(movie("Blade Runner Final Cut (1982)/Blade Runner Final Cut (1982).mkv").title).toBe('Blade Runner');
+    expect(movie('Aliens (1986) {edition-Special Edition}/Aliens (1986) {edition-Special Edition}.mkv')).toMatchObject({ title: 'Aliens', year: 1986 });
+    expect(movie('Film.Extended.Unrated.2004.1080p.mkv').title).toBe('Film');
+    expect(movie('The.Final.Cut.2004.1080p.mkv').title).toBe('The Final Cut');
+  });
   it('handles a home video folder without a year', () => {
     expect(movie('Untitled Home Video/clip01.mp4')).toMatchObject({ title: 'Untitled Home Video', year: null });
   });
@@ -118,6 +138,11 @@ describe('episode paths', () => {
     expect(episode('Harbour Lights Season 3/03 - Third.mkv')).toMatchObject({ showTitle: 'Harbour Lights', season: 3, episode: 3, folderKey: key });
     expect(episode('S01 Harbour Lights/05 - Fifth.mkv')).toMatchObject({ showTitle: 'Harbour Lights', season: 1, episode: 5 });
     expect(splitShowFolder('Series 7 The Contenders')).toEqual({ name: 'Series 7 The Contenders', season: null });
+  });
+  it('excludes creditless openings and endings', () => {
+    for (const p of ['S01 Sword Art Online REMUX/NCOP #01.mkv', 'S01 Sword Art Online REMUX/NCED #02.mkv', 'Show/Season 1/Creditless Opening 1.mkv']) {
+      expect(parseMediaPath(p, 'shows').kind, p).toBe('extra');
+    }
   });
   it('excludes featurettes in show folders', () => {
     expect(parseMediaPath('Mr. Elsewhere/Featurettes/The Locksmith - Cinema trailer.mkv', 'shows').kind).toBe('extra');

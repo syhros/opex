@@ -137,6 +137,7 @@ export class ImportService {
     if (this.pendingTimer) return;
     this.pendingTimer = setTimeout(() => {
       this.pendingTimer = null;
+      if (!this.ctx.db.$client.open) return; // shut down meanwhile
       const rows = this.ctx.db.$client.prepare(`SELECT key FROM settings WHERE key LIKE '${PENDING_PREFIX}%'`).all() as { key: string }[];
       for (const r of rows) {
         const userId = Number(r.key.slice(PENDING_PREFIX.length));

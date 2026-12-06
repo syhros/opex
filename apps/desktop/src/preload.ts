@@ -121,10 +121,10 @@ contextBridge.exposeInMainWorld('opexWindow', {
 });
 
 const CAPTION_CSS = `
-:host { position: fixed; top: 0; right: 0; z-index: 2147483646; display: block; }
+:host { position: fixed; top: 0; right: 0; z-index: 2147483646; display: block; pointer-events: none; }
 .bar { display: flex; height: 32px; opacity: 0; transform: translateY(-100%); visibility: hidden;
   transition: opacity .15s ease, transform .15s ease, visibility 0s linear .15s; }
-:host([data-shown]) .bar { opacity: 1; transform: none; visibility: visible; transition: opacity .15s ease, transform .15s ease, visibility 0s; }
+:host([data-shown]) .bar { pointer-events: auto; opacity: 1; transform: none; visibility: visible; transition: opacity .15s ease, transform .15s ease, visibility 0s; }
 button { all: unset; -webkit-app-region: no-drag; width: 46px; height: 32px; display: grid; place-items: center;
   font: 10px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; color: var(--fg, #fff); cursor: default; }
 button:hover { background: var(--hover, rgba(255,255,255,.12)); }
