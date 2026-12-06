@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.14]
+
 ### Added
 - Zoom the Films and TV grids like a photo library: pinch (on a touch screen or a trackpad), or
   hold Ctrl/⌘ and scroll, for more or fewer posters per row. The poster under your fingers stays
