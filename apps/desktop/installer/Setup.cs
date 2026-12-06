@@ -8,6 +8,9 @@
 //
 // Written for the C# 5 compiler that ships with Windows (.NET Framework 4.8): no newer syntax.
 //
+// "Uninstall opex.exe" opened by hand uninstalls too (with its window); silent runs (/auto) log to
+// %APPDATA%\opex\setup-log.txt.
+//
 // Switches: /uninstall (the copy in the install folder), /test-root:<dir> (everything under that
 // folder instead of AppData, Start menu, desktop and registry; nothing is started, what would be
 // is written to started.txt), /auto (no window, defaults; updates and tests), /dir:<path>,
@@ -65,6 +68,8 @@ namespace OpexSetup
         public static string TraySettings { get { return Path.Combine(AppData, "opex", "tray", "server-settings.json"); } }
         /// Left by the Player when the installer closes it; Setup opens it again afterwards.
         public static string ReopenNote { get { return Path.Combine(AppData, "opex", "reopen-player"); } }
+        /// What the last silent run (/auto: updates) did, since it has no window to show an error in.
+        public static string SetupLog { get { return Path.Combine(AppData, "opex", "setup-log.txt"); } }
         public static string DefaultInstallDir { get { return Path.Combine(LocalAppData, "Programs", "opex"); } }
         public static string DefaultDataDir { get { return Path.Combine(AppData, "opex", "server"); } }
 
@@ -621,7 +626,26 @@ namespace OpexSetup
             Payload.WriteProgram(Path.Combine(dir, Env.Uninstaller));
             WriteManifest(manifest, files);
 
+            // Right after the files, so Apps & features shows the version that's really installed
+            // even if a later step (shortcuts, settings) fails.
             var exe = Path.Combine(dir, Env.Exe);
+            w.Say("Apps & features entry");
+            var un = "\"" + Path.Combine(dir, Env.Uninstaller) + "\" /uninstall";
+            Reg.Write(new Dictionary<string, object> {
+                { "DisplayName", "opex" },
+                { "DisplayVersion", Build.Version },
+                { "Publisher", "opex" },
+                { "DisplayIcon", exe + ",0" },
+                { "InstallLocation", dir },
+                { "UninstallString", un },
+                { "QuietUninstallString", un + " /auto" },
+                { "EstimatedSize", (int)Math.Min(int.MaxValue, w.Total / 1024) },
+                { "NoModify", 1 },
+                { "NoRepair", 1 },
+                { "URLInfoAbout", "https://github.com/syhros/opex" },
+            });
+            Reg.RemoveOldEntries(dir);
+
             w.Say("Shortcuts");
             Sys.Shortcut(Path.Combine(Env.StartMenu, "opex Server.lnk"), exe, "--server", "opex Server: your library, on every screen");
             if (o.Player)
@@ -646,22 +670,6 @@ namespace OpexSetup
                     + ", \"fromInstaller\": true}", new UTF8Encoding(false));
             }
 
-            w.Say("Apps & features entry");
-            var un = "\"" + Path.Combine(dir, Env.Uninstaller) + "\" /uninstall";
-            Reg.Write(new Dictionary<string, object> {
-                { "DisplayName", "opex" },
-                { "DisplayVersion", Build.Version },
-                { "Publisher", "opex" },
-                { "DisplayIcon", exe + ",0" },
-                { "InstallLocation", dir },
-                { "UninstallString", un },
-                { "QuietUninstallString", un + " /auto" },
-                { "EstimatedSize", (int)Math.Min(int.MaxValue, w.Total / 1024) },
-                { "NoModify", 1 },
-                { "NoRepair", 1 },
-                { "URLInfoAbout", "https://github.com/syhros/opex" },
-            });
-            Reg.RemoveOldEntries(dir);
             w.Done = w.Total;
         }
 
@@ -1287,9 +1295,13 @@ namespace OpexSetup
             argv = args;
             Env.TestRoot = Value("/test-root");
             bool auto = Has("/auto");
+            // "Uninstall opex.exe" opened by hand (double-clicked in the install folder) uninstalls,
+            // with its window to confirm. Only Apps & features passes /uninstall.
+            bool openedAsUninstaller = !auto && Value("/uninstall-run") == null
+                && string.Equals(Path.GetFileName(Assembly.GetExecutingAssembly().Location), Env.Uninstaller, StringComparison.OrdinalIgnoreCase);
             try
             {
-                if (Has("/uninstall"))
+                if (Has("/uninstall") || openedAsUninstaller)
                 {
                     // This copy lives in the install folder and can't delete itself: run a copy from %TEMP%.
                     var dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
@@ -1315,6 +1327,7 @@ namespace OpexSetup
                 }
                 if (auto)
                 {
+                    Log("opex " + Build.Version + " silent install started (" + string.Join(" ", args) + ")", true);
                     var existing = Reg.FindInstallDir();
                     var updating = existing != null && File.Exists(Path.Combine(existing, Env.Exe));
                     var o = new Options
@@ -1326,7 +1339,9 @@ namespace OpexSetup
                         DataDir = Env.DefaultDataDir,
                     };
                     Installer.Run(o, new Work());
+                    Log("Installed in " + o.Dir);
                     Installer.Start(o.Dir, !Has("/noserver"));
+                    Log("Done");
                     return 0;
                 }
                 new SetupWindow(false, null, 0).Run();
@@ -1335,9 +1350,22 @@ namespace OpexSetup
             catch (Exception e)
             {
                 if (Env.Test) File.WriteAllText(Path.Combine(Env.TestRoot, "setup-error.txt"), e.ToString());
+                if (auto) Log("Failed: " + e);
                 if (!auto) MessageBox.Show(e.Message, "opex Setup", MessageBoxButton.OK, MessageBoxImage.Error);
                 return 1;
             }
+        }
+
+        static void Log(string line, bool fresh = false)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Env.SetupLog));
+                var text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + line + Environment.NewLine;
+                if (fresh) File.WriteAllText(Env.SetupLog, text);
+                else File.AppendAllText(Env.SetupLog, text);
+            }
+            catch { }
         }
 
         /// The %TEMP% copy of the uninstaller removes itself once it has exited.

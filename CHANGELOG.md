@@ -4,6 +4,16 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Fixed
+- Opening **Uninstall opex.exe** from the install folder uninstalls opex. It used to open the
+  update window instead. Uninstalling from Windows Settings → Apps already worked.
+- Windows Settings → Apps shows the version that's installed after an update. The entry is now
+  written straight after the files, before shortcuts and settings.
+
+### Changed
+- Silent updates on Windows write what they did to `%APPDATA%\opex\setup-log.txt`, since they
+  have no window to show an error in.
+
 ## [1.0.9]
 
 ### Added

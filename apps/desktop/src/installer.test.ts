@@ -58,6 +58,21 @@ describe.skipIf(!windows)('opex Setup', () => {
     expect(registry()).toContain(`InstallLocation=${installDir()}`);
     // The uninstaller is the setup program without the app inside it.
     expect(fs.statSync(path.join(installDir(), 'Uninstall opex.exe')).size).toBeLessThan(1_000_000);
+    // A silent run says what it did, since it has no window.
+    const log = fs.readFileSync(path.join(sandbox, 'AppData', 'Roaming', 'opex', 'setup-log.txt'), 'utf8');
+    expect(log).toMatch(/opex 1\.0\.0 silent install started/);
+    expect(log).toMatch(/Done/);
+  });
+
+  it('the uninstaller run silently without /uninstall changes nothing', () => {
+    const r = spawnSync(path.join(installDir(), 'Uninstall opex.exe'), [`/test-root:${sandbox}`, '/auto'], { timeout: 30_000 });
+    expect(r.status).toBe(1);
+    expect(fs.existsSync(path.join(installDir(), 'opex.exe'))).toBe(true);
+    expect(fs.readFileSync(path.join(sandbox, 'AppData', 'Roaming', 'opex', 'setup-log.txt'), 'utf8')).toMatch(/Failed: .*incomplete/);
+    // It refused (it has no app inside it to install); clear that so later runs start clean.
+    const err = path.join(sandbox, 'setup-error.txt');
+    expect(fs.readFileSync(err, 'utf8')).toMatch(/incomplete/);
+    fs.rmSync(err);
   });
 
   it('updates over a running opex: closes it without closing itself, drops removed files, keeps settings', async () => {
