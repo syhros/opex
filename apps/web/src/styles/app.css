@@ -264,6 +264,18 @@
   }
 }
 
+/* Library zoom (see animateGrid): posters glide to their new size and place. */
+html.grid-zooming::view-transition-group(*) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html.grid-zooming::view-transition-old(*),
+html.grid-zooming::view-transition-new(*) {
+  /* Same picture at a new size: stretch it rather than cross-fading two copies. */
+  height: 100%;
+  animation-duration: 200ms;
+}
+
 /* Reduced motion: stop transitions/animations everywhere */
 @media (prefers-reduced-motion: reduce) {
   *,

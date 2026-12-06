@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
-import { episodePrints, items, libraries, mediaFiles, mediaStreams, type IntroMarker, type MarkerSource } from '../db/schema';
+import { items, libraries, mediaFiles, mediaStreams, type IntroMarker, type MarkerSource } from '../db/schema';
 import { lowPriority } from './background';
 import { isInsideRoots } from './paths';
 import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickIntro, sharedWith, type Candidate } from './printMatch';
@@ -177,22 +177,27 @@ function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }
 
 const round = (s: number) => Math.round(s * 10) / 10;
 
+/** Which prints the settings ask for: sound, picture or both (both if somehow neither). */
+export function printKinds(ctx: Ctx): { audio: boolean; video: boolean } {
+  const s = ctx.settings.get();
+  return s.introSound || s.introPicture ? { audio: s.introSound, video: s.introPicture } : { audio: true, video: true };
+}
+
 /** Read and store an episode's prints if they aren't stored yet. False if the file can't be read now. */
 async function ensurePrints(ctx: Ctx, e: EpisodeFile, signal: AbortSignal): Promise<boolean> {
-  const have = new Set(
-    ctx.db
-      .select({ part: episodePrints.part })
-      .from(episodePrints)
-      .where(eq(episodePrints.fileId, e.id))
-      .all()
-      .map((r) => r.part),
-  );
-  if (have.has('head') && have.has('tail')) return true;
+  const want = printKinds(ctx);
+  const has = { audio: e.hasAudio && want.audio, video: e.hasVideo && want.video };
+  // A stored part is enough unless it lacks a kind asked for now (read while that was off).
+  const missing = (part: PrintPart) => {
+    const p = loadPrints(ctx, e.id, part);
+    return !p || (has.audio && !p.audio && !!p.video) || (has.video && !p.video && !!p.audio);
+  };
+  const todo = (['head', 'tail'] as PrintPart[]).filter(missing);
+  if (!todo.length) return true;
   if (!fs.existsSync(e.path)) return false;
-  for (const part of ['head', 'tail'] as PrintPart[]) {
-    if (have.has(part)) continue;
+  for (const part of todo) {
     const span = partSpan(part, e.duration);
-    const p = await readPrints(ctx.config.ffmpegPath, e.path, span, { audio: e.hasAudio, video: e.hasVideo }, signal).catch((err: unknown) => {
+    const p = await readPrints(ctx.config.ffmpegPath, e.path, span, has, signal).catch((err: unknown) => {
       if (signal.aborted) throw err;
       ctx.log.debug({ fileId: e.id, part, err: (err as Error).message }, 'prints failed');
       // Stored empty: a broken file isn't read again on every check.
@@ -249,9 +254,14 @@ export function creditsFromPrints(eps: EpisodeFile[], i: number, prints: PrintsO
 /** Intro and credits for each episode of `eps` (indices in `which`) from stored prints. Returns intros found. */
 function detectFromPrints(ctx: Ctx, eps: EpisodeFile[], which: Set<number>): number {
   const cache = new Map<string, Prints | null>();
+  const want = printKinds(ctx);
   const prints = (id: number, part: PrintPart) => {
     const k = `${id}:${part}`;
-    if (!cache.has(k)) cache.set(k, loadPrints(ctx, id, part) ?? null);
+    if (!cache.has(k)) {
+      const p = loadPrints(ctx, id, part);
+      // Only the kinds the settings ask for are compared.
+      cache.set(k, p ? { ...p, audio: want.audio ? p.audio : null, video: want.video ? p.video : null } : null);
+    }
     return cache.get(k)!;
   };
   const now = new Date().toISOString();

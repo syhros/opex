@@ -341,6 +341,13 @@ export class TmdbClient {
       { signal },
     );
   }
+  /** TMDB's lists to browse: what's trending this week, popular now, or top rated. */
+  movieList(list: 'trending' | 'popular' | 'top_rated', signal?: AbortSignal) {
+    return this.get<TmdbPaged<TmdbSearchMovie>>(list === 'trending' ? '/trending/movie/week' : `/movie/${list}`, { language: this.lang() }, { signal });
+  }
+  tvList(list: 'trending' | 'popular' | 'top_rated', signal?: AbortSignal) {
+    return this.get<TmdbPaged<TmdbSearchTv>>(list === 'trending' ? '/trending/tv/week' : `/tv/${list}`, { language: this.lang() }, { signal });
+  }
   searchTv(query: string, year?: number | null, signal?: AbortSignal) {
     return this.get<TmdbPaged<TmdbSearchTv>>(
       '/search/tv',

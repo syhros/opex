@@ -317,6 +317,8 @@ export async function adminRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
   app.put('/settings', admin, async (req) => {
     const body = settingsPatchSchema.parse(req.body ?? {});
     const { tmdbApiKey, openSubtitlesApiKey, openSubtitlesUsername, openSubtitlesPassword, ...rest } = body;
+    const next = { ...ctx.settings.get(), ...rest };
+    if (!next.introSound && !next.introPicture) throw new HttpError(400, 'intro_kinds', 'Keep sound or picture on to find intros');
     ctx.settings.update(rest);
     if (openSubtitlesApiKey !== undefined || openSubtitlesUsername !== undefined || openSubtitlesPassword !== undefined) {
       setOsCredentials(ctx, { apiKey: openSubtitlesApiKey, username: openSubtitlesUsername, password: openSubtitlesPassword });

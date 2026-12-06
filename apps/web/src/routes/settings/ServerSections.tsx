@@ -197,6 +197,27 @@ function Transcoding({ d }: { d: ServerDraft }) {
           <Switch label="Find TV intros" checked={s.introDetection} onCheckedChange={(v) => set('introDetection', v)} />
         </SettingRow>
         <SettingRow
+          title="Find intros and credits by"
+          htmlFor="st-ik"
+          description="What neighbouring episodes are compared on. One alone reads less of each file; both find the most. Markers already found are kept."
+        >
+          <Select
+            id="st-ik"
+            className="w-44"
+            disabled={!s.introDetection}
+            value={introKinds(s)}
+            onChange={(e) => {
+              const v = e.target.value as IntroKinds;
+              set('introSound', v !== 'picture');
+              set('introPicture', v !== 'sound');
+            }}
+          >
+            <option value="both">Sound + picture</option>
+            <option value="sound">Sound only</option>
+            <option value="picture">Picture only</option>
+          </Select>
+        </SettingRow>
+        <SettingRow
           title="Check subtitle timing"
           description="Lines subtitle files up with the speech in the background. Ones that are out of time show in Needs attention, with the fix ready to apply."
         >
@@ -532,4 +553,12 @@ function RemoteSecurity({ d }: { d: ServerDraft }) {
       </SettingsSection>
     </>
   );
+}
+
+type IntroKinds = 'both' | 'sound' | 'picture';
+/** The two intro switches as one choice: one of them always stays on. */
+function introKinds(s: Pick<ServerSettings, 'introSound' | 'introPicture'>): IntroKinds {
+  if (s.introSound && !s.introPicture) return 'sound';
+  if (s.introPicture && !s.introSound) return 'picture';
+  return 'both';
 }

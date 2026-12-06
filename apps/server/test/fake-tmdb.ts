@@ -66,6 +66,8 @@ export interface FakeTmdb {
   rateLimitNext: number;
   /** Seasons ("tvId/season") that answer 404 for now, though the show lists them. */
   missingSeasons: Set<string>;
+  /** Paths of list requests (trending, popular, top rated), to check caching. */
+  lists: string[];
   close(): Promise<void>;
 }
 
@@ -91,7 +93,7 @@ async function jpeg(seed: string): Promise<Buffer> {
 }
 
 export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token'], opts: FakeTmdbOptions = {}): Promise<FakeTmdb> {
-  const state: FakeTmdb = { apiBase: '', imageBase: '', requests: [], rateLimitNext: 0, missingSeasons: new Set(), close: async () => {} };
+  const state: FakeTmdb = { apiBase: '', imageBase: '', requests: [], rateLimitNext: 0, missingSeasons: new Set(), lists: [], close: async () => {} };
   const SHOWS = [...SHARED_SHOWS, ...(opts.shows ?? [])];
   const groups = opts.episodeGroups ?? {};
   const server = http.createServer((req, res) => {
@@ -149,6 +151,20 @@ export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token'], o
           overview: `About ${x.name}`,
           poster_path: `/poster${x.id}.jpg`,
         }));
+        return send(200, { page: 1, results, total_results: results.length, total_pages: 1 });
+      }
+      if ((m = /^\/(?:trending\/(movie|tv)\/week|(movie|tv)\/(popular|top_rated))$/.exec(p))) {
+        state.lists.push(p);
+        const kind = m[1] ?? m[2];
+        const which = m[3] ?? 'trending';
+        // Each list: a title nobody has, then fixtures (reversed for popular, so the lists differ).
+        const movies = [{ id: 990001, title: 'Paper Moons', year: 2026 }, ...MOVIES.slice(0, 3)];
+        const shows = [{ id: 991001, name: 'Night Ferry', year: 2026 }, ...SHOWS.slice(0, 2)];
+        const order = <T,>(xs: T[]) => (which === 'popular' ? [...xs].reverse() : xs);
+        const results =
+          kind === 'movie'
+            ? order(movies).map((x) => ({ id: x.id, title: x.title, original_title: x.title, release_date: `${x.year}-05-01`, overview: `About ${x.title}`, poster_path: `/poster${x.id}.jpg`, popularity: 10, vote_average: 7.5 }))
+            : order(shows).map((x) => ({ id: x.id, name: x.name, original_name: x.name, first_air_date: `${x.year}-01-10`, overview: `About ${x.name}`, poster_path: `/poster${x.id}.jpg`, popularity: 10, vote_average: 8 }));
         return send(200, { page: 1, results, total_results: results.length, total_pages: 1 });
       }
       if ((m = /^\/find\/(tt\d+)$/.exec(p))) {

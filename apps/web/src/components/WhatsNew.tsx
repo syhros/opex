@@ -8,12 +8,15 @@ import { ExternalLink, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { compareVersions } from '@opex/shared';
 import { entriesBetween, noteBlocks, parseChangelog, type ChangelogEntry } from '@/lib/changelog';
+import { useAutoDismiss } from '@/lib/autoDismiss';
 import { useServerVersion } from '@/lib/version';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/States';
 
 const SEEN_KEY = 'opex.seen-version';
+/** The card closes itself after this long on screen (counted as seen, like closing it). */
+export const WHATS_NEW_SHOWN_MS = 2 * 60_000;
 
 function readSeen(): string | null {
   try {
@@ -52,11 +55,14 @@ export function WhatsNew() {
     if (version) writeSeen(version);
     setCard(false);
   };
+  const shown = card && !!version && !path.includes('/watch/');
+  const hold = useAutoDismiss(shown, WHATS_NEW_SHOWN_MS, done);
 
   return (
     <>
-      {card && version && !path.includes('/watch/') ? (
+      {shown ? (
         <div
+          {...hold}
           role="region"
           aria-label="opex was updated"
           data-testid="whats-new"

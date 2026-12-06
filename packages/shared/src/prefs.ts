@@ -20,6 +20,49 @@ export const subtitleStyleSchema = z.object({
   lift: z.number().min(0).max(60).optional(),
 });
 
+/** Home's rows, in their default order. Trending rows come from TMDB, the rest from your libraries. */
+export const HOME_ROW_IDS = [
+  'continue',
+  'recent-movies',
+  'recent-episodes',
+  'watchlist',
+  'playlists',
+  'because',
+  'trending-movies',
+  'trending-shows',
+  'gems',
+] as const;
+export type HomeRowId = (typeof HOME_ROW_IDS)[number];
+
+/**
+ * Someone's saved Home rows, made whole: unknown and repeated rows dropped, rows they've never
+ * placed (added in a later opex) put back in their default place, on.
+ */
+export function homeLayout(
+  saved: readonly { id: string; on: boolean }[] | undefined,
+): { id: HomeRowId; on: boolean }[] {
+  const known = new Set<string>(HOME_ROW_IDS);
+  const out: { id: HomeRowId; on: boolean }[] = [];
+  for (const r of saved ?? []) {
+    if (known.has(r.id) && !out.some((o) => o.id === r.id))
+      out.push({ id: r.id as HomeRowId, on: r.on });
+  }
+  HOME_ROW_IDS.forEach((id, i) => {
+    if (out.some((o) => o.id === id)) return;
+    // After the nearest default-order row before it that is already placed.
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const k = out.findIndex((o) => o.id === HOME_ROW_IDS[j]);
+      if (k >= 0) {
+        at = k + 1;
+        break;
+      }
+    }
+    out.splice(at, 0, { id, on: true });
+  });
+  return out;
+}
+
 export const userPrefsSchema = z.object({
   /** ISO 639-2 code, e.g. "eng". */
   audioLanguage: z.string().min(2).max(8).default('eng'),
@@ -39,6 +82,18 @@ export const userPrefsSchema = z.object({
   streamWindow: z.boolean().default(false),
   /** Friends' films and shows inside your own Films and TV pages (else each friend's apart). */
   joinedLibraries: z.boolean().default(false),
+  /**
+   * Home's rows, in order, each on or off (see homeLayout). Ids are kept as text: a row this opex
+   * doesn't know (saved by a newer one) is skipped rather than throwing away every setting.
+   */
+  homeRows: z
+    .array(z.object({ id: z.string().max(40), on: z.boolean() }))
+    .max(30)
+    .default(HOME_ROW_IDS.map((id) => ({ id, on: true }))),
+  /** TMDB lists on the Search page before you type. */
+  searchLists: z
+    .object({ popular: z.boolean().default(true), topRated: z.boolean().default(true) })
+    .default({}),
 });
 export type UserPrefs = z.infer<typeof userPrefsSchema>;
 export const DEFAULT_PREFS: UserPrefs = userPrefsSchema.parse({});
@@ -60,7 +115,9 @@ export const serverSettingsSchema = z.object({
   maxTranscodes: z.number().int().min(1).max(16).default(3),
   /** Convert HDR to SDR for screens that can't show HDR (off: HDR is sent as it is). */
   hdrToneMapping: z.boolean().default(true),
-  toneMapping: z.enum(['bt2390', 'hable', 'mobius', 'reinhard', 'linear', 'gamma', 'clip']).default('bt2390'),
+  toneMapping: z
+    .enum(['bt2390', 'hable', 'mobius', 'reinhard', 'linear', 'gamma', 'clip'])
+    .default('bt2390'),
   defaultRemoteQuality: qualityIdSchema.default('auto'),
   trickplay: z.boolean().default(true),
   trickplayIntervalS: z.number().int().min(2).max(60).default(10),
@@ -80,10 +137,20 @@ export const serverSettingsSchema = z.object({
    * opex hands out, such as Watch together rooms.
    */
   publicUrl: z
-    .union([z.literal(''), z.string().max(300).regex(/^https?:\/\/[^\s/]+(\/[^\s]*)?$/, 'Start with https:// (or http://)')])
+    .union([
+      z.literal(''),
+      z
+        .string()
+        .max(300)
+        .regex(/^https?:\/\/[^\s/]+(\/[^\s]*)?$/, 'Start with https:// (or http://)'),
+    ])
     .default(''),
   /** Find TV intros (chapters, then audio fingerprints across a season) for "Skip intro". */
   introDetection: z.boolean().default(true),
+  /** Compare episodes' sound to find intros and credits (one of sound and picture stays on). */
+  introSound: z.boolean().default(true),
+  /** Compare episodes' picture to find intros and credits. */
+  introPicture: z.boolean().default(true),
   /** Check subtitle files against the speech in the background; Needs attention lists the ones out of time. */
   subtitleCheck: z.boolean().default(true),
   /** OpenSubtitles: languages to download (ISO 639-1, comma-separated, e.g. "en" or "en,fr"). */

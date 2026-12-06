@@ -710,6 +710,13 @@ function routeApi(p: string, q: URLSearchParams, req: http.IncomingMessage): Jso
     return { success: true, status_code: 1, status_message: 'Success.' };
   if (p === '/3/genre/movie/list') return { genres: MOVIE_GENRES };
   if (p === '/3/genre/tv/list') return { genres: TV_GENRES };
+  // Trending this week, popular and top rated: every title, in a plausible order.
+  if ((m = /^\/3\/(?:trending\/(movie|tv)\/week|(movie|tv)\/(popular|top_rated))$/.exec(p))) {
+    const kind = m[1] ?? m[2];
+    const rank = m[3] === 'top_rated' ? 'vote_average' : 'popularity';
+    const byRank = <T extends { popularity: number; vote_average: number }>(xs: T[]) => [...xs].sort((a, b) => b[rank] - a[rank]);
+    return page(kind === 'movie' ? byRank(MOVIES).map(movieSummary) : byRank(SHOWS).map(showSummary), q);
+  }
   if (p === '/3/search/movie') {
     const y = intParam(q, 'primary_release_year', 'year');
     return page(

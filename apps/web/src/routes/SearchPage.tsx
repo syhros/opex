@@ -16,7 +16,8 @@ import { ItemLink } from '@/components/media/ItemLink';
 import { Chip } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { ReleaseSearchDialog, type ReleaseSearchTarget } from '@/components/downloads/ReleaseSearchDialog';
-import { useMe } from '@/queries/auth';
+import { useMe, usePrefs } from '@/queries/auth';
+import { DiscoverRow } from '@/components/media/DiscoverRow';
 import { useDownloadsReady } from '@/queries/downloads';
 import { useScopedNavigate } from '@/components/ScopedLink';
 import { currentScope } from '@/lib/serverScope';
@@ -91,83 +92,100 @@ export function SearchPage() {
   const anilistOnly = (fromAnilist?.other ?? []).filter((a) => ofType(a.format === 'MOVIE' ? 'movie' : 'show') && !tmdbFound.some((d) => sameAnime(a, d)));
 
   return (
-    <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
-      <h1 className="mb-4 text-2xl font-bold lg:text-3xl">Search</h1>
-      <form
-        role="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          remember();
-          inputRef.current?.blur();
-        }}
-        className="relative mb-4"
-      >
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-fg-2" aria-hidden />
-        <input
-          ref={inputRef}
-          data-testid="search-input"
-          type="search"
-          enterKeyHint="search"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Films, shows, episodes, people"
-          aria-label="Search your library"
-          className="h-12 w-full rounded-pill border border-line-2 bg-bg-2 pr-12 pl-12 text-md outline-none focus:border-accent"
-        />
-        {text ? (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => {
-              setText('');
-              inputRef.current?.focus();
-            }}
-            className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-pill text-fg-2 hover:bg-bg-3 hover:text-fg-0"
-          >
-            <X className="size-4" />
-          </button>
-        ) : null}
-      </form>
-
-      <div className="no-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter results">
-        {CHIPS.map((c) => (
-          <Chip key={c.id} data-testid={`search-chip-${c.id}`} active={type === c.id} count={r && debounced ? c.count(r) : null} onClick={() => setType(c.id)}>
-            {c.label}
-          </Chip>
-        ))}
-      </div>
-
-      {!debounced ? (
-        <RecentList
-          items={recent.data ?? []}
-          onPick={(q) => {
-            setText(q);
-            record.mutate(q);
+    <>
+      <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
+        <h1 className="mb-4 text-2xl font-bold lg:text-3xl">Search</h1>
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            remember();
+            inputRef.current?.blur();
           }}
-          onRemove={(q) => clear.mutate(q)}
-          onClear={() => clear.mutate(undefined)}
-        />
-      ) : results.isError ? (
-        <ErrorState error={results.error} onRetry={() => void results.refetch()} />
-      ) : !r ? (
-        <ResultsSkeleton />
-      ) : total === 0 && !notInLibrary.length && !anilistOnly.length ? (
-        <EmptyState icon={<SearchX />} title={`No results for “${debounced}”`}>
-          Check the spelling, or try a person, a genre or an episode title.
-        </EmptyState>
-      ) : (
-        <div className="flex flex-col gap-8" onClick={remember} aria-live="polite">
-          {showFilms && r.films.length ? <ItemGroup title="Films" count={r.counts.films} items={r.films} /> : null}
-          {showTv && r.shows.length ? <ItemGroup title="TV" count={r.counts.shows} items={r.shows} /> : null}
-          {discoverOn && notInLibrary.length ? <DiscoverGroup results={notInLibrary} anilist={!!fromAnilist} /> : null}
-          {discoverOn && anilistOnly.length ? <AnilistGroup results={anilistOnly} /> : null}
-          {showEps && r.episodes.length ? <ItemGroup title="Episodes" count={r.counts.episodes} items={r.episodes} landscape /> : null}
-          {showPeople && r.people.length ? <PeopleGroup people={r.people} count={r.counts.people} /> : null}
+          className="relative mb-4"
+        >
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-fg-2" aria-hidden />
+          <input
+            ref={inputRef}
+            data-testid="search-input"
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Films, shows, episodes, people"
+            aria-label="Search your library"
+            className="h-12 w-full rounded-pill border border-line-2 bg-bg-2 pr-12 pl-12 text-md outline-none focus:border-accent"
+          />
+          {text ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setText('');
+                inputRef.current?.focus();
+              }}
+              className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-pill text-fg-2 hover:bg-bg-3 hover:text-fg-0"
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </form>
+
+        <div className="no-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter results">
+          {CHIPS.map((c) => (
+            <Chip key={c.id} data-testid={`search-chip-${c.id}`} active={type === c.id} count={r && debounced ? c.count(r) : null} onClick={() => setType(c.id)}>
+              {c.label}
+            </Chip>
+          ))}
         </div>
-      )}
+
+        {!debounced ? (
+          <RecentList
+            items={recent.data ?? []}
+            onPick={(q) => {
+              setText(q);
+              record.mutate(q);
+            }}
+            onRemove={(q) => clear.mutate(q)}
+            onClear={() => clear.mutate(undefined)}
+          />
+        ) : results.isError ? (
+          <ErrorState error={results.error} onRetry={() => void results.refetch()} />
+        ) : !r ? (
+          <ResultsSkeleton />
+        ) : total === 0 && !notInLibrary.length && !anilistOnly.length ? (
+          <EmptyState icon={<SearchX />} title={`No results for “${debounced}”`}>
+            Check the spelling, or try a person, a genre or an episode title.
+          </EmptyState>
+        ) : (
+          <div className="flex flex-col gap-8" onClick={remember} aria-live="polite">
+            {showFilms && r.films.length ? <ItemGroup title="Films" count={r.counts.films} items={r.films} /> : null}
+            {showTv && r.shows.length ? <ItemGroup title="TV" count={r.counts.shows} items={r.shows} /> : null}
+            {discoverOn && notInLibrary.length ? <DiscoverGroup results={notInLibrary} anilist={!!fromAnilist} /> : null}
+            {discoverOn && anilistOnly.length ? <AnilistGroup results={anilistOnly} /> : null}
+            {showEps && r.episodes.length ? <ItemGroup title="Episodes" count={r.counts.episodes} items={r.episodes} landscape /> : null}
+            {showPeople && r.people.length ? <PeopleGroup people={r.people} count={r.counts.people} /> : null}
+          </div>
+        )}
+      </div>
+      {/* Outside the padded column, so the rows scroll edge to edge like Home's. */}
+      {!debounced && discoverOn ? <BrowseLists films={showFilms} tv={showTv} /> : null}
+    </>
+  );
+}
+
+/** Before you type: TMDB's popular and top rated titles, each list switched on or off in Settings → Home. */
+function BrowseLists({ films, tv }: { films: boolean; tv: boolean }) {
+  const { searchLists } = usePrefs();
+  const lists = [...(searchLists.popular ? (['popular'] as const) : []), ...(searchLists.topRated ? (['top_rated'] as const) : [])];
+  const kinds = [...(films ? (['movie'] as const) : []), ...(tv ? (['show'] as const) : [])];
+  if (!lists.length || !kinds.length) return null;
+  return (
+    <div className="mt-8 flex flex-col gap-8" data-testid="search-browse">
+      {lists.flatMap((list) => kinds.map((kind) => <DiscoverRow key={`${list}-${kind}`} list={list} kind={kind} />))}
     </div>
   );
 }

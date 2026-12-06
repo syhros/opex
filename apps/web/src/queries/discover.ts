@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AnimeDiscoverResponse, DiscoverResult, TmdbTitle, WantedEntry, WantedInput } from '@opex/shared';
+import type { AnimeDiscoverResponse, DiscoverList, DiscoverResult, TmdbTitle, WantedEntry, WantedInput } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 
@@ -61,6 +61,17 @@ export function useTmdbTitle(kind: 'movie' | 'show', tmdbId: number) {
     queryKey: qk.tmdbTitle(kind, tmdbId),
     queryFn: () => api.get<TmdbTitle>(`/api/discover/title/${kind}/${tmdbId}`),
     staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/** A TMDB list to browse (trending this week, popular, top rated), with library and watchlist status. */
+export function useDiscoverList(list: DiscoverList, kind: 'movie' | 'show', enabled = true) {
+  return useQuery({
+    queryKey: qk.discoverList(list, kind),
+    queryFn: async () => asArray<DiscoverResult>(await api.get<unknown>(`/api/discover/lists/${list}`, { query: { kind } })),
+    enabled,
+    staleTime: 30 * 60_000,
     retry: false,
   });
 }

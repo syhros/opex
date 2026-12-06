@@ -4,6 +4,25 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Added
+- Zoom the Films and TV grids like a photo library: pinch (on a touch screen or a trackpad), or
+  hold Ctrl/⌘ and scroll, for more or fewer posters per row. The poster under your fingers stays
+  put while the others glide to their new places. Ctrl/⌘ + plus and minus and the new zoom
+  buttons beside Sort do the same. Each library remembers its zoom on each device.
+- Trending this week, Popular and Top rated, from TMDB. **Trending Films** and **Trending Series**
+  rows on Home, and **Popular** and **Top rated** rows on Search before you type. Titles you have
+  say "In library"; the rest open their info page, with a quick Watchlist button. Accounts with an
+  age limit only see titles already in their libraries.
+- **Settings → Home**: choose which rows your Home shows and put them in your own order (drag, or
+  the arrows), and switch Search's Popular and Top rated lists on or off. Each person sets their
+  own.
+- Intros and credits can be found by comparing episodes' sound, their picture, or both
+  (Settings → Transcoding → Background work). Intro and credits times already found are kept.
+
+### Changed
+- The "What's new" card closes by itself after 2 minutes, and counts as read. It waits while the
+  pointer is over it or something in it has focus.
+
 ## [1.0.13]
 
 ### Fixed

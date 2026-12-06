@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DiscoverResult, WantedEntry, WatchlistEntry } from '@opex/shared';
-import { items, libraries, mediaFiles } from '../src/db/schema';
+import { eq } from 'drizzle-orm';
+import { items, libraries, mediaFiles, users } from '../src/db/schema';
 import { startFakeTmdb, type FakeTmdb } from './fake-tmdb';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -81,5 +82,30 @@ describe('discover (TMDB search) and wanted titles', () => {
     const before = tmdb.requests.filter((r) => r.startsWith('/movie/900003/videos')).length;
     await inject('GET', '/api/discover/trailer/movie/900003');
     expect(tmdb.requests.filter((r) => r.startsWith('/movie/900003/videos')).length).toBe(before);
+  });
+  it('lists what’s trending, popular and top rated on TMDB, marking what you have, and asks TMDB once in a while', async () => {
+    const get = async (list: string, kind: string) => {
+      const res = await inject('GET', `/api/discover/lists/${list}?kind=${kind}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<DiscoverResult[]>();
+    };
+    const trending = await get('trending', 'movie');
+    expect(trending.map((r) => r.title)).toEqual(['Paper Moons', 'Big Buck Test', 'Chroma Peak', 'Orbit']);
+    expect(trending.find((r) => r.tmdbId === 900003)).toMatchObject({ inLibraryItemId: orbitId });
+    expect(trending[0]).toMatchObject({ kind: 'movie', tmdbId: 990001, year: 2026, inLibraryItemId: null, wanted: false, rating: 7.5 });
+    expect((await get('popular', 'movie'))[0]!.title).toBe('Orbit');
+    expect((await get('top_rated', 'show')).map((r) => [r.kind, r.title])).toEqual([['show', 'Night Ferry'], ['show', 'Signal Lost'], ['show', 'Harbour Lights']]);
+    const asked = tmdb.lists.length;
+    await get('trending', 'movie');
+    expect(tmdb.lists.length).toBe(asked);
+    expect((await inject('GET', '/api/discover/lists/upcoming?kind=movie')).statusCode).toBe(400);
+  });
+
+  it('shows someone with an age limit only the listed titles already here for them', async () => {
+    const kid = env.ctx.db.insert(users).values({ username: 'kid', passwordHash: 'x', maxAge: 12 }).returning().get();
+    const { token } = env.ctx.auth.createSession(kid.id, 'vitest');
+    env.ctx.db.update(items).set({ certification: 'PG' }).where(eq(items.id, orbitId)).run();
+    const res = await env.app.inject({ method: 'GET', url: '/api/discover/lists/trending?kind=movie', headers: { cookie: `opex_session=${token}` } });
+    expect(res.json<DiscoverResult[]>().map((r) => r.title)).toEqual(['Orbit']);
   });
 });

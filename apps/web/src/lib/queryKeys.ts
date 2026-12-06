@@ -29,6 +29,7 @@ export const qk = {
   discover: (q: string) => ['discover', q] as const,
   discoverAnime: (q: string) => ['discover', 'anime', q] as const,
   discoverAll: ['discover'] as const,
+  discoverList: (list: string, kind: string) => ['discover', 'list', list, kind] as const,
   tmdbTitle: (kind: string, tmdbId: number) => ['discover', 'title', kind, tmdbId] as const,
   wanted: ['wanted'] as const,
   seriesSubtitles: (showId: number) => ['series-subtitles', showId] as const,

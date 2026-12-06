@@ -3,7 +3,7 @@
  * wanted titles that aren't in a library yet. When a wanted title turns up in a library
  * (same TMDB id), entries link to it.
  */
-import { pickTrailer, ratingAllowed, wantedInputSchema, type AnimeDiscoverResponse, type AnimeSearchResult, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
+import { discoverListSchema, pickTrailer, ratingAllowed, wantedInputSchema, type AnimeDiscoverResponse, type AnimeSearchResult, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -13,7 +13,7 @@ import { items, wanted } from '../db/schema';
 import { adoptWantedTitles } from '../services/watchlist';
 import { normalizeTitleKey } from '../library/parser';
 import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity } from '../metadata/matcher';
-import { getTmdb, tmdbHttpError, type TmdbCredits } from '../metadata/tmdb';
+import { getTmdb, tmdbHttpError, type TmdbCredits, type TmdbSearchMovie, type TmdbSearchTv } from '../metadata/tmdb';
 import { animeIds, discoverAnilist } from '../metadata/anime';
 import { userAccess } from '../dto/queries';
 
@@ -44,6 +44,40 @@ function wantedKeys(ctx: Ctx, userId: number): Set<string> {
   return new Set(ctx.db.select({ kind: wanted.kind, tmdbId: wanted.tmdbId }).from(wanted).where(eq(wanted.userId, userId)).all().map((w) => `${w.kind}:${w.tmdbId}`));
 }
 
+type Found = Omit<DiscoverResult, 'inLibraryItemId' | 'wanted'> & { popularity: number };
+const rating = (v: number | undefined) => (v ? Math.round(v * 10) / 10 : null);
+const fromMovie = (m: TmdbSearchMovie, poster: (p: string | null | undefined) => string | null): Found => ({
+  kind: 'movie',
+  tmdbId: m.id,
+  title: m.title,
+  year: yearOf(m.release_date),
+  overview: m.overview || null,
+  posterPath: m.poster_path ?? null,
+  posterUrl: poster(m.poster_path),
+  rating: rating(m.vote_average),
+  popularity: m.popularity ?? 0,
+});
+const fromTv = (t: TmdbSearchTv, poster: (p: string | null | undefined) => string | null): Found => ({
+  kind: 'show',
+  tmdbId: t.id,
+  title: t.name,
+  year: yearOf(t.first_air_date),
+  overview: t.overview || null,
+  posterPath: t.poster_path ?? null,
+  posterUrl: poster(t.poster_path),
+  rating: rating(t.vote_average),
+  popularity: t.popularity ?? 0,
+});
+
+/** TMDB's lists change slowly: each is asked for at most every few hours. */
+export const LIST_TTL_MS = 3 * 60 * 60_000;
+const listCaches = new WeakMap<Ctx, Map<string, { at: number; found: Found[] }>>();
+function listCache(ctx: Ctx): Map<string, { at: number; found: Found[] }> {
+  let c = listCaches.get(ctx);
+  if (!c) listCaches.set(ctx, (c = new Map()));
+  return c;
+}
+
 const trailerCaches = new WeakMap<Ctx, Map<string, { at: number; trailer: Trailer }>>();
 function trailerCache(ctx: Ctx): Map<string, { at: number; trailer: Trailer }> {
   let c = trailerCaches.get(ctx);
@@ -64,30 +98,9 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       throw tmdbHttpError(err);
     }
     const poster = (p: string | null | undefined) => (p ? tmdb.imageUrl(p, 'w342') : null);
-    const list = [
-      ...movies.results.slice(0, 20).map((m) => ({
-        kind: 'movie' as const,
-        tmdbId: m.id,
-        title: m.title,
-        year: yearOf(m.release_date),
-        overview: m.overview || null,
-        posterPath: m.poster_path ?? null,
-        posterUrl: poster(m.poster_path),
-        rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
-        popularity: m.popularity ?? 0,
-      })),
-      ...shows.results.slice(0, 20).map((t) => ({
-        kind: 'show' as const,
-        tmdbId: t.id,
-        title: t.name,
-        year: yearOf(t.first_air_date),
-        overview: t.overview || null,
-        posterPath: t.poster_path ?? null,
-        posterUrl: poster(t.poster_path),
-        rating: t.vote_average ? Math.round(t.vote_average * 10) / 10 : null,
-        popularity: t.popularity ?? 0,
-      })),
-    ].sort((a, b) => b.popularity - a.popularity);
+    const list = [...movies.results.slice(0, 20).map((m) => fromMovie(m, poster)), ...shows.results.slice(0, 20).map((t) => fromTv(t, poster))].sort(
+      (a, b) => b.popularity - a.popularity,
+    );
     const inLib = {
       movie: libraryIds(ctx, user.id, 'movie', list.filter((x) => x.kind === 'movie').map((x) => x.tmdbId)),
       show: libraryIds(ctx, user.id, 'show', list.filter((x) => x.kind === 'show').map((x) => x.tmdbId)),
@@ -102,6 +115,39 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // results don't carry a rating to check.
     if (userAccess(ctx, user.id).maxAge !== null) shown = relevant.filter((x) => inLib[x.kind].has(x.tmdbId)).slice(0, 12);
     return shown.map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib[x.kind].get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
+  });
+
+  /**
+   * A TMDB list to browse (trending this week, popular, top rated) of films or shows, whether
+   * you have them or not. Someone with an age limit sees only those already here for them:
+   * the lists carry no rating to check.
+   */
+  app.get('/discover/lists/:list', async (req): Promise<DiscoverResult[]> => {
+    const user = requireUser(req);
+    const { list } = z.object({ list: discoverListSchema }).parse(req.params);
+    const { kind } = z.object({ kind: z.enum(['movie', 'show']) }).parse(req.query);
+    const tmdb = getTmdb(ctx);
+    if (!tmdb.hasKey()) throw new HttpError(409, 'no_tmdb_key', 'TMDB isn’t set up on this server');
+    const key = `${list}:${kind}:${ctx.settings.get().metadataLanguage}`;
+    const cache = listCache(ctx);
+    let hit = cache.get(key);
+    if (!hit || Date.now() - hit.at > LIST_TTL_MS) {
+      const poster = (p: string | null | undefined) => (p ? tmdb.imageUrl(p, 'w342') : null);
+      try {
+        const found = kind === 'movie' ? (await tmdb.movieList(list)).results.map((m) => fromMovie(m, poster)) : (await tmdb.tvList(list)).results.map((t) => fromTv(t, poster));
+        hit = { at: Date.now(), found: found.slice(0, 20) };
+        cache.set(key, hit);
+      } catch (err) {
+        // TMDB down: the last answer, however old, beats an empty row.
+        if (!hit) throw tmdbHttpError(err);
+      }
+    }
+    const inLib = libraryIds(ctx, user.id, kind, hit.found.map((x) => x.tmdbId));
+    const mine = wantedKeys(ctx, user.id);
+    const limited = userAccess(ctx, user.id).maxAge !== null;
+    return hit.found
+      .filter((x) => !limited || inLib.has(x.tmdbId))
+      .map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib.get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
   });
 
   // AniList's answer to the same search, when "Anime from AniList" is on: anime TMDB knows by

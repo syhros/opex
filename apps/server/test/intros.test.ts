@@ -121,4 +121,24 @@ describe('intros review', () => {
     env.ctx.db.update(mediaFiles).set({ credits: null }).where(eq(mediaFiles.id, files[2]!)).run();
     expect((await api('POST', `/api/admin/intros/files/${files[2]}/apply`, { part: 'credits', scope: 'show' })).json()).toMatchObject({ error: 'no_marker' });
   });
+
+  it('compares only sound when picture is off, and keeps one of the two on', async () => {
+    const settings = (body: object) => env.app.inject({ method: 'PUT', url: '/api/settings', payload: body, headers: { cookie: env.cookie } });
+    expect((await settings({ introPicture: false })).statusCode).toBe(200);
+    // Switching it off changes no markers.
+    let eps = (await api('GET', `/api/admin/intros/${showId}`)).json<IntroShowResponse>().seasons[0]!.episodes;
+    expect(eps[1]!.intro).toMatchObject({ source: 'video' });
+    // Looking again: the title card is picture only, so sound alone finds nothing; hand-set ones stay.
+    await api('POST', `/api/admin/intros/${showId}/recheck`);
+    eps = (await api('GET', `/api/admin/intros/${showId}`)).json<IntroShowResponse>().seasons[0]!.episodes;
+    expect(eps[1]!.intro).toBeNull();
+    expect(eps[0]!.intro).toEqual({ start: 250, end: 256, source: 'manual' });
+    const both = await settings({ introSound: false });
+    expect(both.statusCode).toBe(400);
+    expect(env.ctx.settings.get()).toMatchObject({ introSound: true, introPicture: false });
+    expect((await settings({ introPicture: true })).statusCode).toBe(200);
+    await api('POST', `/api/admin/intros/${showId}/recheck`);
+    eps = (await api('GET', `/api/admin/intros/${showId}`)).json<IntroShowResponse>().seasons[0]!.episodes;
+    expect(eps[1]!.intro).toMatchObject({ source: 'video' });
+  });
 });

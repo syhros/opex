@@ -23,6 +23,7 @@ import { Segmented, Select, SettingRow, Switch, chipClass } from '@/components/u
 import { SaveBar, SettingCells, SettingsSection } from '@/components/ui/Settings';
 import { Skeleton } from '@/components/ui/States';
 import { FriendsTab } from '@/routes/friends/FriendsTab';
+import { HomeSettings } from '@/routes/settings/HomeRows';
 import { DownloadsDraftProvider, useDownloadsDraft } from '@/routes/settings/downloadsDraft';
 import { ServerDraftProvider, useOptionalServerDraft } from '@/routes/settings/serverDraft';
 import {
@@ -535,6 +536,8 @@ function UserSection({ id }: { id: UserSectionId }) {
           </SettingsSection>
         </>
       );
+    case 'home':
+      return <HomeSettings prefs={prefs} set={set} />;
     case 'appearance':
       return (
         <SettingsSection title="Theme" description="System follows your device’s light or dark setting.">

@@ -1,7 +1,10 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Film, Home, SlidersHorizontal, Tv, Users, X } from 'lucide-react';
+import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Film, Home, SlidersHorizontal, Tv, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { anchoredScroll, autoCols, gridCols, indexAt, maxCols, MIN_COLS, readZoom, saveZoom, stepCols, type GridGeometry } from '@/lib/gridZoom';
+import { topOfView, useGridZoom } from '@/lib/useGridZoom';
 import { cn } from '@/lib/cn';
 import { useDocumentTitle, useIsDesktop } from '@/lib/hooks';
 import { useContinue, useLibraries, useLibraryItems, type LibraryParams } from '@/queries/items';
@@ -131,8 +134,15 @@ export function LibraryPage() {
     return () => ro.disconnect();
   }, [filtersOpen, isDesktop]);
 
-  const minCard = width >= 1024 ? 168 : width >= 600 ? 140 : 100;
-  const cols = Math.max(3, Math.floor((width + GAP_X) / (minCard + GAP_X)));
+  // Zoom: columns chosen for this library on this device (null: as many as suit the width).
+  const zoomKey = `${scope ?? 'local'}:${libraryId}`;
+  const [zoomState, setZoomState] = useState<{ key: string; cols: number | null } | null>(null);
+  const chosen = zoomState?.key === zoomKey ? zoomState.cols : readZoom(zoomKey);
+  const cols = gridCols(width, GAP_X, chosen);
+  const geometry = (c: number): GridGeometry => {
+    const w = (width - GAP_X * (c - 1)) / c;
+    return { cols: c, cardW: w, rowH: Math.round(w * 1.5 + TEXT_H + GAP_Y), gapX: GAP_X, top: scrollMargin, left: gridRef.current?.getBoundingClientRect().left ?? 0, total };
+  };
   const cardW = width > 0 ? (width - GAP_X * (cols - 1)) / cols : 120;
   const rowH = Math.round(cardW * 1.5 + TEXT_H + GAP_Y);
   const rowCount = Math.ceil(total / cols);
@@ -145,9 +155,35 @@ export function LibraryPage() {
     // Keep jumped-to rows clear of the fixed desktop top nav / the iOS status bar.
     scrollPaddingStart: isDesktop ? 80 : 24,
   });
-  useEffect(() => {
+  // A layout effect, so a zoom's new row heights are in place before the frame is drawn.
+  useLayoutEffect(() => {
     virtualizer.measure();
   }, [rowH, cols, virtualizer]);
+
+  const zooming = useRef(false);
+  const zoom = (dir: -1 | 1, x: number, y: number) => {
+    if (zooming.current || width <= 0) return;
+    const next = stepCols(cols, dir, width, GAP_X);
+    if (next === cols) return;
+    const from = geometry(cols);
+    const to = geometry(next);
+    const top = anchoredScroll(indexAt(from, x, y, window.scrollY), y, window.scrollY, from, to);
+    const remembered = next === Math.min(autoCols(width, GAP_X), maxCols(width, GAP_X)) ? null : next;
+    saveZoom(zoomKey, remembered);
+    zooming.current = true;
+    void animateGrid(gridRef.current, () => {
+      flushSync(() => setZoomState({ key: zoomKey, cols: remembered }));
+      window.scrollTo({ top, behavior: 'instant' });
+      // The grid draws the rows for the new scroll position now, not on the next scroll event.
+      window.dispatchEvent(new Event('scroll'));
+    }).finally(() => (zooming.current = false));
+  };
+  const pageRef = useRef<HTMLDivElement>(null);
+  useGridZoom(pageRef, zoom, total > 0);
+  const zoomByButton = (dir: -1 | 1) => {
+    const r = gridRef.current?.getBoundingClientRect();
+    if (r) zoom(dir, r.left + r.width / 2, topOfView(r));
+  };
 
   const virtualRows = virtualizer.getVirtualItems();
   const lastRow = virtualRows[virtualRows.length - 1];
@@ -183,7 +219,7 @@ export function LibraryPage() {
   );
 
   return (
-    <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
+    <div ref={pageRef} className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="mr-auto flex min-w-0 items-center text-2xl font-bold lg:text-3xl">
           {(libs.data && libs.data.length > 1) || friendLibs.length || scope !== null ? (
@@ -279,6 +315,31 @@ export function LibraryPage() {
         >
           <span className="max-sm:sr-only">{order === 'asc' ? 'Asc' : 'Desc'}</span>
         </Button>
+        {/* Pinching does this on touch screens. */}
+        <div className="flex [@media(pointer:coarse)]:hidden" role="group" aria-label="Poster size">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-10 rounded-r-none px-2.5"
+            aria-label="Bigger posters"
+            title="Bigger posters (Ctrl +)"
+            data-testid="zoom-in"
+            disabled={cols <= MIN_COLS}
+            onClick={() => zoomByButton(-1)}
+            icon={<ZoomIn className="size-4" />}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-10 rounded-l-none border-l border-line-1 px-2.5"
+            aria-label="Smaller posters"
+            title="Smaller posters (Ctrl −)"
+            data-testid="zoom-out"
+            disabled={cols >= maxCols(width, GAP_X)}
+            onClick={() => zoomByButton(1)}
+            icon={<ZoomOut className="size-4" />}
+          />
+        </div>
         <Button
           data-testid="filter-button"
           size="sm"
@@ -343,7 +404,11 @@ export function LibraryPage() {
                     const i = row.index * cols + c;
                     if (i >= total) return <div key={c} />;
                     const item = items[i];
-                    return item ? <PosterCard key={`${item.remote?.serverId ?? 'l'}:${item.id}`} item={item} /> : <PosterSkeleton key={`s${i}`} />;
+                    return (
+                      <div key={item ? `${item.remote?.serverId ?? 'l'}:${item.id}` : `s${i}`} className="min-w-0" data-grid-index={i}>
+                        {item ? <PosterCard item={item} /> : <PosterSkeleton />}
+                      </div>
+                    );
                   })}
                 </div>
               ))}
@@ -483,4 +548,37 @@ function LibraryContinueRow({ libraryId }: { libraryId: number }) {
       </Row>
     </div>
   );
+}
+
+/**
+ * Run a zoom's change as an animation where the browser can (View Transitions): each poster on
+ * screen glides from its old place and size to its new one, and the ones arriving fade in. Only
+ * the posters on screen take part, so a big library costs no more than a small one.
+ */
+function animateGrid(grid: HTMLElement | null, change: () => void): Promise<void> {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+  if (!grid || !doc.startViewTransition || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    change();
+    return Promise.resolve();
+  }
+  const cards = () => Array.from(grid.querySelectorAll<HTMLElement>('[data-grid-index]'));
+  const name = () => {
+    for (const c of cards()) {
+      const r = c.getBoundingClientRect();
+      const onScreen = r.bottom > 0 && r.top < window.innerHeight;
+      c.style.viewTransitionName = onScreen ? `grid-${c.dataset.gridIndex}` : '';
+    }
+  };
+  name();
+  document.documentElement.classList.add('grid-zooming');
+  const t = doc.startViewTransition(() => {
+    change();
+    name();
+  });
+  return t.finished
+    .catch(() => undefined)
+    .finally(() => {
+      for (const c of cards()) c.style.viewTransitionName = '';
+      document.documentElement.classList.remove('grid-zooming');
+    });
 }

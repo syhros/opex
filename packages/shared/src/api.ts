@@ -1135,6 +1135,10 @@ export { serverSettingsSchema, userPrefsSchema };
 
 // ── Discover (TMDB titles not necessarily in a library) ──────────────────
 
+/** TMDB lists to browse: trending this week, popular now, top rated. */
+export const discoverListSchema = z.enum(['trending', 'popular', 'top_rated']);
+export type DiscoverList = z.infer<typeof discoverListSchema>;
+
 export interface DiscoverResult {
   kind: 'movie' | 'show';
   tmdbId: number;

@@ -18,4 +18,9 @@ export const DEFAULT_PREFS: UserPrefs = {
   skipForwardS: 30,
   streamWindow: false,
   joinedLibraries: false,
+  homeRows: ['continue', 'recent-movies', 'recent-episodes', 'watchlist', 'playlists', 'because', 'trending-movies', 'trending-shows', 'gems'].map((id) => ({
+    id,
+    on: true,
+  })),
+  searchLists: { popular: true, topRated: true },
 };

@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Clapperboard } from 'lucide-react';
-import type { HomeRow, ItemSummary } from '@opex/shared';
-import { useCallback } from 'react';
+import { homeLayout, type HomeRow, type ItemSummary } from '@opex/shared';
+import { useCallback, type ReactNode } from 'react';
 import { episodeCode, plural } from '@/lib/format';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useHome, useRemoveFromContinue, undoRemoveFromContinue } from '@/queries/items';
-import { useMe } from '@/queries/auth';
+import { useMe, usePrefs } from '@/queries/auth';
+import { currentScope } from '@/lib/serverScope';
+import { DiscoverRow } from '@/components/media/DiscoverRow';
 import { LandscapeCard, LandscapeSkeleton, PosterCard, PosterSkeleton } from '@/components/media/Cards';
 import { PlaylistWideCard } from '@/components/media/Playlist';
 import { Row, RowItem } from '@/components/media/Row';
@@ -21,6 +23,9 @@ export function HomePage() {
   useDocumentTitle('Home');
   const home = useHome();
   const me = useMe();
+  const layout = homeLayout(usePrefs().homeRows);
+  // TMDB's lists are this server's; a friend's Home shows only their libraries.
+  const local = currentScope() === null;
   const refresh = useCallback(() => home.refetch(), [home]);
 
   return (
@@ -52,9 +57,15 @@ export function HomePage() {
             </EmptyState>
           ) : null}
           <div className="flex flex-col gap-8 lg:gap-10">
-            {home.data.rows.map((row) => (
-              <HomeRowView key={row.id} row={row} />
-            ))}
+            {layout
+              .filter((r) => r.on)
+              .flatMap(({ id }): ReactNode[] => {
+                if (id === 'trending-movies' || id === 'trending-shows') {
+                  return local ? [<DiscoverRow key={id} list="trending" kind={id === 'trending-movies' ? 'movie' : 'show'} />] : [];
+                }
+                // "Because you watched" can be several rows; they keep their slot together.
+                return home.data.rows.filter((row) => row.kind === id).map((row) => <HomeRowView key={row.id} row={row} />);
+              })}
           </div>
         </>
       )}
