@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.8]
+
 ### Added
 - Friends' titles in joined libraries get the same hover actions and menus as yours. **Mark as
   watched** is saved on the friend's server, where the title plays. **Add to Watchlist** keeps it on
