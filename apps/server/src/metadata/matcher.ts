@@ -15,6 +15,7 @@ import {
   itemImages,
   itemPeople,
   items,
+  libraries,
   mediaFiles,
   people,
   playlistEntries,
@@ -26,7 +27,8 @@ import { reindexItems, reindexPeople } from '../services/search-index';
 import { adoptWantedTitles } from '../services/watchlist';
 import path from 'node:path';
 import { applyLocalMetadata } from '../library/localmeta';
-import { looksLikeAnimeRelease, matchEpisode, normalizeTitleKey, parseName, sortTitleOf, type NameParse } from '../library/parser';
+import { looksLikeAnimeRelease, matchEpisode, normalizeTitleKey, parseMediaPath, parseName, sortTitleOf, type NameParse } from '../library/parser';
+import { isWithin, relPath } from '../library/paths';
 import { animeByTmdb, animeIds, identifyAnime, planCour, planFromEpisodeGroup, planRenumber, unplaced, type AnimeMatch, type EpisodeMove, type EpisodeNumbers } from './anime';
 import { enqueueArtwork, upsertImage, type ImageType } from './artwork';
 import {
@@ -538,6 +540,23 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
     result.detailIds.push(...ppl.detailIds);
   }
 
+  // A refresh or Fix match places renumbered episodes again, from their files' own numbers: an
+  // older placement may have used an out-of-date ID list.
+  if (opts.mode && opts.mode !== 'auto') {
+    const back = restoreFileNumbers(ctx, show);
+    if (back.length) result.itemIds.push(...back);
+  }
+
+  // Seasons TMDB doesn't have, anime or not: one of its "Seasons" episode groups says where they
+  // are. TMDB's own split comes before the anime ID list, which can lag behind TMDB merging seasons.
+  if (unplaced(episodeNumbers(ctx, show.id), t.seasons ?? []).length) {
+    const moves = await groupMoves(ctx, show, t, opts.signal);
+    if (moves.length) {
+      ctx.log.info({ showId: show.id, moved: moves.length }, 'episodes placed by TMDB episode group');
+      result.itemIds.push(...applyEpisodeMoves(ctx, show, moves));
+    }
+  }
+
   // Anime numbered differently from TMDB ("Show - 112", a "season" TMDB keeps as one): renumber first.
   const anime = show.anime ?? (opts.showFields ? animeByTmdb(t) : show.animeAuto);
   if (anime && settings.animeMetadata) {
@@ -554,23 +573,16 @@ async function applyShow(ctx: Ctx, show: Item, t: TmdbTv, confidence: number, op
     }
   }
 
-  // Seasons TMDB doesn't have, anime or not: one of its "Seasons" episode groups says where they are.
-  if (unplaced(episodeNumbers(ctx, show.id), t.seasons ?? []).length) {
-    const moves = await groupMoves(ctx, show, t, opts.signal);
-    if (moves.length) {
-      ctx.log.info({ showId: show.id, moved: moves.length }, 'episodes placed by TMDB episode group');
-      result.itemIds.push(...applyEpisodeMoves(ctx, show, moves));
-    }
-  }
-
   // Seasons & episodes we actually have on disk.
   const seasons = ctx.db.select().from(items).where(and(eq(items.showId, show.id), eq(items.kind, 'season'))).all();
   const known = new Set((t.seasons ?? []).map((s) => s.season_number));
   for (const season of seasons) {
     const n = season.seasonNumber ?? 0;
     const eps = ctx.db.select().from(items).where(and(eq(items.parentId, season.id), eq(items.kind, 'episode'))).all();
-    // Auto mode on an already-matched show: only fetch seasons with new (unmatched/pending) episodes.
-    if (!opts.showFields && opts.mode === 'auto' && season.matchState !== 'pending' && eps.every((e) => e.matchState !== 'pending')) continue;
+    // Auto mode on an already-matched show: only fetch seasons with new or still unmatched episodes
+    // (an episode TMDB lacked last time, or one an older version failed to place, gets another look).
+    const settled = (s: Item['matchState']) => s === 'matched' || s === 'locked';
+    if (!opts.showFields && opts.mode === 'auto' && season.matchState !== 'pending' && eps.every((e) => settled(e.matchState))) continue;
     let s: TmdbSeason | null = null;
     if (known.size === 0 || known.has(n)) {
       try {
@@ -744,6 +756,27 @@ function mayBeAnime(ctx: Ctx, item: Item): boolean {
 }
 
 /** A show's episodes, for renumbering. Locked and already renumbered ones stay put. */
+/**
+ * Episodes opex renumbered itself (anime, episode groups) put back at their file's own numbers,
+ * to be placed again. Absolute numbers ("Show - 112") stay: placing them again gives the same answer.
+ */
+function restoreFileNumbers(ctx: Ctx, show: Item): number[] {
+  const lib = ctx.db.select().from(libraries).where(eq(libraries.id, show.libraryId)).get();
+  if (!lib) return [];
+  const moves: EpisodeMove[] = [];
+  const eps = ctx.db.select().from(items).where(and(eq(items.showId, show.id), eq(items.kind, 'episode'))).all();
+  for (const ep of eps) {
+    if (!(ep.hints as ItemHints | null)?.animeMapped || ep.matchState === 'locked') continue;
+    const file = ctx.db.select({ path: mediaFiles.path }).from(mediaFiles).where(eq(mediaFiles.itemId, ep.id)).orderBy(mediaFiles.id).get();
+    const root = file && lib.paths.find((r) => isWithin(r, file.path));
+    if (!file || !root) continue;
+    const p = parseMediaPath(relPath(root, file.path), 'shows');
+    if (p.kind !== 'episode' || p.absolute) continue;
+    moves.push({ id: ep.id, season: p.season, episode: p.episode, episodeEnd: p.episodeEnd });
+  }
+  return moves.length ? applyEpisodeMoves(ctx, show, moves, false) : [];
+}
+
 /** The "Seasons" episode group (type 6) that places the most of a show's unplaced episodes. */
 async function groupMoves(ctx: Ctx, show: Item, t: TmdbTv, signal?: AbortSignal): Promise<EpisodeMove[]> {
   const tmdb = getTmdb(ctx);
@@ -789,7 +822,7 @@ function episodeNumbers(ctx: Ctx, showId: number): EpisodeNumbers[] {
  * Move episodes to new numbers (creating seasons as needed). One landing on an episode that's
  * already there joins it, files and watch state included. Returns the ids changed or removed.
  */
-function applyEpisodeMoves(ctx: Ctx, show: Item, moves: EpisodeMove[]): number[] {
+function applyEpisodeMoves(ctx: Ctx, show: Item, moves: EpisodeMove[], mapped = true): number[] {
   const touched: number[] = [];
   ctx.db.$client.transaction(() => {
     for (const m of moves) {
@@ -820,7 +853,8 @@ function applyEpisodeMoves(ctx: Ctx, show: Item, moves: EpisodeMove[]): number[]
         touched.push(...mergeItems(ctx, ep.id, there.id), there.id);
         continue;
       }
-      const hints = { ...((ep.hints ?? {}) as ItemHints), animeMapped: true };
+      const hints: ItemHints = { ...((ep.hints ?? {}) as ItemHints), animeMapped: true };
+      if (!mapped) delete hints.animeMapped;
       ctx.db
         .update(items)
         .set({

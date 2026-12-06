@@ -422,14 +422,24 @@ export class LibraryService {
         ),
       )
       .all();
-    for (const r of rows) {
+    // Matched shows with episodes still unmatched (TMDB lacked them then, or an older version placed
+    // them wrong): refreshed in full, which fetches every season again and re-places renumbered episodes.
+    const shows = this.ctx.db.$client
+      .prepare(
+        `SELECT DISTINCT s.id, s.library_id AS libraryId FROM items s JOIN items e ON e.show_id = s.id
+          WHERE s.kind = 'show' AND s.match_state IN ('matched', 'locked') AND s.tmdb_id IS NOT NULL
+            AND e.kind = 'episode' AND e.match_state = 'unmatched'`,
+      )
+      .all() as { id: number; libraryId: number }[];
+    const queue = [...rows.map((r) => ({ ...r, mode: 'reidentify' as const })), ...shows.filter((s) => !rows.some((r) => r.id === s.id)).map((s) => ({ ...s, mode: 'refresh' as const }))];
+    for (const r of queue) {
       // Counted in the library's progress, so Needs attention's Retry waits for these too.
       const t = this.tracker(r.libraryId);
       if (!t.match.has(r.id)) t.matchTotal++;
       t.match.add(r.id);
-      this.ctx.jobs.enqueue('match', { itemId: r.id, libraryId: r.libraryId, mode: 'reidentify' }, { dedupeKey: `match:${r.id}`, priority: 2 });
+      this.ctx.jobs.enqueue('match', { itemId: r.id, libraryId: r.libraryId, mode: r.mode }, { dedupeKey: `match:${r.id}`, priority: 2 });
     }
-    return rows.length;
+    return queue.length;
   }
 
   /** Re-read settings: watcher on/off, nightly time, trickplay backlog. */

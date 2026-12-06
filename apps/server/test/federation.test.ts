@@ -133,6 +133,15 @@ describe('watching a friend’s server through yours', () => {
     expect(list.body[0]!.id).toBe(r.id);
   });
 
+  it('shows which opex version the friend runs, asking once for links made before it was kept', async () => {
+    const r = await link();
+    expect(r.version).toBe(a.ctx.config.version);
+    b.ctx.db.update(remoteServers).set({ version: null }).run();
+    expect((await call<RemoteServerInfo[]>(b, 'GET', '/api/friends/servers')).body[0]!.version).toBeNull();
+    await expect.poll(() => b.ctx.db.select().from(remoteServers).get()!.version).toBe(a.ctx.config.version);
+    expect((await call<RemoteServerInfo[]>(b, 'GET', '/api/friends/servers')).body[0]!.version).toBe(a.ctx.config.version);
+  });
+
   it('follows A’s admin changing the shared libraries', async () => {
     const r = await link([s.libs.films]);
     await call(b, 'POST', `/api/remote/${r.id}/progress`, { itemId: s.movies.inception, positionS: 5, durationS: 100, state: 'paused' });

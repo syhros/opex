@@ -13,7 +13,7 @@ interface Movie {
   imdb?: string;
   cast: number[];
 }
-interface Show {
+export interface Show {
   id: number;
   name: string;
   year: number;
@@ -44,7 +44,7 @@ export const MOVIES: Movie[] = [
   { id: 900014, title: 'Lantern Keepers III: Return to Port', year: 2011, cast: [] },
   { id: 900015, title: 'R7', year: 2025, cast: [] },
 ];
-export const SHOWS: Show[] = [
+const SHARED_SHOWS: Show[] = [
   { id: 910001, name: 'Signal Lost', year: 2019, seasons: { 0: 1, 1: 4, 2: 2 }, cast: [920003, 920004] },
   { id: 910002, name: 'Harbour Lights', year: 2016, seasons: { 1: 3 }, cast: [920005] },
   // Anime (test/anime.test.ts): two seasons; one long season; a season in two parts.
@@ -52,6 +52,7 @@ export const SHOWS: Show[] = [
   { id: 910004, name: 'Long Voyage', year: 2021, seasons: { 1: 24 }, cast: [], anime: true },
   { id: 910005, name: 'Ember Blade', year: 2022, seasons: { 1: 12, 2: 24 }, cast: [], anime: true },
 ];
+export const SHOWS = SHARED_SHOWS;
 
 const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 const person = (id: number) => ({ id, name: `Person ${id - 920000}`, profile_path: `/p${id}.jpg`, known_for_department: 'Acting' });
@@ -63,7 +64,16 @@ export interface FakeTmdb {
   requests: string[];
   /** Respond 429 (Retry-After: 1) to the next N API requests. */
   rateLimitNext: number;
+  /** Seasons ("tvId/season") that answer 404 for now, though the show lists them. */
+  missingSeasons: Set<string>;
   close(): Promise<void>;
+}
+
+export interface FakeTmdbOptions {
+  /** More shows, on top of the shared fixtures. */
+  shows?: Show[];
+  /** "Seasons" episode groups (type 6) per show: one list of TMDB [season, episode] per release season. */
+  episodeGroups?: Record<number, { name: string; seasons: [number, number][][] }[]>;
 }
 
 const jpegCache = new Map<string, Buffer>();
@@ -80,8 +90,10 @@ async function jpeg(seed: string): Promise<Buffer> {
   return b;
 }
 
-export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token']): Promise<FakeTmdb> {
-  const state: FakeTmdb = { apiBase: '', imageBase: '', requests: [], rateLimitNext: 0, close: async () => {} };
+export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token'], opts: FakeTmdbOptions = {}): Promise<FakeTmdb> {
+  const state: FakeTmdb = { apiBase: '', imageBase: '', requests: [], rateLimitNext: 0, missingSeasons: new Set(), close: async () => {} };
+  const SHOWS = [...SHARED_SHOWS, ...(opts.shows ?? [])];
+  const groups = opts.episodeGroups ?? {};
   const server = http.createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://x');
@@ -180,11 +192,25 @@ export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token']): 
           external_ids: { imdb_id: mv.imdb ?? `tt${mv.id}` },
         });
       }
+      if ((m = /^\/tv\/(\d+)\/episode_groups$/.exec(p))) {
+        const id = Number(m[1]);
+        const results = (groups[id] ?? []).map((g, i) => ({ id: `${id}-${i}`, name: g.name, type: 6, episode_count: g.seasons.flat().length, group_count: g.seasons.length }));
+        return send(200, { id, results });
+      }
+      if ((m = /^\/tv\/episode_group\/(\d+)-(\d+)$/.exec(p))) {
+        const g = groups[Number(m[1])]?.[Number(m[2])];
+        if (!g) return send(404, { status_code: 34, status_message: 'not found' });
+        return send(200, {
+          id: `${m[1]}-${m[2]}`,
+          name: g.name,
+          groups: g.seasons.map((eps, order) => ({ name: `Season ${order + 1}`, order, episodes: eps.map(([s, e], i) => ({ season_number: s, episode_number: e, order: i })) })),
+        });
+      }
       if ((m = /^\/tv\/(\d+)\/season\/(\d+)$/.exec(p))) {
         const sh = SHOWS.find((x) => x.id === Number(m![1]));
         const n = Number(m[2]);
         const count = sh?.seasons[n];
-        if (!sh || count === undefined) return send(404, { status_code: 34, status_message: 'not found' });
+        if (!sh || count === undefined || state.missingSeasons.has(`${sh.id}/${n}`)) return send(404, { status_code: 34, status_message: 'not found' });
         return send(200, {
           id: sh.id * 10 + n,
           name: n === 0 ? 'Specials' : `Season ${n}`,

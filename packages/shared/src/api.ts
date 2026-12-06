@@ -348,6 +348,8 @@ export interface AcceptInviteResponse {
   token: string;
   name: string;
   libraries: { id: number; name: string; type: 'movies' | 'shows' }[];
+  /** The sharing server's opex version (older servers leave it out). */
+  version?: string;
 }
 
 export const addRemoteServerSchema = z.object({
@@ -364,6 +366,8 @@ export interface RemoteServerInfo {
   createdAt: string;
   lastSeenAt: string | null;
   lastError: string | null;
+  /** The opex version their server last reported; null if it hasn't been reached since. */
+  version: string | null;
 }
 
 /**

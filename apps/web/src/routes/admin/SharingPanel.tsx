@@ -116,6 +116,7 @@ function WatchSection() {
                 <p className="font-medium">{s.name}</p>
                 <p className="truncate text-sm text-fg-2">
                   {s.libraries.map((l) => l.name).join(', ') || 'Nothing shared'} · {s.lastError ? <span className="text-danger">{s.lastError}</span> : s.lastSeenAt ? `reached ${formatRelative(s.lastSeenAt)}` : s.url}
+                  {s.version ? ` · opex ${s.version}` : ''}
                 </p>
               </div>
               <SpeedTestButton serverId={s.id} />

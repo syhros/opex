@@ -44,6 +44,7 @@ export function FriendsTab() {
               <p className="font-semibold">{s.name}</p>
               <p className={s.lastError ? 'text-sm text-danger' : 'text-sm text-fg-2'}>
                 {s.lastError ?? (s.lastSeenAt ? `Reached ${formatRelative(s.lastSeenAt)}` : 'Not reached yet')}
+                {s.version ? ` · opex ${s.version}` : ''}
               </p>
             </div>
             <IconButton label={`Check ${s.name} again`} onClick={() => refresh.mutate(s.id)} disabled={refresh.isPending}>

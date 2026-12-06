@@ -64,7 +64,7 @@ export function acceptInvite(ctx: Ctx, code: string, remoteName: string): Accept
   });
   if (!result) throw new HttpError(403, 'invalid_invite', 'This invite is not valid: it may have been used or have expired');
   ctx.log.info({ friend: result.name, server: remoteName }, 'share invite accepted');
-  return { token, name: result.sharerName, libraries: existingLibraries(ctx, result.libraryIds) };
+  return { token, name: result.sharerName, libraries: existingLibraries(ctx, result.libraryIds), version: ctx.config.version };
 }
 
 export function linkForToken(ctx: Ctx, token: string): FederationLink | null {
@@ -169,7 +169,7 @@ export function deleteInvite(ctx: Ctx, id: number): void {
 // ── Watching (B) ─────────────────────────────────────────────────────────────
 
 export function remoteDto(r: RemoteServer): RemoteServerInfo {
-  return { id: r.id, name: r.name, url: r.url, libraries: r.libraries, createdAt: r.createdAt, lastSeenAt: r.lastSeenAt, lastError: r.lastError };
+  return { id: r.id, name: r.name, url: r.url, libraries: r.libraries, createdAt: r.createdAt, lastSeenAt: r.lastSeenAt, lastError: r.lastError, version: r.version };
 }
 
 export function getRemote(ctx: Ctx, id: number): RemoteServer {
@@ -209,7 +209,7 @@ export async function addRemoteServer(ctx: Ctx, invite: string, ourName: string,
   const accepted = (await res.json()) as AcceptInviteResponse;
   const row = ctx.db
     .insert(remoteServers)
-    .values({ name: accepted.name, url: parsed.url, token: accepted.token, certPem, libraries: accepted.libraries, lastSeenAt: new Date().toISOString() })
+    .values({ name: accepted.name, url: parsed.url, token: accepted.token, certPem, libraries: accepted.libraries, version: typeof accepted.version === 'string' ? accepted.version.slice(0, 32) : null, lastSeenAt: new Date().toISOString() })
     .returning()
     .get();
   ctx.log.info({ server: accepted.name, url: parsed.url }, 'linked to a friend’s server');
@@ -240,8 +240,9 @@ export async function refreshRemote(ctx: Ctx, id: number, fetchImpl: typeof fetc
     const res = await fetchForRemote(r, fetchImpl)(`${r.url}/api/federation/info`, { headers: { authorization: `Bearer ${r.token}` }, signal: AbortSignal.timeout(8000) });
     if (res.status === 401 || res.status === 403) throw new Error('Your access was removed by their server');
     if (!res.ok) throw new Error(`Their server answered ${res.status}`);
-    const info = (await res.json()) as { libraries: RemoteServer['libraries'] };
-    const row = ctx.db.update(remoteServers).set({ libraries: info.libraries, lastSeenAt: new Date().toISOString(), lastError: null }).where(eq(remoteServers.id, id)).returning().get();
+    const info = (await res.json()) as { libraries: RemoteServer['libraries']; version?: unknown };
+    const version = typeof info.version === 'string' ? info.version.slice(0, 32) : null;
+    const row = ctx.db.update(remoteServers).set({ libraries: info.libraries, version, lastSeenAt: new Date().toISOString(), lastError: null }).where(eq(remoteServers.id, id)).returning().get();
     return remoteDto(row);
   } catch (err) {
     const msg = (err as Error).message;

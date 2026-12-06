@@ -111,9 +111,17 @@ export async function federationRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl
   });
 
   // ── Friends' servers this one can watch ──────────────────────────────────
+  // Links made before servers reported their version: ask each once, in the background.
+  const askedVersion = new Set<number>();
   app.get('/friends/servers', async (req): Promise<RemoteServerInfo[]> => {
     requireUser(req);
-    return ctx.db.select().from(remoteServers).all().map(remoteDto);
+    const rows = ctx.db.select().from(remoteServers).all();
+    for (const r of rows) {
+      if (r.version || askedVersion.has(r.id)) continue;
+      askedVersion.add(r.id);
+      void refreshRemote(ctx, r.id, fetchImpl).catch(() => undefined);
+    }
+    return rows.map(remoteDto);
   });
 
   app.post('/friends/servers', async (req, reply): Promise<RemoteServerInfo> => {

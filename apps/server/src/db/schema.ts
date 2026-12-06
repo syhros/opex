@@ -561,6 +561,8 @@ export const remoteServers = sqliteTable('remote_servers', {
   createdAt: text('created_at').notNull().default(now),
   lastSeenAt: text('last_seen_at'),
   lastError: text('last_error'),
+  /** The opex version their server last reported (null until it has been asked). */
+  version: text('version'),
 });
 
 /**

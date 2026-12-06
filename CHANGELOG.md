@@ -4,6 +4,21 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Fixed
+- Episodes left "Unmatched: SxxEyy wasn't found on TMDB" under a show that did match are now
+  asked about again. Before, nothing retried them, so one bad answer from TMDB (a blip, or a
+  season TMDB hadn't listed yet) stuck for good. Needs attention's **Retry** and the nightly full
+  scan now refresh any matched show that still has unmatched episodes. Existing ones clear at the
+  next nightly scan, or straight away with Retry.
+- Anime seasons that TMDB keeps as one long season are placed by TMDB's own "Seasons" episode
+  group before the anime ID list is used. The ID list was out of date for Jujutsu Kaisen, so
+  "S02E12" and "S03E01" landed at episodes 59 and 60. **Fix match**, **Refresh** and Retry put
+  episodes opex had renumbered back to their file's numbers, then place them again.
+
+### Added
+- Friends' servers show which opex version they run, in Settings → Sharing and on the Friends
+  page, so you can tell whether a friend has a fix yet.
+
 ## [1.0.12]
 
 ### Fixed

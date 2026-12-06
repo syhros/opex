@@ -594,6 +594,7 @@ export async function scanLibrary(
   if (lib.type === 'shows') for (const id of regroupShows(ctx, libraryId)) matchRoots.add(id);
 
   // Items still waiting for a match (e.g. TMDB key added later, previous failure).
+  const stuckShows = new Set<number>();
   if (mode === 'full') {
     const pending = ctx.db
       .select({ id: items.id })
@@ -601,6 +602,17 @@ export async function scanLibrary(
       .where(and(eq(items.libraryId, libraryId), inArray(items.kind, ['movie', 'show']), eq(items.matchState, 'pending')))
       .all();
     for (const p of pending) matchRoots.add(p.id);
+    // Matched shows with episodes still unmatched: the nightly scan gives those another look.
+    const stuck = ctx.db.$client
+      .prepare(
+        `SELECT DISTINCT e.show_id AS id FROM items e JOIN items s ON s.id = e.show_id
+          WHERE e.library_id = ? AND e.kind = 'episode' AND e.match_state = 'unmatched' AND s.match_state = 'matched'`,
+      )
+      .all(libraryId) as { id: number }[];
+    for (const s of stuck) {
+      matchRoots.add(s.id);
+      stuckShows.add(s.id);
+    }
   }
   // Only roots whose items actually need metadata.
   for (const rootId of matchRoots) {
@@ -608,6 +620,7 @@ export async function scanLibrary(
     if (!root) continue;
     const needs =
       root.matchState === 'pending' ||
+      stuckShows.has(root.id) ||
       (root.kind === 'show' &&
         ctx.db
           .select({ id: items.id })
