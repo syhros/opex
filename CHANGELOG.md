@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.12]
+
 ### Fixed
 - A Films library and a TV library on the same folder (one downloads folder for everything) no
   longer flood Needs attention. A Films library skips anything named like an episode ("S01E03",
