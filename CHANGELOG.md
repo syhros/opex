@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.13]
+
 ### Fixed
 - Episodes left "Unmatched: SxxEyy wasn't found on TMDB" under a show that did match are now
   asked about again. Before, nothing retried them, so one bad answer from TMDB (a blip, or a
