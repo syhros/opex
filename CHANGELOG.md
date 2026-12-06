@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.10]
+
 ### Fixed
 - Opening **Uninstall opex.exe** from the install folder uninstalls opex. It used to open the
   update window instead. Uninstalling from Windows Settings → Apps already worked.
