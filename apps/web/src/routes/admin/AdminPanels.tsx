@@ -684,7 +684,7 @@ function OpenAttention({ onShowIgnored }: { onShowIgnored: () => void }) {
     <>
       {check.checking
         ? 'Checking everything again. The list comes back with only what’s still wrong once that’s done.'
-        : 'Retry reads failed files again, searches again for unmatched titles and rescans your libraries. Ignore hides one for good.'}{' '}
+        : 'Retry reads failed files again, searches again for unmatched titles, rescans your libraries and removes files you’ve deleted. Ignore hides one for good.'}{' '}
       {dismissal.count ? (
         <button type="button" className="font-medium text-accent-text hover:underline" onClick={onShowIgnored} data-testid="attention-show-ignored">
           Show {dismissal.count} ignored

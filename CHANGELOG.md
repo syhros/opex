@@ -4,6 +4,11 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Changed
+- Needs attention's **Retry** removes files you've deleted straight away, instead of listing them
+  as "Missing file" for 7 days. Only files in folders opex could read count, so an unplugged drive
+  or a sleeping network share loses nothing. Ordinary scans still wait 7 days.
+
 ## [1.0.10]
 
 ### Changed

@@ -371,7 +371,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .limit(500)
       .all();
     for (const f of missing) {
-      rows.push({ itemId: f.itemId!, reason: 'missing_file', detail: `File missing since ${f.since!.slice(0, 10)}`, path: f.path });
+      rows.push({ itemId: f.itemId!, reason: 'missing_file', detail: `File missing since ${f.since!.slice(0, 10)}. Retry removes it if it’s still gone.`, path: f.path });
     }
 
     const failed = ctx.db
@@ -484,7 +484,8 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
 
   /**
    * Retry everything: read the files that failed again, search TMDB again for unmatched and
-   * doubtful titles, and quickly scan every library. Returns the scan statuses; each library
+   * doubtful titles, and quickly scan every library, removing files that are gone (not waiting
+   * out the grace period). Returns the scan statuses; each library
    * stays busy until that work is done, then the list holds only what's still wrong.
    */
   app.post('/admin/attention/refresh', admin, async () => {
@@ -492,7 +493,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // cleared although size and date are the same); a routine quick scan leaves them be.
     ctx.library.reprobeFailed();
     if (getTmdb(ctx).hasKey()) ctx.library.retryMatching();
-    ctx.library.scanAll('incremental');
+    ctx.library.scanAll('incremental', { forgetMissing: true });
     return ctx.library.scanStatus();
   });
 

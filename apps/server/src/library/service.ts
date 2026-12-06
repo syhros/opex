@@ -41,6 +41,8 @@ export class LibraryService {
   private nightlyTimer: NodeJS.Timeout | null = null;
   private running = new Set<number>();
   private rescan = new Map<number, 'full' | 'incremental'>();
+  /** Libraries whose next scan removes missing files now (see scanLibrary's forgetMissing). */
+  private forgetMissing = new Set<number>();
   private lastBroadcast = new Map<number, number>();
   private started = false;
   /** Watcher debounce (ms) before an incremental scan of the affected library. */
@@ -84,10 +86,11 @@ export class LibraryService {
 
   // ── Scans ──────────────────────────────────────────────────────────────
 
-  /** Queue a scan. Returns the library's status. */
-  scan(libraryId: number, mode: 'full' | 'incremental'): ScanStatus {
+  /** Queue a scan. Returns the library's status. `forgetMissing`: remove files that are gone now. */
+  scan(libraryId: number, mode: 'full' | 'incremental', opts: { forgetMissing?: boolean } = {}): ScanStatus {
     const lib = this.ctx.db.select({ id: libraries.id }).from(libraries).where(eq(libraries.id, libraryId)).get();
     if (!lib) throw new Error(`library ${libraryId} not found`);
+    if (opts.forgetMissing) this.forgetMissing.add(libraryId);
     if (this.running.has(libraryId)) {
       // A scan is in flight: run another one when it finishes (full wins).
       if (this.rescan.get(libraryId) !== 'full') this.rescan.set(libraryId, mode);
@@ -101,8 +104,8 @@ export class LibraryService {
     return this.statusFor(libraryId);
   }
 
-  scanAll(mode: 'full' | 'incremental'): void {
-    for (const l of this.ctx.db.select({ id: libraries.id }).from(libraries).all()) this.scan(l.id, mode);
+  scanAll(mode: 'full' | 'incremental', opts: { forgetMissing?: boolean } = {}): void {
+    for (const l of this.ctx.db.select({ id: libraries.id }).from(libraries).all()) this.scan(l.id, mode, opts);
   }
 
   statusFor(libraryId: number): ScanStatus {
@@ -194,6 +197,7 @@ export class LibraryService {
     try {
       const report = await scanLibrary(this.ctx, libraryId, mode, {
         signal: jc.signal,
+        forgetMissing: this.forgetMissing.delete(libraryId),
         onProgress: (p) => {
           jc.progress(p.total ? p.seen / p.total : 0);
           this.setStatus(libraryId, { state: 'scanning', filesSeen: p.seen, filesTotal: p.total, progress: p.total ? p.seen / p.total : null, message: p.message }, false);

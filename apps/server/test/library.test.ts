@@ -300,6 +300,29 @@ describe('library pipeline (synthetic tree + fake TMDB)', () => {
     ctx.settings.setValue('missingGraceDays', 7);
   });
 
+  it('removes a deleted copy at once when asked (Needs attention Retry), keeping the title', async () => {
+    const { ctx } = env;
+    const item = movieByTitle(ctx, 'Paper Lanterns')!;
+    const dir = path.join(root, 'Movies', 'Paper Lanterns (2015)');
+    const keep = fs.readdirSync(dir).find((f) => f.endsWith('.mkv'))!;
+    const extra = path.join(dir, 'Paper.Lanterns.2015.720p.WEB.mkv');
+    fs.copyFileSync(path.join(dir, keep), extra);
+    ctx.library.scan(films.id, 'incremental');
+    await waitIdle(ctx);
+    const count = () => ctx.db.select().from(mediaFiles).where(eq(mediaFiles.itemId, item.id)).all().length;
+    expect(count()).toBe(2);
+
+    fs.rmSync(extra);
+    ctx.library.scan(films.id, 'incremental');
+    await waitIdle(ctx);
+    expect(count()).toBe(2); // an ordinary scan waits out the grace period
+
+    ctx.library.scan(films.id, 'incremental', { forgetMissing: true });
+    await waitIdle(ctx);
+    expect(count()).toBe(1);
+    expect(movieByTitle(ctx, 'Paper Lanterns')?.id).toBe(item.id);
+  });
+
   it('re-attaches a moved file by its TMDB id hint', async () => {
     const { ctx } = env;
     const item = movieByTitle(ctx, 'Saltwater')!;

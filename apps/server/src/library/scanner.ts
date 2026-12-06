@@ -371,12 +371,22 @@ export function syncSidecars(ctx: Ctx, fileId: number, sidecars: SidecarInfo[]):
 
 // ── Prune ────────────────────────────────────────────────────────────────
 
-/** Delete files missing longer than the grace period, then items left without files. */
-export function pruneLibrary(ctx: Ctx, libraryId: number, graceDays: number): { files: number; items: number[] } {
+/**
+ * Delete files missing longer than the grace period (or, given `ids`, those missing files now),
+ * then items left without files.
+ */
+export function pruneLibrary(ctx: Ctx, libraryId: number, graceDays: number, ids?: number[]): { files: number; items: number[] } {
+  if (ids && !ids.length) return { files: 0, items: [] };
   const cutoff = new Date(Date.now() - graceDays * 86400_000).toISOString();
   const gone = ctx.db
     .delete(mediaFiles)
-    .where(and(eq(mediaFiles.libraryId, libraryId), isNotNull(mediaFiles.missingSince), lt(mediaFiles.missingSince, cutoff)))
+    .where(
+      and(
+        eq(mediaFiles.libraryId, libraryId),
+        isNotNull(mediaFiles.missingSince),
+        ids ? inArray(mediaFiles.id, ids) : lt(mediaFiles.missingSince, cutoff),
+      ),
+    )
     .returning({ id: mediaFiles.id })
     .all();
   if (!gone.length) return { files: 0, items: [] };
@@ -412,7 +422,11 @@ export async function scanLibrary(
   ctx: Ctx,
   libraryId: number,
   mode: 'full' | 'incremental',
-  opts: { signal?: AbortSignal; onProgress?: (p: ScanProgress) => void } = {},
+  /**
+   * `forgetMissing`: remove files that are gone now instead of after the grace period (Needs
+   * attention's Retry). Only under folders that could be read, so an unplugged drive loses nothing.
+   */
+  opts: { signal?: AbortSignal; onProgress?: (p: ScanProgress) => void; forgetMissing?: boolean } = {},
 ): Promise<ScanReport> {
   const lib = ctx.db.select().from(libraries).where(eq(libraries.id, libraryId)).get();
   if (!lib) throw new Error(`library ${libraryId} not found`);
@@ -576,12 +590,15 @@ export async function scanLibrary(
 
   // Missing files: only under roots we could read, outside unreadable sub-folders.
   const now = iso();
+  const goneNow: number[] = [];
   for (const f of existing.values()) {
-    if (seen.has(f.id) || f.missingSince) continue;
+    if (seen.has(f.id)) continue;
     const root = okRoots.find((r) => isWithin(r, f.path));
     const configured = lib.paths.some((r) => isWithin(r, f.path));
     if (configured && !root) continue; // root offline: don't flag
     if (unreadable.some((d) => isWithin(d, f.path))) continue;
+    goneNow.push(f.id);
+    if (f.missingSince) continue;
     ctx.db.update(mediaFiles).set({ missingSince: now }).where(eq(mediaFiles.id, f.id)).run();
     report.missing++;
     if (f.itemId) touchedItems.add(f.itemId);
@@ -589,6 +606,11 @@ export async function scanLibrary(
 
   const graceDays = Number(ctx.settings.getValue<number>('missingGraceDays') ?? DEFAULT_MISSING_GRACE_DAYS);
   const pruned = pruneLibrary(ctx, libraryId, Number.isFinite(graceDays) ? graceDays : DEFAULT_MISSING_GRACE_DAYS);
+  if (opts.forgetMissing) {
+    const now2 = pruneLibrary(ctx, libraryId, 0, goneNow);
+    pruned.files += now2.files;
+    pruned.items.push(...now2.items);
+  }
   report.pruned = pruned.files;
   ctx.db.update(libraries).set({ lastScannedAt: now }).where(eq(libraries.id, libraryId)).run();
 
