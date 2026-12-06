@@ -4,6 +4,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.9]
+
 ### Added
 - A title on your server and a friend's (joined libraries) is one card. **Play** uses your own copy
   when you have one. Otherwise it plays the friend's copy with the fastest connection (a short
