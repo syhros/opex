@@ -11,6 +11,8 @@ test('first-run setup wizard: admin → TMDB → libraries → transcoding → s
   // 1. Admin
   await expect(page.getByTestId('setup-step-admin')).toBeVisible();
   await shot(page, info, 'setup-1-admin');
+  // A server in Docker sees the browser as another device: pass the code from its log as SETUP_CODE.
+  if (await page.getByTestId('setup-code').isVisible()) await page.getByTestId('setup-code').fill(process.env.SETUP_CODE ?? '');
   await page.locator('#s-user').fill(USER);
   await page.locator('#s-pass').fill(PASS);
   await page.locator('#s-pass2').fill(PASS);

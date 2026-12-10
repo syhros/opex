@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { lowPriority } from './background';
 import { normalizeLang, type Chapter, type HdrFormat } from '@opex/shared';
 import type { SidecarInfo } from './parser';
+import { guardedInput } from '../playback/inputGuard';
 
 // ── ffprobe JSON shapes (the subset we read) ─────────────────────────────
 
@@ -103,7 +104,7 @@ export function runFfprobe(
     '-show_format',
     '-show_streams',
     '-show_chapters',
-    '-i', file,
+    ...guardedInput(file),
   ];
   return new Promise((resolve, reject) => {
     const child = lowPriority(spawn(ffprobePath, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));

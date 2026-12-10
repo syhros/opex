@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/States';
 import { QrCode } from '@/components/ui/QrCode';
+import { safeHref } from '../../lib/safeHref';
 
 export function RemoteAccess() {
   const q = useRemoteAccess();
@@ -67,7 +68,7 @@ export function RemoteAccess() {
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent-text" />
                   <span>
                     On your phone or laptop, open{' '}
-                    <a href={st.url} target="_blank" rel="noreferrer" className="break-all font-medium text-accent-text hover:underline">
+                    <a href={safeHref(st.url)} target="_blank" rel="noreferrer" className="break-all font-medium text-accent-text hover:underline">
                       {st.url}
                     </a>
                     , or scan the code with your phone’s camera. The phone needs the Tailscale app, signed in to the same account. On an iPhone, use Share → Add to

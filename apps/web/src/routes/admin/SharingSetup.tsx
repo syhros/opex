@@ -14,6 +14,7 @@ import { Field, Segmented, Switch } from '@/components/ui/Controls';
 import { SettingsSection } from '@/components/ui/Settings';
 import { Dialog } from '@/components/ui/Sheet';
 import { ErrorState, Skeleton } from '@/components/ui/States';
+import { safeHref } from '../../lib/safeHref';
 
 export function SharingSetup() {
   const q = useSharingSetup();
@@ -118,7 +119,7 @@ function TailscaleDetails({ st, active, onRetry, busy }: { st: SharingSetupStatu
         <div className="rounded-md border border-line-2 bg-bg-2 p-3">
           <p className="mb-2">Tailscale needs you to allow this once (it turns on Funnel for this computer).</p>
           <div className="flex flex-wrap gap-2">
-            <a href={t.approveUrl} target="_blank" rel="noreferrer">
+            <a href={safeHref(t.approveUrl)} target="_blank" rel="noreferrer">
               <Button variant="primary" size="sm" tabIndex={-1} icon={<ExternalLink className="size-4" />}>
                 Allow in Tailscale
               </Button>

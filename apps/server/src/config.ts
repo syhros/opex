@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { resolveTrustedProxies } from './auth/trustedProxies';
 
 function env(name: string, fallback?: string): string | undefined {
   const v = process.env[name];
@@ -83,9 +84,12 @@ export interface Config {
   cookieSecure: 'auto' | 'true' | 'false';
   /**
    * Peers (IPs or IPv4 CIDRs) besides loopback whose Tailscale identity headers are trusted,
-   * e.g. the Docker bridge that `tailscale serve` on the host arrives through.
+   * e.g. the Docker bridge gateway that `tailscale serve` on the host arrives through
+   * (TRUSTED_PROXIES=gateway; see auth/trustedProxies.ts).
    */
   trustedProxies: string[];
+  /** Problems found while reading TRUSTED_PROXIES, logged at start. */
+  trustedProxyWarnings: string[];
   sessionDays: number;
   logLevel: string;
   /** Disable the GPU probe entirely (CPU-only hosts / CI). */
@@ -108,6 +112,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const webDistEnv = env('WEB_DIST');
   const defaultDist = path.resolve(process.cwd(), '../web/dist');
   const webDist = webDistEnv ? path.resolve(webDistEnv) : fs.existsSync(defaultDist) ? defaultDist : null;
+  const proxies = resolveTrustedProxies(env('TRUSTED_PROXIES', '') ?? '', env('PUBLISHED_BIND'));
   const cfg: Config = {
     env: nodeEnv,
     host: env('HOST', '0.0.0.0')!,
@@ -129,10 +134,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     anilistApiBase: env('ANILIST_API_BASE', 'https://graphql.anilist.co')!,
     animeIdsUrl: env('ANIME_IDS_URL', 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')!,
     cookieSecure: (env('COOKIE_SECURE', 'auto') as Config['cookieSecure']) ?? 'auto',
-    trustedProxies: (env('TRUSTED_PROXIES', '') ?? '')
-      .split(/[;,\s]+/)
-      .map((s) => s.trim())
-      .filter(Boolean),
+    trustedProxies: proxies.proxies,
+    trustedProxyWarnings: proxies.warnings,
     sessionDays: int('SESSION_DAYS', 90),
     logLevel: env('LOG_LEVEL', nodeEnv === 'production' ? 'info' : 'debug')!,
     disableHw: bool('DISABLE_HW', false),

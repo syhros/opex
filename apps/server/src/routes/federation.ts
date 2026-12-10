@@ -23,6 +23,7 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, requireAdmin, requireUser } from '../auth/auth';
+import { ipKey } from '../auth/loginThrottle';
 import type { Ctx } from '../context';
 import { remoteServers } from '../db/schema';
 import {
@@ -75,7 +76,7 @@ export async function federationRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl
 
   // ── Called by a friend's server ──────────────────────────────────────────
   // No session: the invite code is the credential. Rate limited against guessing.
-  app.post('/federation/accept', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/federation/accept', { config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (req) => ipKey(req.ip) } } }, async (req) => {
     const body = acceptInviteSchema.parse(req.body);
     return acceptInvite(ctx, body.code, body.name);
   });

@@ -96,6 +96,12 @@ set `vmIdleTimeout=-1` under `[wsl2]` in `%UserProfile%\.wslconfig`, or run
 
 ## First run
 
+Until the admin account exists, anyone who can reach opex could create it, so doing that from
+another device (or through Docker, a reverse proxy or `tailscale serve`) asks for a **setup code**.
+opex prints it in its log when it starts and saves it as `setup-code.txt` in its data folder:
+`sudo cat /var/lib/opex/setup-code.txt` on Linux, `docker compose exec opex cat /data/setup-code.txt`
+in Docker. A browser on the server itself, such as the Windows app's **Open opex**, doesn't need it.
+
 The setup wizard walks you through:
 
 1. creating the admin account,

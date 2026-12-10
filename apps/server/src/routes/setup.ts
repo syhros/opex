@@ -11,6 +11,8 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { hashPassword, HttpError, requireAdmin } from '../auth/auth';
+import { ipKey } from '../auth/loginThrottle';
+import { isDirectLocal, SetupCode, setupCodeMatches } from '../auth/setupCode';
 import type { Ctx } from '../context';
 import { libraries, users } from '../db/schema';
 import { listLibraries } from '../library/summaries';
@@ -65,12 +67,22 @@ export async function setupRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
     }
   };
 
-  app.get('/setup/status', async () => setupStatus(ctx));
+  // A fresh server prints its setup code at start (see auth/setupCode.ts).
+  const setupCode = new SetupCode(ctx.config.dataDir, ctx.log);
+  if (userCount(ctx) === 0) setupCode.current();
 
-  app.post('/setup/admin', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.get('/setup/status', async (req): Promise<SetupStatus> => {
+    const status = setupStatus(ctx);
+    return { ...status, setupCodeRequired: !status.hasAdmin && userCount(ctx) === 0 && !isDirectLocal(req) };
+  });
+
+  app.post('/setup/admin', { config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (req) => ipKey(req.ip) } } }, async (req, reply) => {
     guard(req, { admin: false });
     if (userCount(ctx) > 0) throw new HttpError(403, 'admin_exists', 'An account already exists');
     const body = setupAdminSchema.parse(req.body);
+    if (!isDirectLocal(req) && !setupCodeMatches(setupCode.current(), body.setupCode)) {
+      throw new HttpError(403, 'setup_code', 'Enter the setup code from the server’s log (also saved as setup-code.txt in its data folder)');
+    }
     const passwordHash = await hashPassword(body.password);
     // Re-check after the (slow) hash so two racing requests can't both create an admin.
     const user = ctx.db.$client.transaction(() => {
@@ -78,6 +90,7 @@ export async function setupRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
       return ctx.db.insert(users).values({ username: body.username, passwordHash, isAdmin: true }).returning().get();
     })();
     if (!user) throw new HttpError(403, 'admin_exists', 'An account already exists');
+    setupCode.clear();
     const { token, expiresAt } = ctx.auth.createSession(user.id, req.headers['user-agent'], req.ip);
     ctx.auth.setCookie(req, reply, token, expiresAt);
     ctx.log.info({ username: user.username }, 'admin account created');

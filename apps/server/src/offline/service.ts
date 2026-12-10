@@ -28,7 +28,7 @@ import {
 import { HttpError, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, mediaStreams, type MediaFile, type MediaStream } from '../db/schema';
-import { canAccessLibrary } from '../dto/queries';
+import { canAccessItem } from '../dto/queries';
 import { streamToProbed, trackLabel } from '../playback/manager';
 import { buildHlsCommand } from '../playback/ffmpeg';
 import { ensureVtt } from '../playback/subtitles';
@@ -87,7 +87,7 @@ export class OfflineService {
   /** Make (or find) the copy for an item. Returns straight away; poll `get` for progress. */
   async prepare(user: AuthUser, itemId: number, quality: OfflineQuality): Promise<OfflineJob> {
     const item = this.ctx.db.select().from(items).where(eq(items.id, itemId)).get();
-    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     const file = this.ctx.playback.pickFile(item);
     this.ctx.playback.assertInLibrary(file);
@@ -180,7 +180,7 @@ export class OfflineService {
     const job = this.jobs.get(key);
     if (!job || !job.users.has(user.id)) throw new HttpError(404, 'not_found', 'No such offline copy');
     const item = this.ctx.db.select().from(items).where(eq(items.id, job.itemId)).get();
-    if (!item || !canAccessLibrary(this.ctx, user.id, item.libraryId)) throw new HttpError(404, 'not_found', 'No such offline copy');
+    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'No such offline copy');
     return job;
   }
 

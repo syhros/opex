@@ -40,7 +40,7 @@ import { discoverRoutes } from './routes/discover';
 import { downloadRoutes } from './routes/downloads';
 import { getHome } from './services/browse';
 import { isWithin } from './library/paths';
-import { BASE_SECURITY_HEADERS, contentSecurityPolicy, inlineScriptHashes, newNonce, originOf } from './http/security';
+import { BASE_SECURITY_HEADERS, contentSecurityPolicy, inlineScriptHashes, isCrossSiteWrite, newNonce, originOf } from './http/security';
 import { ANILIST_IMAGE_ORIGIN } from './metadata/anime';
 
 /** JSON that is safe inside an inline <script>: no "</script>", no HTML comment openers, no JS line separators. */
@@ -132,6 +132,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
     const isApi = url.startsWith('/api/');
     const isImg = url.startsWith('/img/');
     if (!isApi && !isImg) return;
+    if (isCrossSiteWrite(req)) throw new HttpError(403, 'cross_site', 'Changes must come from opex itself');
     if (req.federationLink) {
       // Linked servers only get browsing, playback, progress and artwork.
       if (!linkMayCall(req.method, url)) throw new HttpError(403, 'not_allowed', 'Not available to linked servers');
@@ -249,9 +250,9 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
       preCompressed: true,
       setHeaders(res, filePath) {
         if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          res.header('Cache-Control', 'public, max-age=31536000, immutable');
         } else if (filePath.endsWith('sw.js') || filePath.endsWith('index.html') || filePath.endsWith('.webmanifest')) {
-          res.setHeader('Cache-Control', 'no-cache');
+          res.header('Cache-Control', 'no-cache');
         }
       },
     });

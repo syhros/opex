@@ -21,6 +21,7 @@ import { DiscoverRow } from '@/components/media/DiscoverRow';
 import { useDownloadsReady } from '@/queries/downloads';
 import { useScopedNavigate } from '@/components/ScopedLink';
 import { currentScope } from '@/lib/serverScope';
+import { safeHref } from '../lib/safeHref';
 
 const CHIPS: { id: SearchType; label: string; count: (r: SearchResponse) => number }[] = [
   { id: 'all', label: 'All', count: (r) => r.counts.films + r.counts.shows + r.counts.episodes + r.counts.people },
@@ -304,7 +305,7 @@ function AnilistGroup({ results }: { results: AnimeSearchResult[] }) {
         {results.map((a) => (
           <li key={a.anilistId}>
             <a
-              href={a.url}
+              href={safeHref(a.url)}
               target="_blank"
               rel="noopener noreferrer"
               data-testid="anilist-result"

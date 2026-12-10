@@ -6,6 +6,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { lockToThisAccount } from './folderAccess';
 
 export interface ServerSettings {
   port: number;
@@ -212,6 +213,10 @@ export class ServerProcess {
     rotateLog(logFile);
     const log = fs.createWriteStream(logFile, { flags: 'a' });
     log.write(`\n--- opex Server starting ${new Date().toISOString()} ---\n`);
+    // Folders outside the user's profile: keep other Windows accounts out (see folderAccess.ts).
+    fs.mkdirSync(dataDir, { recursive: true });
+    const cacheDir = this.opts.settings().cacheDir;
+    for (const dir of [dataDir, ...(cacheDir ? [cacheDir] : [])]) void lockToThisAccount(dir, (line) => log.write(`${line}\n`));
     this.stopping = false;
     this.sawPortInUse = false;
     const child = spawn(layout.node, [path.join(layout.serverDir, 'dist', 'index.js')], {

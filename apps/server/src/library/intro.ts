@@ -23,6 +23,7 @@ import { lowPriority } from './background';
 import { isInsideRoots } from './paths';
 import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickIntro, sharedWith, type Candidate } from './printMatch';
 import { loadPrints, partSpan, POINT_S, readPrints, savePrints, type PrintPart, type Prints } from './prints';
+import { guardedInput } from '../playback/inputGuard';
 
 export { POINT_S };
 
@@ -57,7 +58,7 @@ export function sharedSegment(a: Uint32Array, b: Uint32Array): { a: IntroRange; 
 
 /** Raw Chromaprint fingerprint of the first `seconds` of a file's first audio track. */
 export function fingerprint(ffmpeg: string, file: string, seconds: number, signal: AbortSignal, timeoutMs = 180_000): Promise<Uint32Array> {
-  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-t', String(Math.ceil(seconds)), '-i', file, '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-f', 'chromaprint', '-fp_format', 'raw', '-'];
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-t', String(Math.ceil(seconds)), ...guardedInput(file), '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-f', 'chromaprint', '-fp_format', 'raw', '-'];
   return new Promise((resolve, reject) => {
     const child = lowPriority(spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     const chunks: Buffer[] = [];

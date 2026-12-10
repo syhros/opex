@@ -3,6 +3,7 @@
  * feed for all its configured indexers. Both answer in Prowlarr's release shape.
  */
 import { ServiceError, type ProwlarrRelease } from './clients';
+import { fetchTorrentLink } from './linkFetch';
 
 export type SearchProviderKind = 'prowlarr' | 'jackett';
 
@@ -80,6 +81,8 @@ export class JackettClient implements ReleaseSearch {
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
+    /** Where links off Jackett may connect (tests widen it; see linkFetch.ts). */
+    private readonly linkAddresses?: (ip: string) => boolean,
   ) {}
 
   private async torznab(params: Record<string, string>, timeoutMs = 20_000): Promise<string> {
@@ -117,24 +120,20 @@ export class JackettClient implements ReleaseSearch {
   }
 
   async fetchTorrent(downloadUrl: string): Promise<{ magnet: string } | { torrent: Buffer }> {
-    let link = downloadUrl;
-    for (let hop = 0; hop < 4; hop++) {
-      if (link.startsWith('magnet:')) return { magnet: link };
-      // Jackett's own links carry its key already; never add anything for another site.
-      const res = await fetch(link, { redirect: 'manual', signal: AbortSignal.timeout(30_000) }).catch((err: unknown) => {
-        throw new ServiceError('prowlarr', `Jackett: ${(err as Error).message}`);
-      });
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        if (!loc) throw new ServiceError('prowlarr', 'The indexer sent an empty redirect');
-        link = new URL(loc, link).toString();
-        continue;
+    const own = (url: URL) => {
+      try {
+        return url.origin === new URL(this.baseUrl).origin;
+      } catch {
+        return false;
       }
-      if (!res.ok) throw new ServiceError('prowlarr', `The indexer answered ${res.status} for the torrent`, res.status);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > 20 * 1024 * 1024) throw new ServiceError('prowlarr', 'That torrent file is too big');
-      return { torrent: buf };
-    }
-    throw new ServiceError('prowlarr', 'Too many redirects fetching the torrent');
+    };
+    // Jackett's own links carry its key already; nothing is added for any site.
+    return fetchTorrentLink(downloadUrl, {
+      trusted: own,
+      headers: () => ({}),
+      allowAddress: this.linkAddresses,
+      fail: (message, status) => new ServiceError('prowlarr', message, status),
+      describe: (err) => `Jackett: ${(err as Error).message}`,
+    });
   }
 }

@@ -29,7 +29,7 @@ to opex. Each package that includes them also includes their licence text.
 - **sharp / libvips** (server image resizing): Apache-2.0 and LGPL-3.0-or-later, as prebuilt shared
   libraries loaded at runtime.
 
-## npm packages in production builds (254)
+## npm packages in production builds (249)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -50,18 +50,20 @@ to opex. Each package that includes them also includes their licence text.
 | @fastify/proxy-addr | 5.1.3 | MIT |
 | @fastify/rate-limit | 10.3.0 | MIT |
 | @fastify/send | 4.2.1 | MIT |
-| @fastify/static | 8.3.0 | MIT |
+| @fastify/static | 10.1.12 | MIT |
 | @floating-ui/core | 1.8.0 | MIT |
 | @floating-ui/dom | 1.8.0 | MIT |
 | @floating-ui/react-dom | 2.1.9 | MIT |
 | @floating-ui/utils | 0.2.12 | MIT |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 |
-| @img/sharp-win32-x64 | 0.33.5 | Apache-2.0 AND LGPL-3.0-or-later |
-| @isaacs/cliui | 9.0.0 | BlueOak-1.0.0 |
+| @img/colour | 1.1.0 | MIT |
+| @img/sharp-win32-x64 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
+| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 |
 | @koromix/koffi-win32-x64 | 3.3.8 | MIT |
 | @lukeed/ms | 2.0.2 | MIT |
 | @node-rs/argon2 | 2.2.2 | MIT |
 | @node-rs/argon2-win32-x64-msvc | 2.2.2 | MIT |
+| @petamoriken/float16 | 3.9.3 | MIT |
 | @pinojs/redact | 0.4.0 | MIT |
 | @radix-ui/number | 1.1.3 | MIT |
 | @radix-ui/primitive | 1.2.0 | MIT |
@@ -134,15 +136,13 @@ to opex. Each package that includes them also includes their licence text.
 | chownr | 1.1.4 | ISC |
 | cliui | 6.0.0 | ISC |
 | clsx | 2.1.1 | MIT |
-| color | 4.2.3 | MIT |
 | color-convert | 2.0.1 | MIT |
 | color-name | 1.1.4 | MIT |
-| color-string | 1.9.1 | MIT |
-| content-disposition | 0.5.4 | MIT |
+| content-disposition | 3.1.0 | MIT |
 | cookie | 2.0.2 | MIT |
 | cookie-es | 3.1.1 | MIT |
-| cross-spawn | 7.0.6 | MIT |
 | csstype | 3.2.4 | MIT |
+| debug | 4.4.3 | MIT |
 | decamelize | 1.2.0 | MIT |
 | decompress-response | 6.0.0 | MIT |
 | deep-extend | 0.6.0 | MIT |
@@ -151,9 +151,10 @@ to opex. Each package that includes them also includes their licence text.
 | detect-libc | 2.1.2 | Apache-2.0 |
 | detect-node-es | 1.1.0 | MIT |
 | dijkstrajs | 1.0.3 | MIT |
-| drizzle-orm | 0.38.4 | Apache-2.0 |
+| drizzle-orm | 0.45.4 | Apache-2.0 |
 | emoji-regex | 8.0.0 | MIT |
 | end-of-stream | 1.4.5 | MIT |
+| env-paths | 3.0.0 | MIT |
 | escape-html | 1.0.3 | MIT |
 | expand-template | 2.0.3 | (MIT OR WTFPL) |
 | fast-decode-uri-component | 1.0.1 | MIT |
@@ -169,24 +170,22 @@ to opex. Each package that includes them also includes their licence text.
 | file-uri-to-path | 1.0.0 | MIT |
 | find-my-way | 9.10.2 | MIT |
 | find-up | 4.1.0 | MIT |
-| foreground-child | 3.3.1 | ISC |
 | framer-motion | 11.18.2 | MIT |
 | fs-constants | 1.0.0 | MIT |
+| gel | 2.2.1 | Apache-2.0 |
 | get-caller-file | 2.0.5 | ISC |
 | get-nonce | 1.0.1 | MIT |
 | github-from-package | 0.0.0 | MIT |
-| glob | 11.1.0 | BlueOak-1.0.0 |
+| glob | 14.0.9 | BlueOak-1.0.0 |
 | hls.js | 1.7.4 | Apache-2.0 |
 | http-errors | 2.0.1 | MIT |
 | ieee754 | 1.2.1 | BSD-3-Clause |
 | inherits | 2.0.4 | ISC |
 | ini | 1.3.8 | ISC |
 | ipaddr.js | 2.5.0 | MIT |
-| is-arrayish | 0.3.4 | MIT |
 | is-fullwidth-code-point | 3.0.0 | MIT |
 | isbot | 5.2.4 | Unlicense |
-| isexe | 2.0.0 | ISC |
-| jackspeak | 4.2.3 | BlueOak-1.0.0 |
+| isexe | 3.1.5 | BlueOak-1.0.0 |
 | jassub | 2.5.38 | LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0 |
 | json-schema-ref-resolver | 3.0.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
@@ -198,13 +197,14 @@ to opex. Each package that includes them also includes their licence text.
 | lucide-react | 0.469.0 | ISC |
 | mime | 3.0.0 | MIT |
 | mimic-response | 3.1.0 | MIT |
-| minimatch | 10.2.6 | BlueOak-1.0.0 |
+| minimatch | 11.0.9 | BlueOak-1.0.0 |
 | minimist | 1.2.8 | MIT |
 | minipass | 7.1.3 | BlueOak-1.0.0 |
 | mkdirp-classic | 0.5.3 | MIT |
 | motion | 11.18.2 | MIT |
 | motion-dom | 11.18.1 | MIT |
 | motion-utils | 11.18.1 | MIT |
+| ms | 2.1.3 | MIT |
 | napi-build-utils | 2.0.0 | MIT |
 | node-abi | 3.104.0 | MIT |
 | on-exit-leak-free | 2.1.2 | MIT |
@@ -212,10 +212,8 @@ to opex. Each package that includes them also includes their licence text.
 | p-limit | 2.3.0 | MIT |
 | p-locate | 4.1.0 | MIT |
 | p-try | 2.2.0 | MIT |
-| package-json-from-dist | 1.0.1 | BlueOak-1.0.0 |
 | path-exists | 4.0.0 | MIT |
-| path-key | 3.1.1 | MIT |
-| path-scurry | 2.0.2 | BlueOak-1.0.0 |
+| path-scurry | 3.0.3 | BlueOak-1.0.0 |
 | pino | 9.14.0 | MIT |
 | pino-abstract-transport | 2.0.0 | MIT |
 | pino-std-serializers | 7.1.0 | MIT |
@@ -252,13 +250,10 @@ to opex. Each package that includes them also includes their licence text.
 | set-blocking | 2.0.0 | ISC |
 | set-cookie-parser | 3.2.3 | MIT |
 | setprototypeof | 1.2.0 | ISC |
-| sharp | 0.33.5 | Apache-2.0 |
-| shebang-command | 2.0.0 | MIT |
-| shebang-regex | 3.0.0 | MIT |
-| signal-exit | 4.1.0 | ISC |
+| sharp | 0.35.6 | Apache-2.0 |
+| shell-quote | 1.12.0 | MIT |
 | simple-concat | 1.0.1 | MIT |
 | simple-get | 4.0.1 | MIT |
-| simple-swizzle | 0.2.4 | MIT |
 | sonic-boom | 4.2.1 | MIT |
 | split2 | 4.2.0 | ISC |
 | statuses | 2.0.2 | MIT |
@@ -279,7 +274,7 @@ to opex. Each package that includes them also includes their licence text.
 | use-sidecar | 1.1.3 | MIT |
 | use-sync-external-store | 1.7.0 | MIT |
 | util-deprecate | 1.0.2 | MIT |
-| which | 2.0.2 | ISC |
+| which | 4.0.0 | ISC |
 | which-module | 2.0.1 | ISC |
 | wrap-ansi | 6.2.0 | MIT |
 | wrappy | 1.0.2 | ISC |

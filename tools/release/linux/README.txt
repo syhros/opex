@@ -6,7 +6,8 @@ Needs: a 64-bit Linux with glibc (Debian 11+, Ubuntu 20.04+, Fedora, Arch...), a
 
 Install as a service (starts at boot):
     sudo ./install.sh
-  then open http://<this machine>:6739 and follow the setup wizard.
+  then open http://<this machine>:6739 and follow the setup wizard. It asks for the setup code:
+    sudo cat /var/lib/opex/setup-code.txt   (it's also in the log)
   Settings: /etc/opex/opex.env   Data: /var/lib/opex   Logs: journalctl -u opex -f
   Give the opex user read access to your media, e.g.  sudo setfacl -R -m u:opex:rX /srv/media
 

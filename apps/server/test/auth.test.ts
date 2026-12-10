@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isTrustedPeer } from '../src/auth/auth';
+import { defaultGatewayFromRoute, resolveTrustedProxies } from '../src/auth/trustedProxies';
 import { createTestEnv, type TestEnv } from './helpers';
 
 describe('trusted proxy peers', () => {
@@ -16,6 +17,36 @@ describe('trusted proxy peers', () => {
     expect(isTrustedPeer('192.168.1.5', ['192.168.1.5'])).toBe(true);
     expect(isTrustedPeer('192.168.1.6', ['192.168.1.5'])).toBe(false);
     expect(isTrustedPeer('192.168.1.6', ['nonsense/99', 'also-bad'])).toBe(false);
+  });
+});
+
+describe('TRUSTED_PROXIES', () => {
+  // /proc/net/route in a container on a 172.18.0.0/16 bridge.
+  const route = [
+    'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT',
+    'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0',
+    'eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0',
+  ].join('\n');
+
+  it('reads the container’s default gateway', () => {
+    expect(defaultGatewayFromRoute(route)).toBe('172.18.0.1');
+    expect(defaultGatewayFromRoute('Iface\tDestination\tGateway\n')).toBeNull();
+  });
+
+  it('turns "gateway" into that one address, not the whole Docker range', () => {
+    expect(resolveTrustedProxies('gateway', '127.0.0.1', () => route)).toEqual({ proxies: ['172.18.0.1'], warnings: [] });
+    expect(resolveTrustedProxies('10.0.0.5, gateway', undefined, () => route).proxies).toEqual(['10.0.0.5', '172.18.0.1']);
+    const none = resolveTrustedProxies('gateway', undefined, () => '');
+    expect(none.proxies).toEqual([]);
+    expect(none.warnings).toHaveLength(1);
+  });
+
+  it('trusts only loopback when Docker publishes the port beyond this machine', () => {
+    const open = resolveTrustedProxies('gateway', '0.0.0.0', () => route);
+    expect(open.proxies).toEqual([]);
+    expect(open.warnings[0]).toMatch(/published on 0\.0\.0\.0/);
+    expect(resolveTrustedProxies('172.16.0.0/12', '192.168.1.10').proxies).toEqual([]);
+    expect(resolveTrustedProxies('', '0.0.0.0')).toEqual({ proxies: [], warnings: [] });
   });
 });
 
@@ -37,9 +68,20 @@ describe('Tailscale identity headers', () => {
     e.app.inject({ method: 'GET', url: '/api/auth/me', headers: { 'tailscale-user-login': login }, remoteAddress });
 
   it('signs in from tailscale serve on the same machine', async () => {
-    const res = await me(env, '127.0.0.1', 'admin@example.com');
+    const res = await me(env, '127.0.0.1', 'admin');
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ username: 'admin', isAdmin: true });
+  });
+
+  it('matches the whole login, never just the part before the @', async () => {
+    // Anyone on the tailnet called admin@somewhere must not become the local admin.
+    expect((await me(env, '127.0.0.1', 'admin@example.com')).statusCode).toBe(401);
+    const { users } = await import('../src/db/schema');
+    env.ctx.db.insert(users).values({ username: 'sam@example.com', passwordHash: 'x', isAdmin: false }).run();
+    const res = await me(env, '127.0.0.1', 'sam@example.com');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ username: 'sam@example.com', isAdmin: false });
+    expect((await me(env, '127.0.0.1', 'sam@elsewhere.example')).statusCode).toBe(401);
   });
 
   it('ignores the header from any other peer', async () => {
@@ -164,5 +206,42 @@ describe('what needs a session', () => {
       expect((await env.app.inject({ method: 'GET', url, headers: { cookie } })).statusCode, url).toBe(403);
     }
     expect((await env.app.inject({ method: 'GET', url: '/api/home', headers: { cookie } })).statusCode).toBe(200);
+  });
+});
+
+describe('changes from other sites', () => {
+  let env: TestEnv;
+  let cookie: string;
+  beforeAll(async () => {
+    env = await createTestEnv();
+    const res = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'password123' } });
+    cookie = String(res.headers['set-cookie']).split(';')[0]!;
+  });
+  afterAll(() => env.close());
+
+  const logout = (headers: Record<string, string>) =>
+    env.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie, host: 'opex.local:6739', ...headers } });
+
+  it('refuses writes a browser marks as coming from another site', async () => {
+    for (const site of ['cross-site', 'same-site']) {
+      const res = await logout({ 'sec-fetch-site': site });
+      expect(res.statusCode, site).toBe(403);
+      expect(res.json()).toMatchObject({ error: 'cross_site' });
+    }
+    // Older browsers without Sec-Fetch-Site: judged by Origin against the host asked for.
+    expect((await logout({ origin: 'http://opex.local:8080' })).statusCode).toBe(403);
+    expect((await logout({ origin: 'null' })).statusCode).toBe(403);
+    // Reads are never blocked: links and <img> from anywhere still work as before.
+    const read = await env.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie, 'sec-fetch-site': 'cross-site' } });
+    expect(read.statusCode).toBe(200);
+  });
+
+  it('allows opex’s own pages, typed-in requests and non-browser clients', async () => {
+    expect((await logout({ origin: 'http://opex.local:6739', 'x-forwarded-host': 'x' })).statusCode).toBe(200);
+    const cases: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-site': 'none' }, {}, { origin: 'https://opex.example.ts.net', 'x-forwarded-host': 'opex.example.ts.net' }];
+    for (const headers of cases) {
+      const res = await logout(headers);
+      expect(res.statusCode, JSON.stringify(headers)).not.toBe(403);
+    }
   });
 });

@@ -372,6 +372,42 @@ export function canAccessItem(ctx: DbCtx, userId: number, itemId: number): boole
 }
 
 /**
+ * May the user see this file (its trickplay, offline copy…)? A file tied to an item follows the
+ * item (libraries and age limit); one not matched to anything yet follows its library.
+ */
+export function canAccessFile(ctx: DbCtx, userId: number, fileId: number): boolean {
+  const f = row<{ itemId: number | null; libraryId: number }>(ctx, 'SELECT item_id AS itemId, library_id AS libraryId FROM media_files WHERE id = ?', fileId);
+  if (!f) return false;
+  return f.itemId !== null ? canAccessItem(ctx, userId, f.itemId) : canAccessLibrary(ctx, userId, f.libraryId);
+}
+
+/**
+ * May the user see this image? Image ids count up, so without this anyone signed in could page
+ * through every poster, including those of libraries and ratings kept from them. Allowed: art of
+ * an item they can see, cast photos, and their own playlists' art.
+ */
+export function canSeeImage(ctx: DbCtx, userId: number, imageId: number): boolean {
+  const access = userAccess(ctx, userId);
+  if (access.libraries === null && access.maxAge === null) return true;
+  const a = accessSql('i', access);
+  return !!row(
+    ctx,
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM people WHERE profile_image_id = ?)
+        OR EXISTS (SELECT 1 FROM playlists WHERE user_id = ? AND (cover_image_id = ? OR logo_image_id = ?))
+        OR EXISTS (SELECT 1 FROM items i WHERE (i.poster_id = ? OR i.backdrop_id = ? OR i.logo_id = ? OR i.still_id = ?)${a.sql})
+        OR EXISTS (SELECT 1 FROM item_images ii JOIN items i ON i.id = ii.item_id WHERE ii.image_id = ?${a.sql})`,
+    imageId,
+    userId,
+    imageId,
+    imageId,
+    ...[imageId, imageId, imageId, imageId],
+    ...a.args,
+    imageId,
+    ...a.args,
+  );
+}
+
+/**
  * Items the user may see: a movie/episode with an available file, a show/season
  * with an available episode, or anything that carries the user's state
  * (directly, or on one of a show's/season's episodes). Always limited to the user's libraries.

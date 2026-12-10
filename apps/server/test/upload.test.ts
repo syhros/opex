@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { encodeUpload } from '../src/metadata/artwork';
+import { sniffImage } from '../src/metadata/imageFormat';
 
 const png = (w: number, h: number, alpha = 1) =>
   sharp({ create: { width: w, height: h, channels: 4, background: { r: 200, g: 40, b: 40, alpha } } }).png().toBuffer();
@@ -31,5 +32,20 @@ describe('encodeUpload (posters, logos, playlist covers)', () => {
       statusCode: 400,
       code: 'invalid_image',
     });
+  });
+
+  it('only hands JPEG, PNG, GIF, WebP and AVIF to the decoder, whatever the file is called', async () => {
+    const opts = { maxWidth: 100, maxHeight: 100, format: 'jpeg' } as const;
+    // A real, valid SVG (librsvg), TIFF and a HEIC header (libheif): all refused before sharp sees them.
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
+    const tiff = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#fff' } }).tiff().toBuffer();
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(32)]);
+    for (const bad of [svg, tiff, heic]) await expect(encodeUpload(bad, opts)).rejects.toMatchObject({ statusCode: 400, code: 'invalid_image' });
+
+    const make = sharp({ create: { width: 20, height: 10, channels: 3, background: '#c33' } });
+    for (const good of [await make.clone().webp().toBuffer(), await make.clone().gif().toBuffer(), await make.clone().avif().toBuffer()]) {
+      expect((await encodeUpload(good, opts)).width).toBe(20);
+    }
+    expect(sniffImage(await make.clone().avif().toBuffer())).toBe('avif');
   });
 });

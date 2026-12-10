@@ -29,6 +29,7 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.mkdirSync(config.cacheDir, { recursive: true });
   const { logger, ring } = createLogger(config.logLevel, config.env === 'development' && process.stdout.isTTY);
+  for (const warning of config.trustedProxyWarnings) logger.warn(warning);
   // A restore staged before the restart goes in place before the database opens.
   if (config.dbPath !== ':memory:') applyStagedRestore(config.dbPath, logger);
   const db = openDb(config.dbPath);

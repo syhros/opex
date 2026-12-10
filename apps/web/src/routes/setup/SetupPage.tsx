@@ -64,7 +64,7 @@ export function SetupPage() {
       {status.isError ? <ErrorState error={status.error} onRetry={() => void status.refetch()} /> : null}
       {status.data ? (
         <>
-          {current === 'admin' && <AdminStep onDone={next} />}
+          {current === 'admin' && <AdminStep onDone={next} codeRequired={!!status.data.setupCodeRequired} />}
           {current === 'tmdb' && <TmdbStep onDone={next} />}
           {current === 'libraries' && <LibrariesStep onDone={next} />}
           {current === 'transcoding' && <TranscodingStep onDone={next} />}
@@ -87,7 +87,8 @@ function StepFrame({ id, title, lead, children }: { id: Step; title: string; lea
   );
 }
 
-function AdminStep({ onDone }: { onDone: () => void }) {
+function AdminStep({ onDone, codeRequired }: { onDone: () => void; codeRequired: boolean }) {
+  const [setupCode, setSetupCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -103,7 +104,7 @@ function AdminStep({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/setup/admin', { username: username.trim(), password });
+      await api.post('/api/setup/admin', { username: username.trim(), password, ...(codeRequired ? { setupCode: setupCode.trim() } : {}) });
       // Sign in so the remaining steps (and SSE) are authenticated.
       try {
         const me = await api.post('/api/auth/login', { username: username.trim(), password }, { silent401: true });
@@ -124,6 +125,15 @@ function AdminStep({ onDone }: { onDone: () => void }) {
   return (
     <StepFrame id="admin" title="Create your account" lead="This is the admin account for your opex server. You’ll use it to sign in on every device.">
       <form onSubmit={submit} className="flex flex-col gap-4">
+        {codeRequired ? (
+          <Field
+            label="Setup code"
+            htmlFor="s-code"
+            hint="You’re setting up from another device, so opex needs the code it printed in its log when it started. It’s also saved as setup-code.txt in its data folder (/var/lib/opex on Linux, your data volume in Docker)."
+          >
+            <input id="s-code" className="field font-mono uppercase" autoComplete="off" autoCapitalize="characters" spellCheck={false} required maxLength={64} placeholder="XXXX-XXXX-XXXX" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} data-testid="setup-code" />
+          </Field>
+        ) : null}
         <Field label="Username" htmlFor="s-user">
           <input id="s-user" className="field" autoComplete="username" autoCapitalize="none" required minLength={2} maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
@@ -135,7 +145,7 @@ function AdminStep({ onDone }: { onDone: () => void }) {
         </Field>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <div className="flex justify-end">
-          <Button type="submit" variant="primary" size="lg" loading={busy} disabled={username.trim().length < 2 || !password}>
+          <Button type="submit" variant="primary" size="lg" loading={busy} disabled={username.trim().length < 2 || !password || (codeRequired && !setupCode.trim())}>
             Create account
           </Button>
         </div>

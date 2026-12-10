@@ -4,6 +4,7 @@ import { DEFAULT_PREFS } from '@/lib/defaults';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 import { restartServerEvents } from '@/lib/sse';
+import { claimOfflineFor } from '@/lib/offline';
 import { clearUserApiCache } from '@/lib/userCache';
 
 export const setupStatusQuery = {
@@ -14,7 +15,11 @@ export const setupStatusQuery = {
 
 export const meQuery = {
   queryKey: qk.me,
-  queryFn: () => api.get<Me>('/api/auth/me', { silent401: true }),
+  queryFn: async () => {
+    const me = await api.get<Me>('/api/auth/me', { silent401: true });
+    if (me?.id) void claimOfflineFor(me.id);
+    return me;
+  },
   staleTime: 5 * 60_000,
   retry: false,
 };
@@ -41,6 +46,7 @@ export function useLogin() {
     onSuccess: (me) => {
       // A new sign-in: nothing cached for an earlier account may be shown to this one.
       void clearUserApiCache();
+      void claimOfflineFor(me.id);
       qc.setQueryData(qk.me, me);
       restartServerEvents();
     },

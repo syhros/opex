@@ -4,9 +4,11 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { HttpError } from '../auth/auth';
+import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
+import { canSeeImage } from '../dto/queries';
 import { ensureImageLocal } from '../metadata/artwork';
+import { SHARP_INPUT, sniffImageFile } from '../metadata/imageFormat';
 import { cacheRoot } from '../services/storage';
 
 export const ALLOWED_WIDTHS = [80, 160, 240, 320, 480, 640, 960, 1280, 1920] as const;
@@ -28,8 +30,10 @@ const rendering = new Map<string, Promise<void>>();
 
 async function render(src: string, dest: string, width: number, format: keyof typeof CONTENT_TYPES): Promise<void> {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  // Files cached before formats were checked on the way in are checked again here.
+  if (!sniffImageFile(src)) throw new Error('not a JPEG, PNG, GIF, WebP or AVIF');
   const tmp = `${dest}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  let pipeline = sharp(src, { failOn: 'none' }).rotate().resize({ width, withoutEnlargement: true });
+  let pipeline = sharp(src, { failOn: 'none', ...SHARP_INPUT }).rotate().resize({ width, withoutEnlargement: true });
   if (format === 'webp') pipeline = pipeline.webp({ quality: 80, effort: 4 });
   else if (format === 'avif') pipeline = pipeline.avif({ quality: 55, effort: 4 });
   else pipeline = pipeline.flatten({ background: '#000000' }).jpeg({ quality: 82, mozjpeg: true });
@@ -43,6 +47,7 @@ export async function imageRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
     const q = query.parse(req.query);
     const width = snapWidth(q.w);
     const format = q.f === 'jpg' ? 'jpeg' : (q.f ?? 'webp');
+    if (!canSeeImage(ctx, requireUser(req).id, id)) throw new HttpError(404, 'not_found', 'Image not found');
 
     let img;
     try {

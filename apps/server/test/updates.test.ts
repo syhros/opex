@@ -12,6 +12,12 @@ let base: string;
 let latest = '99.0.0';
 let exe = Buffer.from('fake installer');
 let sumsHash = '';
+/** The test release's signing key (installed copies trust only the built-in one). */
+const signer = crypto.generateKeyPairSync('ed25519');
+const testKeys = [signer.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64')];
+/** Whether the release carries SHA256SUMS.sig, and whether it's made with the test key. */
+let signature: 'ours' | 'theirs' | 'none' = 'ours';
+const sums = () => `${sumsHash}  opex-Setup-${latest}.exe\nabc  other.tar.gz\n`;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -28,6 +34,7 @@ beforeAll(async () => {
       assets: [
         { name: `opex-Setup-${latest}.exe`, browser_download_url: `${base}/dl/setup.exe` },
         { name: 'SHA256SUMS', browser_download_url: `${base}/dl/SHA256SUMS` },
+        ...(signature === 'none' ? [] : [{ name: 'SHA256SUMS.sig', browser_download_url: `${base}/dl/SHA256SUMS.sig` }]),
       ],
     });
     if (url === '/repos/syhros/opex/releases/latest') return json(release());
@@ -38,7 +45,12 @@ beforeAll(async () => {
     }
     if (url === '/dl/SHA256SUMS') {
       res.writeHead(200);
-      return res.end(`${sumsHash}  opex-Setup-${latest}.exe\nabc  other.tar.gz\n`);
+      return res.end(sums());
+    }
+    if (url === '/dl/SHA256SUMS.sig') {
+      const key = signature === 'ours' ? signer.privateKey : crypto.generateKeyPairSync('ed25519').privateKey;
+      res.writeHead(200);
+      return res.end(crypto.sign(null, Buffer.from(sums()), key).toString('base64'));
     }
     json({}, 404);
   });
@@ -73,7 +85,7 @@ describe('updates', () => {
   });
 
   it('finds a newer release and keeps it for the admin', async () => {
-    const svc = new UpdateService(env.ctx, fetch, base, 'linux', () => undefined);
+    const svc = new UpdateService(env.ctx, fetch, base, 'linux', () => undefined, testKeys);
     const info = await svc.check();
     expect(info).toMatchObject({ latest: '99.0.0', available: true, kind: 'linux', notesUrl: expect.stringContaining('v99.0.0') });
     expect(info.notes).toContain('Things');
@@ -83,7 +95,7 @@ describe('updates', () => {
 
   it('Windows: downloads the installer, checks its hash and runs it silently', async () => {
     const runs: [string, string[]][] = [];
-    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]));
+    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]), testKeys);
     sumsHash = crypto.createHash('sha256').update(exe).digest('hex');
     const info = await svc.installNow();
     expect(info.install).toEqual({ state: 'installing', error: null });
@@ -97,7 +109,7 @@ describe('updates', () => {
     latest = '99.0.2';
     exe = Buffer.from('fake installer 2');
     sumsHash = crypto.createHash('sha256').update(exe).digest('hex');
-    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]));
+    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]), testKeys);
     await svc.check();
     const ready = await svc.prepare();
     expect(ready.install).toEqual({ state: 'ready', error: null });
@@ -117,12 +129,32 @@ describe('updates', () => {
     const runs: unknown[] = [];
     latest = '99.0.1';
     exe = Buffer.from('tampered');
-    const svc = new UpdateService(env.ctx, fetch, base, 'windows', () => runs.push(1));
+    const svc = new UpdateService(env.ctx, fetch, base, 'windows', () => runs.push(1), testKeys);
     await svc.check();
     const info = await svc.installNow();
     expect(info.install.state).toBe('error');
     expect(info.install.error).toMatch(/checksum/);
     expect(runs).toHaveLength(0);
+  });
+
+  it('refuses a release whose SHA256SUMS isn’t signed with a trusted key', async () => {
+    exe = Buffer.from('signed elsewhere');
+    sumsHash = crypto.createHash('sha256').update(exe).digest('hex');
+    for (const [v, sig] of [
+      ['99.1.0', 'none'],
+      ['99.1.1', 'theirs'],
+    ] as const) {
+      const runs: unknown[] = [];
+      latest = v;
+      signature = sig;
+      const svc = new UpdateService(env.ctx, fetch, base, 'windows', () => runs.push(1), testKeys);
+      await svc.check();
+      const info = await svc.installNow();
+      expect(info.install.state, sig).toBe('error');
+      expect(info.install.error).toMatch(/isn’t signed/);
+      expect(runs).toHaveLength(0);
+    }
+    signature = 'ours';
   });
 
   it('serves the update state to admins', async () => {

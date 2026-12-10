@@ -39,3 +39,6 @@ tools/playlist-maker/
 
 # Release build output (tools/release/linux-tarball.sh)
 /release/
+
+# Update signing keys (tools/release/update-key.mjs) must never be committed.
+*.pem
