@@ -16,7 +16,7 @@ describe('what ffmpeg may open for an input', () => {
   it('lets a local file open only files, and the partial-download stream only http', () => {
     expect(protocolsFor('/media/Films/a.mkv')).toBe('file');
     expect(protocolsFor('D:/Films/a.mkv')).toBe('file');
-    expect(protocolsFor('http://127.0.0.1:8180/api/internal/partial/abc')).toBe('http,tcp');
+    expect(protocolsFor('http://127.0.0.1:6739/api/internal/partial/abc')).toBe('http,tcp');
     expect(guardedInput('/m/a.mkv')).toEqual(['-protocol_whitelist', 'file', '-i', '/m/a.mkv']);
   });
 
