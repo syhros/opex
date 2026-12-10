@@ -1,7 +1,7 @@
 {
   "name": "@opex/desktop",
   "productName": "opex",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": true,
   "license": "MIT",
   "description": "opex for Windows: opex Server in the tray, and the opex Player (the web UI with mpv playback)",

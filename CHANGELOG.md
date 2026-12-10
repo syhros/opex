@@ -4,6 +4,41 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.15]
+
+A security release. Updating is recommended for everyone.
+
+### Security
+- **Updates are signed.** From this version on, opex installs an update only if the release's
+  checksums carry a signature from the opex release key, not just matching checksums.
+- **First run needs a setup code** when the admin account is created from another device. It's in
+  opex's log and in `setup-code.txt` in the data folder. On the server itself, nothing changes.
+- **Tailscale sign-in** trusts identity headers only from the address in `TRUSTED_PROXIES`. Docker
+  now uses `gateway` by default, and trusts nothing if the port is published beyond `127.0.0.1`.
+- **Other websites can't make changes through your sign-in.** Changes are refused when the browser
+  says they came from another site.
+- **Account limits now cover everything.** Library and age limits also apply to artwork, subtitles,
+  scrubbing thumbnails, offline copies and the downloads list. Non-admins see downloads only for
+  titles they can see, without folder paths.
+- **Linked servers** can't use the sharing port to reach other parts of opex, and see artwork only
+  from the libraries you shared.
+- **Sign-in protection:** after 20 wrong passwords from other devices an account waits 15 minutes;
+  the server's own machine is never locked out.
+- **Downloads and media:** torrent links from indexers are fetched only from public addresses, with
+  size and time limits, and your indexer's API key is sent only to the indexer. ffmpeg can't be
+  tricked by a "film" that's really a playlist into fetching other addresses. Artwork must be a
+  real image.
+- **Installs:** on Windows, opex's folders outside your user profile are limited to your account,
+  SYSTEM and Administrators. On Linux, the install is owned by root, `/etc/opex/opex.env` is
+  private, and the service runs with tighter limits.
+- Links from indexers and metadata services open only if they're ordinary web links.
+
+### Changed
+- **Tailscale sign-in:** an opex username must now be the person's whole Tailscale login (for
+  example `alex@github`). Rename accounts in Settings → Users if they sign in this way.
+- Offline copies belong to the account that saved them. Another account signing in on the same
+  browser removes them.
+
 ## [1.0.14]
 
 ### Added
