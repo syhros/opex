@@ -27,6 +27,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { mediaStreams, type MediaStream } from '../db/schema';
 import { ensureVtt, hasFullVtt } from './subtitles';
+import { guardedInput } from './inputGuard';
 
 export const RATE = 16_000;
 export const FRAME_S = 0.01;
@@ -449,7 +450,7 @@ export async function decodeSpeechBand(
       ffmpegPath,
       [
         '-hide_banner', '-loglevel', 'error', '-nostdin',
-        '-ss', fromS.toFixed(3), '-i', input,
+        '-ss', fromS.toFixed(3), ...guardedInput(input),
         '-map', `0:${streamIndex}`, '-t', durS.toFixed(3), '-vn', '-sn', '-dn',
         ...(useCentre ? ['-af', `pan=mono|c0=FC,${band}`] : ['-ac', '1', '-af', band]),
         '-ar', String(RATE), '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1',
@@ -473,7 +474,7 @@ export async function decodeSpeechBand(
 export async function embeddedCues(ffmpegPath: string, input: string, idx: number, fromS: number, toS: number): Promise<[number, number][]> {
   // Input seek with copyts keeps the cue times absolute.
   const from = Math.max(0, fromS);
-  const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', from.toFixed(3), '-copyts', '-i', input, '-map', `0:${idx}`, '-c:s', 'webvtt', '-f', 'webvtt', '-to', (toS + 1).toFixed(3), 'pipe:1'];
+  const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', from.toFixed(3), '-copyts', ...guardedInput(input), '-map', `0:${idx}`, '-c:s', 'webvtt', '-f', 'webvtt', '-to', (toS + 1).toFixed(3), 'pipe:1'];
   return parseCueTimes((await capture(ffmpegPath, argv, 180_000)).toString('utf8'));
 }
 

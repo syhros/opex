@@ -12,6 +12,7 @@ import type { Ctx } from '../context';
 import { run } from './hw';
 import { mediaFiles, mediaStreams, type MediaStream } from '../db/schema';
 import { buildSidecarConvertCommand, buildSubtitleExtractCommand } from './ffmpeg';
+import { guardedInput } from './inputGuard';
 
 const inflight = new Map<string, Promise<void>>();
 
@@ -181,7 +182,7 @@ async function extractChunk(ctx: Ctx, stream: MediaStream, n: number): Promise<s
       const to = from + SUB_CHUNK_S;
       const tmp = `${out}.tmp.vtt`;
       // Input seek + copyts keeps cue times absolute; only this stretch of the file is read.
-      const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', String(from), '-copyts', '-i', ctx.downloads?.inputFor(file.path) ?? file.path, '-map', `0:${stream.idx}`, '-c:s', 'webvtt', '-f', 'webvtt', '-to', String(to + 1), tmp];
+      const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', String(from), '-copyts', ...guardedInput(ctx.downloads?.inputFor(file.path) ?? file.path), '-map', `0:${stream.idx}`, '-c:s', 'webvtt', '-f', 'webvtt', '-to', String(to + 1), tmp];
       await runFfmpeg(ctx, argv, 120_000);
       fs.writeFileSync(out, sliceVtt(fs.readFileSync(tmp, 'utf8'), from, to));
       fs.rmSync(tmp, { force: true });
@@ -242,7 +243,7 @@ export async function ensureAss(ctx: Ctx, stream: MediaStream): Promise<string> 
   if (!p) {
     if (ctx.downloads?.isPartial(file.path)) throw new HttpError(409, 'still_downloading', 'Styled subtitles become available once the download finishes');
     const tmp = `${out}.tmp.ass`;
-    const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', file.path, '-map', `0:${stream.idx}`, '-c:s', 'copy', '-f', 'ass', tmp];
+    const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...guardedInput(file.path), '-map', `0:${stream.idx}`, '-c:s', 'copy', '-f', 'ass', tmp];
     p = runFfmpeg(ctx, argv, 10 * 60_000)
       .then(() => fs.renameSync(tmp, out))
       .finally(() => inflight.delete(key));
@@ -267,7 +268,7 @@ interface Attachment {
 
 /** Attachment streams of a file (ffprobe, killed after 30 s so a stuck probe can't hang font requests). */
 async function listAttachments(ctx: Ctx, file: string): Promise<Attachment[]> {
-  const args = ['-v', 'error', '-select_streams', 't', '-show_entries', 'stream=index:stream_tags=filename,mimetype', '-of', 'json', file];
+  const args = ['-v', 'error', '-select_streams', 't', '-show_entries', 'stream=index:stream_tags=filename,mimetype', '-of', 'json', ...guardedInput(file)];
   const { stdout } = await run(ctx.config.ffprobePath, args, 30_000);
   try {
     const json = JSON.parse(stdout) as { streams?: { index: number; tags?: { filename?: string; mimetype?: string } }[] };
@@ -301,7 +302,7 @@ export async function ensureFonts(ctx: Ctx, fileId: number): Promise<string[]> {
           argv.push(`-dump_attachment:${a.index}`, path.join(dir, `${String(i).padStart(3, '0')}.${ext}`));
         });
         // ffmpeg dumps attachments while opening the input; the null output may still complain.
-        argv.push('-i', ctx.downloads?.inputFor(file.path) ?? file.path, '-t', '0', '-map', '0:v:0?', '-f', 'null', '-');
+        argv.push(...guardedInput(ctx.downloads?.inputFor(file.path) ?? file.path), '-t', '0', '-map', '0:v:0?', '-f', 'null', '-');
         await runFfmpeg(ctx, argv, 5 * 60_000).catch((err: unknown) => ctx.log.debug({ fileId, err: (err as Error).message }, 'font dump finished with an error'));
       }
       fs.writeFileSync(marker, '');

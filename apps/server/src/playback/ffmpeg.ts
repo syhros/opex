@@ -3,6 +3,7 @@
  * All inputs here come from the decision engine + validated library paths.
  */
 import type { Decision, HdrFormat, ServerSettings } from '@opex/shared';
+import { guardedInput } from './inputGuard';
 
 export type EncoderPreset = ServerSettings['encoderPreset'];
 export type ToneMapAlgo = ServerSettings['toneMapping'];
@@ -42,7 +43,7 @@ export class FfmpegCommand {
   }
   input(path: string, opts: string[] = []): this {
     if (path.startsWith('-')) throw new Error('refusing input path starting with "-"');
-    this.inputs.push([...opts, '-i', path]);
+    this.inputs.push([...opts, ...guardedInput(path)]);
     return this;
   }
   out(...a: string[]): this {

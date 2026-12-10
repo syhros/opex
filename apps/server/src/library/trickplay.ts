@@ -12,6 +12,7 @@ import type { Ctx } from '../context';
 import { libraries, mediaFiles, mediaStreams } from '../db/schema';
 import { isInsideRoots } from './paths';
 import { trickplayRoot } from '../services/storage';
+import { guardedInput } from '../playback/inputGuard';
 
 export const TILE_WIDTH = 320;
 export const COLUMNS = 10;
@@ -51,7 +52,7 @@ export function buildTrickplayArgs(input: string, outPattern: string, intervalS:
     '-nostdin',
     '-y',
     '-skip_frame', 'nokey',
-    '-i', input,
+    ...guardedInput(input),
     '-map', '0:v:0',
     '-an', '-sn', '-dn',
     '-vf', `fps=1/${intervalS},scale=${TILE_WIDTH}:-2,tile=${COLUMNS}x${ROWS}`,

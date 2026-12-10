@@ -14,11 +14,12 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareVersions, sumFor, type UpdateInfo, type UpdateInstallKind } from '@opex/shared';
+import { compareVersions, sumFor, UPDATE_SIGNING_KEYS, type UpdateInfo, type UpdateInstallKind } from '@opex/shared';
 
 export { compareVersions, sumFor };
 import type { Ctx } from '../context';
 import { HttpError } from '../auth/auth';
+import { sumsSignedBy } from './updateSignature';
 
 const INFO_KEY = 'update_info';
 const DAY = 24 * 60 * 60 * 1000;
@@ -67,6 +68,8 @@ export class UpdateService {
     private readonly apiBase = process.env.OPEX_UPDATE_API ?? 'https://api.github.com',
     private readonly kind: UpdateInstallKind = installKind(),
     private readonly run: Spawner = defaultSpawn,
+    /** Keys a release must be signed with (see UPDATE_SIGNING_KEYS). */
+    private readonly signingKeys: readonly string[] = UPDATE_SIGNING_KEYS,
   ) {}
 
   /**
@@ -175,7 +178,13 @@ export class UpdateService {
       const exe = rel.assets?.find((a) => a.name === file);
       const sums = rel.assets?.find((a) => a.name === 'SHA256SUMS');
       if (!exe || !sums) throw new Error(`The ${info.latest} release has no ${exe ? 'SHA256SUMS' : file}`);
-      const expected = sumFor(await (await this.download(sums.browser_download_url)).text(), file);
+      const sumsBytes = Buffer.from(await (await this.download(sums.browser_download_url)).arrayBuffer());
+      if (this.signingKeys.length) {
+        const sig = rel.assets?.find((a) => a.name === 'SHA256SUMS.sig');
+        const signed = !!sig && sumsSignedBy(sumsBytes, await (await this.download(sig.browser_download_url)).text(), this.signingKeys);
+        if (!signed) throw new Error(`The ${info.latest} release isn’t signed by opex, so it wasn’t installed`);
+      }
+      const expected = sumFor(sumsBytes.toString('utf8'), file);
       if (!expected) throw new Error(`SHA256SUMS doesn’t list ${file}`);
       const bytes = Buffer.from(await (await this.download(exe.browser_download_url, 10 * 60_000)).arrayBuffer());
       const actual = crypto.createHash('sha256').update(bytes).digest('hex');

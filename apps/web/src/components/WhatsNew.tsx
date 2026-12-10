@@ -13,6 +13,7 @@ import { useServerVersion } from '@/lib/version';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Sheet';
 import { Skeleton } from '@/components/ui/States';
+import { safeHref } from '../lib/safeHref';
 
 const SEEN_KEY = 'opex.seen-version';
 /** The card closes itself after this long on screen (counted as seen, like closing it). */
@@ -115,7 +116,7 @@ export function WhatsNewDialog({ open, onOpenChange, from, to }: { open: boolean
       testId="whats-new-dialog"
       footer={
         <div className="flex items-center justify-between gap-2">
-          <a href={releaseUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg-0 hover:underline">
+          <a href={safeHref(releaseUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg-0 hover:underline">
             Release page <ExternalLink className="size-3.5" />
           </a>
           <Button onClick={() => onOpenChange(false)}>Close</Button>

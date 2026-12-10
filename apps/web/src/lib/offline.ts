@@ -16,6 +16,7 @@ import { imageUrl } from './images';
 export const OFFLINE_CACHE = 'opex-offline';
 const STORE_KEY = 'opex.offline.v1';
 const QUALITY_KEY = 'opex.offline.quality';
+const OWNER_KEY = 'opex.offline.owner';
 export const CHUNK = 4 * 1024 * 1024;
 
 export interface OfflineSubtitleEntry {
@@ -164,6 +165,31 @@ export function resumeOffline(key: string): void {
   if (!e || e.state === 'done') return;
   patch(key, { state: e.size != null && e.prepared >= 1 ? 'downloading' : 'preparing', error: null });
   kick();
+}
+
+/**
+ * Saved titles belong to the account that saved them. When a different account signs in on
+ * this device they are deleted rather than handed over: a child's account mustn't inherit
+ * a parent's films. Signing out and back in as the same person keeps them. (Copies saved
+ * before owners were recorded go to whoever signs in first.)
+ */
+export async function claimOfflineFor(userId: number): Promise<void> {
+  const me = String(userId);
+  let owner: string | null;
+  try {
+    owner = localStorage.getItem(OWNER_KEY);
+    localStorage.setItem(OWNER_KEY, me);
+  } catch {
+    return;
+  }
+  if (owner === null || owner === me) return;
+  for (const e of entries) abortCurrent(e.key);
+  commit([]);
+  try {
+    if (typeof caches !== 'undefined') await caches.delete(OFFLINE_CACHE);
+  } catch {
+    /* nothing stored */
+  }
 }
 
 export async function removeOffline(key: string): Promise<void> {

@@ -21,9 +21,15 @@ if [ "$HERE" != "$PREFIX" ]; then
   if [ -d "$PREFIX" ]; then rm -rf "$PREFIX.old"; mv "$PREFIX" "$PREFIX.old"; fi
   mv "$PREFIX.new" "$PREFIX"
 fi
+# The service runs what is in here: only root may change it (cp -a kept whoever unpacked it).
+chown -R root:root "$PREFIX"
+chmod -R go-w "$PREFIX"
 
-install -d /etc/opex
-[ -f /etc/opex/opex.env ] || install -m 0644 "$PREFIX/opex.env" /etc/opex/opex.env
+install -d -m 0755 /etc/opex
+[ -f /etc/opex/opex.env ] || install -m 0640 "$PREFIX/opex.env" /etc/opex/opex.env
+# Settings can hold API keys: readable by root and the service only.
+chown root:opex /etc/opex/opex.env
+chmod 0640 /etc/opex/opex.env
 install -m 0644 "$PREFIX/opex.service" /etc/systemd/system/opex.service
 systemctl daemon-reload
 systemctl enable opex >/dev/null 2>&1
@@ -32,4 +38,5 @@ systemctl restart opex
 command -v ffmpeg >/dev/null || echo "note: ffmpeg is not installed; install it (e.g. sudo apt install ffmpeg) for playback."
 port="$(sed -n 's/^PORT=//p' /etc/opex/opex.env | tail -1)"
 echo "opex is running: open http://$(hostname):${port:-6739} to finish setup."
+echo "The wizard asks for the setup code: sudo cat /var/lib/opex/setup-code.txt"
 echo "Settings: /etc/opex/opex.env   Logs: journalctl -u opex -f"

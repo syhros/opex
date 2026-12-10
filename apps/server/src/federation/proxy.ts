@@ -64,7 +64,26 @@ export function rewriteUrls(value: unknown, prefix: string): unknown {
   return value;
 }
 
-const PASS_RESPONSE = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified'];
+// content-type isn't passed as it comes: see safeRemoteType.
+const PASS_RESPONSE = ['content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified'];
+
+/**
+ * What a friend's server may say its response is. Everything it sends is served from this
+ * server's origin, so a type a browser would run (HTML, SVG, JavaScript, XML) would let that
+ * server script your opex as you. Only the kinds opex itself serves get through; anything else
+ * becomes a download.
+ */
+const SAFE_REMOTE_TYPE =
+  /^(?:(?:video|audio|font)\/[\w.+-]+|image\/(?:jpeg|png|webp|avif|gif)|application\/(?:json|octet-stream|vnd\.apple\.mpegurl|x-mpegurl|mp4|font-[\w-]+)|text\/(?:vtt|x-ssa))$/i;
+
+export function safeRemoteType(type: string | null): string {
+  const t = (type ?? '').trim();
+  const essence = t.split(';')[0]!.trim();
+  return SAFE_REMOTE_TYPE.test(essence) ? t : 'application/octet-stream';
+}
+
+/** On every proxied answer that isn't JSON: nothing in it may run, even opened as a page. */
+const REMOTE_CSP = "sandbox; default-src 'none'";
 
 const params = z.object({ serverId: z.coerce.number().int().positive(), '*': z.string().max(2000) });
 
@@ -118,7 +137,8 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
     }
     // fetch has already decompressed the body, so a compressed length no longer applies.
     if (res.headers.get('content-encoding')) reply.removeHeader('content-length');
-    const type = res.headers.get('content-type') ?? '';
+    const type = safeRemoteType(res.headers.get('content-type'));
+    reply.header('content-type', type);
     if (type.startsWith('application/json')) {
       let json = (await res.json().catch(() => null)) as unknown;
       reply.removeHeader('content-length');
@@ -129,6 +149,8 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
     if (!res.body) return reply.send();
     // The friend's server already compressed nothing that matters here (media, images, playlists).
     reply.header('x-opex-via', 'friend');
+    reply.header('content-security-policy', REMOTE_CSP);
+    if (type === 'application/octet-stream') reply.header('content-disposition', 'attachment');
     return reply.send(Readable.fromWeb(res.body as WebReadableStream));
   };
   app.route({ method: ['GET', 'HEAD', 'POST', 'DELETE'], url: '/remote/:serverId/*', handler });

@@ -8,10 +8,11 @@ import path from 'node:path';
 import type { ImageRef } from '@opex/shared';
 import { encode } from 'blurhash';
 import { and, eq } from 'drizzle-orm';
-import sharp from 'sharp';
+import sharp, { type OutputInfo } from 'sharp';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { images, type Image } from '../db/schema';
+import { SHARP_INPUT, sniffImage, sniffImageFile } from './imageFormat';
 
 export type ImageType = Image['type'];
 
@@ -56,7 +57,7 @@ export function upsertImage(
 }
 
 export async function computeBlurhash(input: Buffer | string): Promise<string> {
-  const { data, info } = await sharp(input)
+  const { data, info } = await sharp(input, SHARP_INPUT)
     .resize(32, 32, { fit: 'inside' })
     .ensureAlpha()
     .raw()
@@ -97,6 +98,7 @@ async function doEnsure(ctx: Ctx, imageId: number, signal?: AbortSignal): Promis
     }
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 25 * 1024 * 1024) throw new Error('image too large');
+    if (!sniffImage(buf)) throw new Error(`image download for ${row.sourcePath} is not a JPEG, PNG, GIF, WebP or AVIF`);
     const ext = (path.extname(row.sourcePath).toLowerCase() || '.jpg').replace(/[^.a-z0-9]/g, '');
     const hash = crypto.createHash('sha1').update(`${row.type}:${row.sourcePath}`).digest('hex');
     const dir = artworkDir(ctx);
@@ -110,7 +112,8 @@ async function doEnsure(ctx: Ctx, imageId: number, signal?: AbortSignal): Promis
   let height: number | null = row.height;
   let blurhash: string | null = row.blurhash;
   try {
-    const meta = await sharp(file).metadata();
+    if (!sniffImageFile(file)) throw new Error('not a JPEG, PNG, GIF, WebP or AVIF');
+    const meta = await sharp(file, SHARP_INPUT).metadata();
     width = meta.width ?? width;
     height = meta.height ?? height;
     blurhash = await computeBlurhash(file);
@@ -139,9 +142,10 @@ export async function encodeUpload(
   upload: Buffer,
   opts: { maxWidth: number; maxHeight: number; format: 'jpeg' | 'png'; quality?: number },
 ): Promise<EncodedUpload> {
-  let out: { data: Buffer; info: sharp.OutputInfo };
+  let out: { data: Buffer; info: OutputInfo };
+  if (!sniffImage(upload)) throw new HttpError(400, 'invalid_image', 'Use a JPEG, PNG, GIF, WebP or AVIF image');
   try {
-    const fitted = sharp(upload, { failOn: 'error' })
+    const fitted = sharp(upload, { failOn: 'error', ...SHARP_INPUT })
       .rotate()
       .resize({ width: opts.maxWidth, height: opts.maxHeight, fit: 'inside', withoutEnlargement: true });
     out =

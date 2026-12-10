@@ -8,11 +8,12 @@ import {
 } from '@opex/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { HttpError, requireAdmin, requireUser } from '../auth/auth';
+import { HttpError, requireAdmin, requireUser, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { serviceHttpError } from '../downloads/clients';
 import { parseRange } from '../http/range';
 import { downloadsForItem } from '../downloads/service';
+import { downloadsVisibleTo } from '../downloads/visibility';
 
 const idParams = z.object({ id: z.coerce.number().int().positive() });
 
@@ -55,15 +56,13 @@ export async function downloadRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     return wrap(() => svc.grab(user, releaseId));
   });
 
-  app.get('/downloads', async (req): Promise<DownloadInfo[]> => {
-    requireUser(req);
-    return svc.list();
-  });
+  const visibleTo = (user: AuthUser, list: DownloadInfo[]) => downloadsVisibleTo(ctx, user, list);
 
-  app.get('/items/:id/downloads', async (req): Promise<DownloadInfo[]> => {
-    requireUser(req);
-    return downloadsForItem(ctx, idParams.parse(req.params).id);
-  });
+  app.get('/downloads', async (req): Promise<DownloadInfo[]> => visibleTo(requireUser(req), svc.list()));
+
+  app.get('/items/:id/downloads', async (req): Promise<DownloadInfo[]> =>
+    visibleTo(requireUser(req), downloadsForItem(ctx, idParams.parse(req.params).id)),
+  );
 
   app.post('/downloads/:id/pause', async (req) => {
     requireAdmin(req);

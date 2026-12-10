@@ -12,6 +12,7 @@
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { guardedInput } from './inputGuard';
 
 const MAX_FFPROBE_FALLBACK_BYTES = 4 * 1024 ** 3;
 
@@ -397,7 +398,7 @@ function ffprobeKeyframes(filePath: string, ffprobePath: string, signal?: AbortS
       'packet=pts_time,flags',
       '-of',
       'csv=p=0',
-      filePath,
+      ...guardedInput(filePath),
     ];
     const p = spawn(ffprobePath, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     const times: number[] = [];

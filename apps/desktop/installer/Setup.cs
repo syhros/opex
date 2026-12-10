@@ -371,6 +371,34 @@ namespace OpexSetup
             return null;
         }
 
+        /// A program folder outside the user's profile (D:\opex) inherits its drive's permissions,
+        /// which on a second drive usually let every account on the PC change files. opex runs
+        /// what is in this folder (Node, the server, ffmpeg, mpv), so another account could swap
+        /// in its own code. Keep it to this account, SYSTEM and Administrators.
+        public static void LockToThisAccount(string dir, Action<string> say)
+        {
+            var d = Env.Norm(dir);
+            var home = Env.Norm(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            if (d.StartsWith(@"\\") || Env.Same(d, home) || d.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                var acl = new System.Security.AccessControl.DirectorySecurity();
+                acl.SetAccessRuleProtection(true, false);
+                var everything = System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit;
+                var who = new System.Security.Principal.IdentityReference[]
+                {
+                    System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                    new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null),
+                    new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null),
+                };
+                foreach (var id in who)
+                    acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(id, System.Security.AccessControl.FileSystemRights.FullControl, everything,
+                        System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+                Directory.SetAccessControl(d, acl);
+            }
+            catch (Exception e) { say("Couldn't limit who can change " + d + ": " + e.Message); }
+        }
+
         /// Programs running from the install folder: opex, its server (Node), ffmpeg, mpv.
         public static List<Process> RunningFrom(string dir)
         {
@@ -566,6 +594,7 @@ namespace OpexSetup
             w.Status = "Closing opex";
             Sys.CloseOpex(dir, w.Say);
             Directory.CreateDirectory(dir);
+            Sys.LockToThisAccount(dir, w.Say);
             var manifest = Path.Combine(dir, Env.Manifest);
             var before = File.Exists(manifest) ? new HashSet<string>(File.ReadAllLines(manifest), StringComparer.OrdinalIgnoreCase) : new HashSet<string>();
             var files = new List<string>();

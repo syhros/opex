@@ -14,7 +14,8 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareVersions, sumFor, type DesktopUpdate } from '@opex/shared';
+import { compareVersions, sumFor, UPDATE_SIGNING_KEYS, type DesktopUpdate } from '@opex/shared';
+import { sumsSignedBy } from './updateSignature';
 
 const REPO = 'syhros/opex';
 const EVERY = 6 * 60 * 60 * 1000;
@@ -37,6 +38,8 @@ export interface UpdaterDeps {
   http?: typeof fetch;
   apiBase?: string;
   run?: (file: string, args: string[]) => void;
+  /** Keys a release must be signed with (default: UPDATE_SIGNING_KEYS). */
+  signingKeys?: readonly string[];
 }
 
 const defaultRun = (file: string, args: string[]) => {
@@ -96,7 +99,14 @@ export class DesktopUpdater {
       const sums = rel.assets?.find((a) => a.name === 'SHA256SUMS');
       if (!exe || !sums) throw new Error(`The ${latest} release has no ${exe ? 'SHA256SUMS' : name}`);
       this.set({ state: 'downloading', latest, notesUrl: rel.html_url });
-      const expected = sumFor(await (await this.get(sums.browser_download_url)).text(), name);
+      const sumsBytes = Buffer.from(await (await this.get(sums.browser_download_url)).arrayBuffer());
+      const keys = this.d.signingKeys ?? UPDATE_SIGNING_KEYS;
+      if (keys.length) {
+        const sig = rel.assets?.find((a) => a.name === 'SHA256SUMS.sig');
+        const signed = !!sig && sumsSignedBy(sumsBytes, await (await this.get(sig.browser_download_url)).text(), keys);
+        if (!signed) throw new Error(`The ${latest} release isn’t signed by opex, so it won’t be installed`);
+      }
+      const expected = sumFor(sumsBytes.toString('utf8'), name);
       if (!expected) throw new Error(`SHA256SUMS doesn’t list ${name}`);
       const bytes = Buffer.from(await (await this.get(exe.browser_download_url, 10 * 60_000)).arrayBuffer());
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error('The download doesn’t match its checksum, so it won’t be installed');

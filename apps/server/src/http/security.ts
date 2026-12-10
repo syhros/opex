@@ -58,3 +58,33 @@ export const BASE_SECURITY_HEADERS: Record<string, string> = {
 export function newNonce(): string {
   return crypto.randomBytes(16).toString('base64');
 }
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * A browser sending a change (POST, PUT, DELETE…) to opex from another site. The session
+ * cookie is SameSite=Lax, which stops other sites but not other ports or hosts of the same
+ * site (another web app on this machine or its LAN address), and a form can send multipart
+ * bodies (a backup restore) without any CORS check. Browsers mark every request with
+ * Sec-Fetch-Site (or at least Origin on writes); requests with neither aren't from a web page
+ * (native players, a friend's server, scripts) and carry no ambient cookie risk.
+ */
+export function isCrossSiteWrite(req: { method: string; headers: Record<string, string | string[] | undefined> }): boolean {
+  if (SAFE_METHODS.has(req.method.toUpperCase())) return false;
+  const site = req.headers['sec-fetch-site'];
+  if (typeof site === 'string') return site !== 'same-origin' && site !== 'none';
+  const origin = req.headers['origin'];
+  if (typeof origin !== 'string') return false;
+  if (origin === 'null') return true;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return true;
+  }
+  const hosts = [req.headers['host'], req.headers['x-forwarded-host']]
+    .flatMap((h) => (typeof h === 'string' ? h.split(',') : []))
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return !hosts.includes(originHost);
+}

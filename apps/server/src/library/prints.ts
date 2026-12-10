@@ -19,6 +19,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { episodePrints } from '../db/schema';
 import { lowPriority } from './background';
+import { guardedInput } from '../playback/inputGuard';
 
 /** Seconds per Chromaprint fingerprint point (4096-sample frames, 2/3 overlap, 11025 Hz). */
 export const POINT_S = 4096 / 11025 / 3;
@@ -88,7 +89,7 @@ export function readPrints(
   // Deblocking makes no difference at 9×8 pixels and is a good part of decoding.
   if (has.video) args.push('-skip_loop_filter:v', 'all');
   if (span.fromS > 0) args.push('-ss', span.fromS.toFixed(3));
-  args.push('-t', span.durS.toFixed(3), '-i', file);
+  args.push('-t', span.durS.toFixed(3), ...guardedInput(file));
   if (has.audio) args.push('-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-f', 'chromaprint', '-fp_format', 'raw', fpFile);
   // Capital V: real video, not cover art.
   if (has.video) args.push('-map', '0:V:0', '-an', '-sn', '-dn', '-vf', `fps=${VIDEO_FPS},scale=9:8:flags=area,format=gray`, '-f', 'rawvideo', 'pipe:1');

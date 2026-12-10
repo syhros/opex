@@ -136,10 +136,10 @@ export class AuthService {
     // Only trust the header from the proxy that sets it: `tailscale serve` on this machine
     // (loopback), or a peer listed in TRUSTED_PROXIES (the Docker bridge it arrives through).
     if (!isTrustedPeer(req.socket.remoteAddress ?? '', this.config.trustedProxies)) return null;
-    const local = login.split('@')[0]!;
-    const u =
-      this.db.select().from(users).where(eq(users.username, login)).get() ??
-      this.db.select().from(users).where(eq(users.username, local)).get();
+    // The whole login must be the username. Matching only the part before the @ would let
+    // anyone on the tailnet called admin@anywhere (a node shared with them is enough) in as
+    // the local "admin".
+    const u = this.db.select().from(users).where(eq(users.username, login)).get();
     return u ? { id: u.id, username: u.username, isAdmin: u.isAdmin } : null;
   }
 

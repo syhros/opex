@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Field, Segmented, Select } from '@/components/ui/Controls';
+import { safeHref } from '../lib/safeHref';
 
 type Source = 'plex' | 'jellyfin' | 'emby' | 'kodi' | 'file';
 
@@ -105,7 +106,8 @@ function PlexSource() {
     onSuccess: (p) => {
       setError(null);
       setPin(p);
-      window.open(p.authUrl, '_blank', 'noopener');
+      const authUrl = safeHref(p.authUrl);
+      if (authUrl) window.open(authUrl, '_blank', 'noopener');
     },
     onError: (e) => setError(errorMessage(e)),
   });
@@ -137,7 +139,7 @@ function PlexSource() {
           {pin ? (
             <p className="text-fg-2">
               Approve opex on the Plex page that opened, then come back.{' '}
-              <a href={pin.authUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
+              <a href={safeHref(pin.authUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
                 Open it again <ExternalLink className="size-3.5" />
               </a>
             </p>

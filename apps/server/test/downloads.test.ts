@@ -10,6 +10,7 @@ import { downloads, jobs, libraries, mediaFiles, items, users } from '../src/db/
 import { planTorrent, safeName } from '../src/downloads/plan';
 import { parseQuality, parseScope, releaseTitle, sameTitle } from '../src/downloads/release';
 import { ProwlarrClient } from '../src/downloads/clients';
+import { isPublicAddress } from '../src/downloads/linkFetch';
 import { mapQbitState, watchVerdict } from '../src/downloads/service';
 import { scanLibrary } from '../src/library/scanner';
 import { magnetInfoHash, torrentInfoHash } from '../src/downloads/torrent';
@@ -32,7 +33,8 @@ describe('fetching a torrent from Prowlarr', () => {
     });
     const prowlarrUrl = await listen(prowlarr);
     try {
-      const client = new ProwlarrClient(prowlarrUrl, 'secret-key');
+      // The fake indexer is on this machine too; real indexers must be on public addresses.
+      const client = new ProwlarrClient(prowlarrUrl, 'secret-key', () => true);
       const got = await client.fetchTorrent(`${prowlarrUrl}/api/v1/indexer/1/download?link=x`);
       expect(got).toEqual({ torrent });
       expect(seen).toEqual([
@@ -46,6 +48,72 @@ describe('fetching a torrent from Prowlarr', () => {
     } finally {
       indexer.close();
       prowlarr.close();
+    }
+  });
+
+  it('won’t follow a release link to this machine, the LAN, a tailnet or cloud metadata', async () => {
+    let hits = 0;
+    const internal = http.createServer((_req, res) => {
+      hits++;
+      res.end('secret');
+    });
+    const internalUrl = await listen(internal);
+    const prowlarr = http.createServer((req, res) => {
+      res.writeHead(302, { location: `${internalUrl}/admin/reboot` }).end();
+    });
+    const prowlarrUrl = await listen(prowlarr);
+    try {
+      const client = new ProwlarrClient(prowlarrUrl, 'k');
+      // Prowlarr itself (its own origin) may be local; where it redirects to may not.
+      await expect(client.fetchTorrent(`${prowlarrUrl}/download`)).rejects.toThrow(/private address/);
+      await expect(client.fetchTorrent(`${internalUrl}/x.torrent`)).rejects.toThrow(/private address/);
+      await expect(client.fetchTorrent('http://169.254.169.254/latest/meta-data/')).rejects.toThrow(/private address/);
+      await expect(client.fetchTorrent('http://[::1]:9/x')).rejects.toThrow(/private address/);
+      await expect(client.fetchTorrent('http://localhost:9/x')).rejects.toThrow(/private address/);
+      await expect(client.fetchTorrent('file:///etc/passwd')).rejects.toThrow(/web address/);
+      expect(hits).toBe(0);
+      expect(await client.fetchTorrent('magnet:?xt=urn:btih:abc')).toEqual({ magnet: 'magnet:?xt=urn:btih:abc' });
+    } finally {
+      internal.close();
+      prowlarr.close();
+    }
+  });
+
+  it('stops reading a torrent past 20 MB instead of holding all of it in memory', async () => {
+    let sent = 0;
+    const endless = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/x-bittorrent' });
+      const chunk = Buffer.alloc(1024 * 1024);
+      const pump = () => {
+        while (sent < 200 * 1024 * 1024 && res.write(chunk)) sent += chunk.length;
+        if (sent < 200 * 1024 * 1024) res.once('drain', pump);
+        else res.end();
+      };
+      res.on('close', () => res.removeAllListeners('drain'));
+      pump();
+    });
+    const url = await listen(endless);
+    const big = http.createServer((_req, res) => res.writeHead(200, { 'content-length': String(50 * 1024 * 1024) }).end());
+    const bigUrl = await listen(big);
+    try {
+      const client = new ProwlarrClient(url, 'k');
+      await expect(client.fetchTorrent(`${url}/huge.torrent`)).rejects.toThrow(/too big/);
+      expect(sent).toBeLessThan(100 * 1024 * 1024);
+      await expect(new ProwlarrClient(bigUrl, 'k').fetchTorrent(`${bigUrl}/x.torrent`)).rejects.toThrow(/too big/);
+    } finally {
+      endless.close();
+      big.close();
+    }
+  });
+});
+
+describe('which addresses count as public', () => {
+  it('refuses this machine, private networks, Tailscale, link-local and metadata', () => {
+    for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '100.101.102.103', '169.254.169.254', '0.0.0.0', '::1', '::', 'fd7a:115c:a1e0::1', 'fe80::1', '::ffff:127.0.0.1', '64:ff9b::10.0.0.1', '224.0.0.1']) {
+      expect(isPublicAddress(ip), ip).toBe(false);
+    }
+    for (const ip of ['1.1.1.1', '93.184.216.34', '2606:4700:4700::1111', '::ffff:8.8.8.8', '64:ff9b::8.8.8.8']) {
+      expect(isPublicAddress(ip), ip).toBe(true);
     }
   });
 });

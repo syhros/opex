@@ -1,5 +1,6 @@
 // Headless first-run setup through the public API, then waits for the scan + probes.
 //   BASE_URL=http://localhost:8098 MOVIES=/media/fixtures/Movies TV=/media/fixtures/TV node e2e/scripts/api-setup.mjs
+//   A server in Docker also needs SETUP_CODE (from its log, or /data/setup-code.txt in the container).
 const base = process.env.BASE_URL ?? 'http://localhost:8099';
 const user = process.env.E2E_USER ?? 'admin';
 const pass = process.env.E2E_PASS ?? 'correct-horse-42';
@@ -34,7 +35,7 @@ const status = await call('GET', '/api/setup/status');
 console.log('setup status', status);
 if (!status.complete) {
   // Resumable: a half-finished setup picks up at the step the server reports.
-  if (!status.hasAdmin) await call('POST', '/api/setup/admin', { username: user, password: pass });
+  if (!status.hasAdmin) await call('POST', '/api/setup/admin', { username: user, password: pass, setupCode: process.env.SETUP_CODE });
   else await call('POST', '/api/auth/login', { username: user, password: pass });
   if (status.step === 'admin' || status.step === 'tmdb') {
     await call('POST', '/api/setup/tmdb', { apiKey: process.env.TMDB_KEY ?? 'test-key', skipValidation: !process.env.TMDB_KEY });

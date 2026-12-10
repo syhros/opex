@@ -1,7 +1,9 @@
-import { CHROME_DESKTOP_PROFILE, type AdminUser, type HomeResponse, type Library, type PersonDetail, type SearchResponse } from '@opex/shared';
+import { CHROME_DESKTOP_PROFILE, type AdminUser, type DownloadInfo, type HomeResponse, type Library, type PersonDetail, type SearchResponse } from '@opex/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { items, userItemState, users } from '../src/db/schema';
+import { downloadsVisibleTo } from '../src/downloads/visibility';
+import { canAccessFile, canSeeImage } from '../src/dto/queries';
+import { items, mediaFiles, people, userItemState, users } from '../src/db/schema';
 import { rebuildSearchIndex } from '../src/services/search-index';
 import { call, seedBrowseLibrary, type SeededLibrary } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
@@ -193,5 +195,62 @@ describe('age limits', () => {
     rate(s.movies.darkKnight, 'R');
     const u = (await createUser({ username: 'boss', password: 'longenough1', isAdmin: true, maxAge: 7 })).body;
     expect(u.maxAge).toBeNull();
+  });
+});
+
+describe('artwork, subtitles, thumbnails and downloads follow access', () => {
+  const fileOf = (itemId: number) => env.ctx.db.select({ id: mediaFiles.id }).from(mediaFiles).where(eq(mediaFiles.itemId, itemId)).get()!.id;
+
+  it('hides another library’s posters, subtitles and trickplay', async () => {
+    await createUser({ username: 'kid', password: 'longenough1', libraryIds: [s.libs.films] });
+    const kid = (await login('kid', 'longenough1')).cookie;
+    const kidId = env.ctx.db.select({ id: users.id }).from(users).where(eq(users.username, 'kid')).get()!.id;
+    // Image ids count up: without the check every poster was a guess away.
+    expect((await call(env, 'GET', `/img/${s.images.bbPoster}?w=80`, undefined, kid)).status).toBe(404);
+    expect((await call(env, 'GET', `/img/${s.images.bb101Still}?w=80`, undefined, kid)).status).toBe(404);
+    expect(canSeeImage(env.ctx, kidId, s.images.bbPoster)).toBe(false);
+    const inceptionPoster = env.ctx.db.select({ p: items.posterId }).from(items).where(eq(items.id, s.movies.inception)).get()!.p!;
+    expect(canSeeImage(env.ctx, kidId, inceptionPoster)).toBe(true);
+    const cast = env.ctx.db.select({ p: people.profileImageId }).from(people).where(eq(people.id, s.people.cranston)).get()!.p!;
+    expect(canSeeImage(env.ctx, kidId, cast)).toBe(true);
+
+    expect((await call(env, 'GET', `/api/items/${s.episodes.bb101}/subtitles`, undefined, kid)).status).toBe(404);
+    expect((await call(env, 'GET', `/api/items/${s.movies.inception}/subtitles`, undefined, kid)).status).toBe(200);
+    const bbFile = fileOf(s.episodes.bb101);
+    expect((await call(env, 'GET', `/api/files/${bbFile}/trickplay`, undefined, kid)).status).toBe(404);
+    expect((await call(env, 'GET', `/api/files/${bbFile}/trickplay/0.jpg`, undefined, kid)).status).toBe(404);
+    expect(canAccessFile(env.ctx, kidId, bbFile)).toBe(false);
+    expect(canAccessFile(env.ctx, kidId, fileOf(s.movies.inception))).toBe(true);
+  });
+
+  it('applies age limits to them too, and never limits admins', async () => {
+    env.ctx.db.update(items).set({ certification: '18' }).where(eq(items.id, s.movies.inception)).run();
+    await createUser({ username: 'kid', password: 'longenough1', maxAge: 12 });
+    const kid = (await login('kid', 'longenough1')).cookie;
+    const kidId = env.ctx.db.select({ id: users.id }).from(users).where(eq(users.username, 'kid')).get()!.id;
+    const poster = env.ctx.db.select({ p: items.posterId }).from(items).where(eq(items.id, s.movies.inception)).get()!.p!;
+    expect(canSeeImage(env.ctx, kidId, poster)).toBe(false);
+    expect((await call(env, 'GET', `/api/items/${s.movies.inception}/subtitles`, undefined, kid)).status).toBe(404);
+    expect(canAccessFile(env.ctx, kidId, fileOf(s.movies.inception))).toBe(false);
+    const adminId = env.ctx.db.select({ id: users.id }).from(users).where(eq(users.username, 'admin')).get()!.id;
+    expect(canSeeImage(env.ctx, adminId, poster)).toBe(true);
+    expect(canSeeImage(env.ctx, adminId, 999_999)).toBe(true);
+  });
+
+  it('shows non-admins only downloads of titles they can see, without disk paths', () => {
+    const base = { kind: 'movie', tmdbId: 1, title: 'x', year: null, season: null, episode: null, releaseTitle: 'x', indexer: null, size: 1, state: 'downloading', progress: 0.5, downloadBps: 0, uploadBps: 0, etaS: null, seeds: 0, peers: 0 };
+    const file = (itemId: number | null, p: string) => ({ path: p, size: 1, progress: 0.5, itemId, season: null, episode: null, etaS: null, runtimeS: null, canWatch: false });
+    const list = [
+      { ...base, id: 1, itemId: s.movies.inception, targetPath: 'D:\\Films\\Inception', files: [file(s.movies.inception, 'D:\\Films\\Inception\\Inception.mkv')] },
+      { ...base, id: 2, kind: 'show', itemId: s.shows.bb, targetPath: '/tv/Breaking Bad', files: [file(s.episodes.bb101, '/tv/Breaking Bad/S01E01.mkv')] },
+      { ...base, id: 3, itemId: null, targetPath: '/films/New', files: [file(null, '/films/New/new.mkv')] },
+    ] as unknown as DownloadInfo[];
+    const kid = { id: 0, username: 'kid', isAdmin: false };
+    env.ctx.db.insert(users).values({ username: 'kid', passwordHash: 'x', isAdmin: false, libraryIds: [s.libs.films] }).run();
+    kid.id = env.ctx.db.select({ id: users.id }).from(users).where(eq(users.username, 'kid')).get()!.id;
+    const seen = downloadsVisibleTo(env.ctx, kid, list);
+    expect(seen.map((d) => d.id)).toEqual([1]);
+    expect(seen[0]).toMatchObject({ targetPath: null, files: [{ path: 'Inception.mkv' }] });
+    expect(downloadsVisibleTo(env.ctx, { ...kid, isAdmin: true }, list)).toBe(list);
   });
 });

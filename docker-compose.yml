@@ -22,8 +22,8 @@ services:
     restart: unless-stopped
     # By default opex listens on this computer only (127.0.0.1); put `tailscale serve` in front
     # to reach it from your other devices. To let devices on your home network connect directly,
-    # set OPEX_BIND=0.0.0.0 in .env, and also set TRUSTED_PROXIES= (empty) there, because LAN
-    # traffic then arrives through the Docker bridge too.
+    # set OPEX_BIND=0.0.0.0 in .env. (Tailscale identity headers are then trusted from inside the
+    # container only, since LAN traffic can arrive through the Docker bridge too.)
     ports:
       - "${OPEX_BIND:-127.0.0.1}:${OPEX_PORT:-6739}:6739"
       # The sharing port for friends' servers (only their token requests are answered). For
@@ -36,9 +36,11 @@ services:
     environment:
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      # `tailscale serve` on the host reaches the container through the Docker bridge, so its
-      # identity headers arrive from there. Safe only while the port is bound to 127.0.0.1.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES-172.16.0.0/12}
+      # `tailscale serve` on the host reaches the container through the published port, so its
+      # identity headers arrive from the bridge's gateway. "gateway" trusts exactly that address,
+      # not other containers. opex ignores it whenever PUBLISHED_BIND isn't loopback.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES-gateway}
+      PUBLISHED_BIND: ${OPEX_BIND:-127.0.0.1}
     volumes:
       - opex-data:/data
       - opex-cache:/cache

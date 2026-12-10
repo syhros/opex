@@ -1,6 +1,7 @@
 /** Thin HTTP clients for Prowlarr (search) and qBittorrent's Web API (downloads). */
 import { HttpError } from '../auth/auth';
 import type { ReleaseSearch } from './indexers';
+import { fetchTorrentLink } from './linkFetch';
 import type { TorrentClient } from './torrentClients';
 
 export class ServiceError extends Error {
@@ -52,6 +53,8 @@ export class ProwlarrClient implements ReleaseSearch {
   constructor(
     private readonly baseUrl: string,
     private readonly apiKey: string,
+    /** Where links off Prowlarr may connect (tests widen it; see linkFetch.ts). */
+    private readonly linkAddresses?: (ip: string) => boolean,
   ) {}
 
   /** Whether a URL points at this Prowlarr (same scheme, host and port). */
@@ -100,38 +103,14 @@ export class ProwlarrClient implements ReleaseSearch {
    * redirect) or the .torrent file itself.
    */
   async fetchTorrent(downloadUrl: string): Promise<{ magnet: string } | { torrent: Buffer }> {
-    let link = downloadUrl;
-    for (let hop = 0; hop < 4; hop++) {
-      if (link.startsWith('magnet:')) return { magnet: link };
-      let res: Response;
-      try {
-        res = await fetch(link, {
-          redirect: 'manual',
-          // The key is Prowlarr's: never send it to an indexer a link or redirect points at.
-          headers: this.isOwnOrigin(link) ? { 'X-Api-Key': this.apiKey } : {},
-          signal: AbortSignal.timeout(30_000),
-        });
-      } catch (err) {
-        throw new ServiceError('prowlarr', friendly('Prowlarr', err));
-      }
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        if (!loc) throw new ServiceError('prowlarr', 'The indexer sent an empty redirect');
-        link = new URL(loc, link).toString();
-        continue;
-      }
-      if (!res.ok)
-        throw new ServiceError(
-          'prowlarr',
-          `The indexer answered ${res.status} for the torrent`,
-          res.status,
-        );
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > 20 * 1024 * 1024)
-        throw new ServiceError('prowlarr', 'That torrent file is too big');
-      return { torrent: buf };
-    }
-    throw new ServiceError('prowlarr', 'Too many redirects fetching the torrent');
+    return fetchTorrentLink(downloadUrl, {
+      trusted: (url) => this.isOwnOrigin(url.toString()),
+      // The key is Prowlarr's: never send it to an indexer a link or redirect points at.
+      headers: (url): Record<string, string> => (this.isOwnOrigin(url.toString()) ? { 'X-Api-Key': this.apiKey } : {}),
+      allowAddress: this.linkAddresses,
+      fail: (message, status) => new ServiceError('prowlarr', message, status),
+      describe: (err) => friendly('Prowlarr', err),
+    });
   }
 }
 

@@ -14,6 +14,7 @@ import { useGrab, useReleaseSearch } from '@/queries/downloads';
 import { Button, IconButton, Spinner } from '@/components/ui/Button';
 import { Chip, Select } from '@/components/ui/Controls';
 import { Sheet } from '@/components/ui/Sheet';
+import { safeHref } from '../../lib/safeHref';
 
 type Sort = 'best' | 'seeders' | 'size' | 'newest';
 
@@ -540,7 +541,7 @@ function ReleaseRow({
           {r.publishDate ? <span>{formatRelative(r.publishDate)}</span> : null}
           {r.infoUrl ? (
             <a
-              href={r.infoUrl}
+              href={safeHref(r.infoUrl)}
               target="_blank"
               rel="noreferrer noopener"
               className="hover:text-fg-0 hover:underline"

@@ -542,7 +542,7 @@ function RemoteSecurity({ d }: { d: ServerDraft }) {
       <SettingsSection title="Sign-in" description="How people prove who they are.">
         <SettingRow
           title="Trust Tailscale identity headers"
-          description="Passwordless sign-in through tailscale serve (Tailscale-User-Login). Off by default."
+          description="Passwordless sign-in through tailscale serve. The account’s username must be the person’s whole Tailscale login (e.g. alex@github). Off by default."
         >
           <Switch
             label="Trust Tailscale headers"

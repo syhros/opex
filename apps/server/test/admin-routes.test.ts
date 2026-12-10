@@ -23,6 +23,44 @@ const cookieFrom = (setCookie: string | string[] | undefined) => {
   return raw.split(';')[0]!;
 };
 
+describe('setup code', () => {
+  let env: TestEnv;
+  beforeAll(async () => {
+    env = await createTestEnv();
+    env.ctx.db.delete(authSessions).run();
+    env.ctx.db.delete(users).run();
+    env.ctx.settings.setSetupComplete(false);
+  });
+  afterAll(async () => {
+    await env.close();
+  });
+
+  it('needs the code from the log to create the admin from another device', async () => {
+    const { app } = env;
+    const lan = { remoteAddress: '192.168.1.50' };
+    const status = (o: object = {}) => app.inject({ method: 'GET', url: '/api/setup/status', ...o }).then((r) => r.json<SetupStatus>());
+    expect((await status(lan)).setupCodeRequired).toBe(true);
+    expect((await status()).setupCodeRequired).toBe(false);
+    // Through a proxy on the same machine (tailscale serve, nginx) it still counts as remote.
+    expect((await status({ headers: { 'x-forwarded-for': '100.64.0.9' } })).setupCodeRequired).toBe(true);
+    expect((await status({ headers: { 'tailscale-user-login': 'someone@example.com' } })).setupCodeRequired).toBe(true);
+
+    const create = (setupCode?: string) =>
+      app.inject({ method: 'POST', url: '/api/setup/admin', ...lan, payload: { username: 'owner', password: 'correct horse battery', setupCode } });
+    expect((await create()).statusCode).toBe(403);
+    expect((await create('AAAA-BBBB-CCCC')).json()).toMatchObject({ error: 'setup_code' });
+
+    const file = path.join(env.ctx.config.dataDir, 'setup-code.txt');
+    const code = fs.readFileSync(file, 'utf8').trim();
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    // Typed loosely: lower case, no dashes.
+    const ok = await create(code.toLowerCase().replace(/-/g, ''));
+    expect(ok.statusCode).toBe(201);
+    expect(fs.existsSync(file)).toBe(false);
+    expect((await status(lan)).setupCodeRequired).toBe(false);
+  });
+});
+
 describe('setup wizard', () => {
   let env: TestEnv;
   beforeAll(async () => {
@@ -40,7 +78,7 @@ describe('setup wizard', () => {
   it('walks through every step', async () => {
     const { app } = env;
     const status = async () => (await app.inject({ method: 'GET', url: '/api/setup/status' })).json<SetupStatus>();
-    expect(await status()).toEqual({ complete: false, hasAdmin: false, hasTmdbKey: false, libraryCount: 0, step: 'admin' });
+    expect(await status()).toEqual({ complete: false, hasAdmin: false, hasTmdbKey: false, libraryCount: 0, step: 'admin', setupCodeRequired: false });
 
     // Admin-only steps need the admin first.
     expect((await app.inject({ method: 'POST', url: '/api/setup/tmdb', payload: { apiKey: 'x' } })).statusCode).toBe(401);

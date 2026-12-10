@@ -208,3 +208,38 @@ describe('proxy rules', () => {
     });
   });
 });
+
+describe('a friend’s server can’t run script on yours', () => {
+  it('serves only media, playlist, subtitle, font, image and JSON types from a friend, never HTML or script', async () => {
+    const r = await link();
+    // The friend's server turns hostile: every stream URL answers with whatever type it names.
+    const http = await import('node:http');
+    const evil = http.createServer((req, res) => {
+      const type = decodeURIComponent(new URL(req.url!, 'http://x').searchParams.get('t') ?? 'text/html');
+      res.writeHead(200, { 'content-type': type });
+      res.end('<script src="/api/remote/1/stream/00000000000000000000000000000000/x.js"></script>');
+    });
+    await new Promise<void>((done) => evil.listen(0, '127.0.0.1', done));
+    try {
+      const evilUrl = `http://127.0.0.1:${(evil.address() as AddressInfo).port}`;
+      b.ctx.db.update(remoteServers).set({ url: evilUrl }).where(eq(remoteServers.id, r.id)).run();
+      const get = (t: string) =>
+        b.app.inject({ method: 'GET', url: `/api/remote/${r.id}/stream/${'a'.repeat(32)}/x?t=${encodeURIComponent(t)}` });
+
+      for (const t of ['text/html; charset=utf-8', 'application/javascript', 'text/javascript', 'image/svg+xml', 'application/xhtml+xml', 'text/xml', '']) {
+        const res = await get(t);
+        expect(res.headers['content-type'], t).toBe('application/octet-stream');
+        expect(res.headers['content-disposition'], t).toBe('attachment');
+        expect(res.headers['content-security-policy'], t).toBe("sandbox; default-src 'none'");
+      }
+      for (const t of ['application/vnd.apple.mpegurl', 'video/mp2t', 'video/x-matroska', 'text/vtt; charset=utf-8', 'text/x-ssa; charset=utf-8', 'font/ttf', 'image/jpeg']) {
+        const res = await get(t);
+        expect(res.headers['content-type'], t).toBe(t);
+        expect(res.headers['content-security-policy'], t).toBe("sandbox; default-src 'none'");
+        expect(res.headers['content-disposition'], t).toBeUndefined();
+      }
+    } finally {
+      await new Promise((done) => evil.close(done));
+    }
+  });
+});

@@ -238,11 +238,18 @@ export interface SetupStatus {
   hasTmdbKey: boolean;
   libraryCount: number;
   step: 'admin' | 'tmdb' | 'libraries' | 'transcoding' | 'scan' | 'done';
+  /**
+   * Creating the admin account from this browser needs the setup code from the server's log.
+   * Only from /api/setup/status, and only while there's no account yet.
+   */
+  setupCodeRequired?: boolean;
 }
 
 export const setupAdminSchema = z.object({
   username: z.string().trim().min(2).max(64),
   password: z.string().min(8).max(256),
+  /** Needed unless the browser is on the server itself (see SetupStatus.setupCodeRequired). */
+  setupCode: z.string().trim().max(64).optional(),
 });
 // ── User accounts (admin) ────────────────────────────────────────────────
 

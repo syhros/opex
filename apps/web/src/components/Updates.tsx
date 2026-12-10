@@ -16,6 +16,7 @@ import { useMe } from '@/queries/auth';
 import { Button, IconButton } from '@/components/ui/Button';
 import { SettingRow, Switch } from '@/components/ui/Controls';
 import { SettingCells, SettingsSection } from '@/components/ui/Settings';
+import { safeHref } from '../lib/safeHref';
 
 const KEY = ['admin', 'update'] as const;
 
@@ -99,7 +100,7 @@ function HowToUpdate({ info }: { info: UpdateInfo }) {
             {label}
           </Button>
           {info.setupUrl ? (
-            <a href={info.setupUrl} className="text-sm text-fg-2 hover:text-fg-0 hover:underline">
+            <a href={safeHref(info.setupUrl)} className="text-sm text-fg-2 hover:text-fg-0 hover:underline">
               Or download the installer
             </a>
           ) : null}
@@ -129,7 +130,7 @@ function HowToUpdate({ info }: { info: UpdateInfo }) {
       </div>
     );
   return info.notesUrl ? (
-    <a href={info.notesUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
+    <a href={safeHref(info.notesUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
       Get it from the release page <ExternalLink className="size-3.5" />
     </a>
   ) : null;
@@ -157,7 +158,7 @@ export function UpdatesSection({ checkOn, autoOn, onCheck, onAuto }: { checkOn: 
           <p className="flex items-center gap-2 text-base font-medium">
             <ArrowUpCircle className="size-5 text-accent-text" aria-hidden /> opex {info.latest} is out
             {info.notesUrl ? (
-              <a href={info.notesUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-normal text-accent-text hover:underline">
+              <a href={safeHref(info.notesUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-normal text-accent-text hover:underline">
                 What’s new <ExternalLink className="size-3.5" />
               </a>
             ) : null}
@@ -265,7 +266,7 @@ export function HomeUpdateCard() {
         </div>
         <div className="flex items-center gap-2">
           {notesUrl ? (
-            <a href={notesUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 text-sm font-medium text-accent-text hover:underline">
+            <a href={safeHref(notesUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 text-sm font-medium text-accent-text hover:underline">
               What’s new <ExternalLink className="size-3.5" />
             </a>
           ) : null}

@@ -68,7 +68,8 @@ export default defineConfig({
             urlPattern: ({ url, request }) =>
               request.method === 'GET' &&
               url.pathname.startsWith('/api/') &&
-              !/^\/api\/(stream|events|direct|playback|auth|offline|admin\/backup)(\/|$)/.test(url.pathname),
+              // remote: a friend's server's answers, which only the signed-in account may see.
+              !/^\/api\/(stream|events|direct|playback|auth|offline|admin\/backup|remote)(\/|$)/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
               // Cleared on sign-in and sign-out (src/lib/userCache.ts): keyed by URL, not account.
