@@ -1,6 +1,6 @@
 {
   "name": "@opex/shared",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "license": "MIT",
   "private": true,
   "type": "module",

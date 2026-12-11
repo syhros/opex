@@ -4,6 +4,15 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.16]
+
+A maintenance release: the code behind playback, ffmpeg, access limits and updates is
+reorganised so each has one owner. Nothing should look different.
+
+### Changed
+- When an update can't be verified, the server's message now says it "won't be installed", as the
+  desktop Player's does.
+
 ## [1.0.15]
 
 A security release. Updating is recommended for everyone.
