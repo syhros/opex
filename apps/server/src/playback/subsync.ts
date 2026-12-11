@@ -20,14 +20,13 @@
  *
  * `apps/server/bench/subsync.ts` measures this on real files (see its header).
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { isTextSubtitle, type SubtitleSyncResult } from '@opex/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { mediaStreams, type MediaStream } from '../db/schema';
 import { ensureVtt, hasFullVtt } from './subtitles';
-import { guardedInput } from './inputGuard';
+import { guardedInput, runMediaTool } from './mediaTool';
 
 export const RATE = 16_000;
 export const FRAME_S = 0.01;
@@ -410,27 +409,6 @@ export function parseCueTimes(vtt: string): [number, number][] {
   return out;
 }
 
-/** Run ffmpeg and collect its output. */
-function capture(ffmpegPath: string, argv: string[], timeoutMs: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegPath, argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    const chunks: Buffer[] = [];
-    let err = '';
-    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
-    p.stdout.on('data', (d: Buffer) => chunks.push(d));
-    p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(new Error(`ffmpeg exited ${code}: ${err.slice(-300)}`));
-    });
-  });
-}
-
 /**
  * The audio track from `fromS` for `durS` seconds as 16 kHz mono samples in the voice band: the
  * centre channel alone when `centre` is set (falling back to the full downmix if the track
@@ -446,7 +424,7 @@ export async function decodeSpeechBand(
 ): Promise<Int16Array> {
   const band = 'highpass=f=300,lowpass=f=3400';
   const run = (useCentre: boolean) =>
-    capture(
+    runMediaTool(
       ffmpegPath,
       [
         '-hide_banner', '-loglevel', 'error', '-nostdin',
@@ -455,7 +433,7 @@ export async function decodeSpeechBand(
         ...(useCentre ? ['-af', `pan=mono|c0=FC,${band}`] : ['-ac', '1', '-af', band]),
         '-ar', String(RATE), '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1',
       ],
-      180_000,
+      { timeoutMs: 180_000 },
     );
   let buf: Buffer;
   if (centre) {
@@ -475,7 +453,7 @@ export async function embeddedCues(ffmpegPath: string, input: string, idx: numbe
   // Input seek with copyts keeps the cue times absolute.
   const from = Math.max(0, fromS);
   const argv = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', from.toFixed(3), '-copyts', ...guardedInput(input), '-map', `0:${idx}`, '-c:s', 'webvtt', '-f', 'webvtt', '-to', (toS + 1).toFixed(3), 'pipe:1'];
-  return parseCueTimes((await capture(ffmpegPath, argv, 180_000)).toString('utf8'));
+  return parseCueTimes((await runMediaTool(ffmpegPath, argv, { timeoutMs: 180_000 })).toString('utf8'));
 }
 
 /** Cue times of a text subtitle stream inside any of `ranges` ([from, to] seconds). */

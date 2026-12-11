@@ -2,17 +2,15 @@
  * Text subtitles → WebVTT, cached under <dataDir>/subtitles/<fileId>/<streamId>.vtt.
  * Embedded text tracks of one file are extracted in a single ffmpeg pass.
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { isAssCodec, isTextSubtitle } from '@opex/shared';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
-import { run } from './hw';
 import { mediaFiles, mediaStreams, type MediaStream } from '../db/schema';
 import { buildSidecarConvertCommand, buildSubtitleExtractCommand } from './ffmpeg';
-import { guardedInput } from './inputGuard';
+import { guardedInput, MediaToolError, runMediaTool } from './mediaTool';
 
 const inflight = new Map<string, Promise<void>>();
 
@@ -24,25 +22,14 @@ export function vttPath(ctx: Ctx, fileId: number, streamId: number): string {
   return path.join(cacheDir(ctx, fileId), `${streamId}.vtt`);
 }
 
-function runFfmpeg(ctx: Ctx, argv: string[], timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(ctx.config.ffmpegPath, argv, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-    let err = '';
-    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
-    p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-4000)));
-    p.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else {
-        ctx.log.error({ cmd: [ctx.config.ffmpegPath, ...argv].join(' '), stderr: err.slice(-1500) }, 'subtitle extraction failed');
-        reject(new Error(`ffmpeg exited ${code}: ${err.slice(-300)}`));
-      }
-    });
-  });
+async function runFfmpeg(ctx: Ctx, argv: string[], timeoutMs: number): Promise<void> {
+  try {
+    await runMediaTool(ctx.config.ffmpegPath, argv, { timeoutMs });
+  } catch (err) {
+    const stderr = err instanceof MediaToolError ? err.stderr : '';
+    ctx.log.error({ cmd: [ctx.config.ffmpegPath, ...argv].join(' '), stderr: stderr.slice(-1500) }, 'subtitle extraction failed');
+    throw err;
+  }
 }
 
 /** Ensure a WebVTT file exists for a text subtitle stream; returns its path. */
@@ -269,8 +256,8 @@ interface Attachment {
 /** Attachment streams of a file (ffprobe, killed after 30 s so a stuck probe can't hang font requests). */
 async function listAttachments(ctx: Ctx, file: string): Promise<Attachment[]> {
   const args = ['-v', 'error', '-select_streams', 't', '-show_entries', 'stream=index:stream_tags=filename,mimetype', '-of', 'json', ...guardedInput(file)];
-  const { stdout } = await run(ctx.config.ffprobePath, args, 30_000);
   try {
+    const stdout = (await runMediaTool(ctx.config.ffprobePath, args, { timeoutMs: 30_000 })).toString('utf8');
     const json = JSON.parse(stdout) as { streams?: { index: number; tags?: { filename?: string; mimetype?: string } }[] };
     return (json.streams ?? []).map((s) => ({ index: s.index, filename: s.tags?.filename ?? '', mimetype: s.tags?.mimetype ?? '' }));
   } catch {

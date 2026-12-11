@@ -3,9 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
-import { canAccessItem } from '../dto/queries';
 import { recordPlaylistProgress } from '../services/playlists';
 import { getContinueWatching, getUpNext, hideFromContinue, recordProgress, setWatched } from '../services/watch';
+import { viewerOf } from '../access/viewer';
 
 const idParams = z.object({ id: z.coerce.number().int().positive() });
 const itemIdParams = z.object({ itemId: z.coerce.number().int().positive() });
@@ -13,7 +13,7 @@ const itemIdParams = z.object({ itemId: z.coerce.number().int().positive() });
 export async function stateRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
   /** Items outside the user's libraries don't exist as far as they are concerned. */
   const mustAccess = (userId: number, itemId: number) => {
-    if (!canAccessItem(ctx, userId, itemId)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!viewerOf(ctx, userId).canSee({ item: itemId })) throw new HttpError(404, 'not_found', 'Item not found');
   };
 
   /** → ProgressResult (UserItemState + itemId + becameWatched). */

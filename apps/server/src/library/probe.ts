@@ -1,11 +1,9 @@
 /**
  * ffprobe runner + mapping to `media_files` / `media_streams` rows.
  */
-import { spawn } from 'node:child_process';
-import { lowPriority } from './background';
 import { normalizeLang, type Chapter, type HdrFormat } from '@opex/shared';
 import type { SidecarInfo } from './parser';
-import { guardedInput } from '../playback/inputGuard';
+import { guardedInput, type MediaToolError, runMediaTool } from '../playback/mediaTool';
 
 // ── ffprobe JSON shapes (the subset we read) ─────────────────────────────
 
@@ -106,52 +104,23 @@ export function runFfprobe(
     '-show_chapters',
     ...guardedInput(file),
   ];
-  return new Promise((resolve, reject) => {
-    const child = lowPriority(spawn(ffprobePath, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
-    const out: Buffer[] = [];
-    let outLen = 0;
-    let err = '';
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onAbort);
-      fn();
-    };
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish(() => reject(new ProbeError(`ffprobe timed out after ${opts.timeoutMs ?? 60_000}ms`)));
-    }, opts.timeoutMs ?? 60_000);
-    const onAbort = () => {
-      child.kill('SIGKILL');
-      finish(() => reject(new ProbeError('ffprobe aborted')));
-    };
-    opts.signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (b: Buffer) => {
-      outLen += b.length;
-      if (outLen > 32 * 1024 * 1024) {
-        child.kill('SIGKILL');
-        finish(() => reject(new ProbeError('ffprobe output too large')));
-        return;
+  return runMediaTool(ffprobePath, args, {
+    signal: opts.signal,
+    timeoutMs: opts.timeoutMs ?? 60_000,
+    background: true,
+    maxStdoutBytes: 32 * 1024 * 1024,
+  }).then(
+    (out) => {
+      try {
+        return JSON.parse(out.toString('utf8')) as FfprobeJson;
+      } catch {
+        throw new ProbeError('ffprobe returned invalid JSON');
       }
-      out.push(b);
-    });
-    child.stderr.on('data', (b: Buffer) => {
-      if (err.length < 4000) err += b.toString('utf8');
-    });
-    child.on('error', (e) => finish(() => reject(new ProbeError(`ffprobe failed to start: ${e.message}`))));
-    child.on('close', (code) => {
-      finish(() => {
-        if (code !== 0) return reject(new ProbeError(probeErrorLine(err) || `ffprobe exited with ${code}`));
-        try {
-          resolve(JSON.parse(Buffer.concat(out).toString('utf8')) as FfprobeJson);
-        } catch {
-          reject(new ProbeError('ffprobe returned invalid JSON'));
-        }
-      });
-    });
-  });
+    },
+    (e: MediaToolError) => {
+      throw new ProbeError(e.reason === 'exit' ? probeErrorLine(e.stderr) || e.message : e.message);
+    },
+  );
 }
 
 // ── Mapping ──────────────────────────────────────────────────────────────

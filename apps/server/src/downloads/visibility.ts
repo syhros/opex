@@ -1,6 +1,7 @@
 import type { DownloadInfo } from '@opex/shared';
 import type { AuthUser } from '../auth/auth';
-import { filterVisible, type DbCtx } from '../dto/queries';
+import { type DbCtx } from '../dto/queries';
+import { viewerOf } from '../access/viewer';
 
 /**
  * What a non-admin may see of the download queue: downloads of films and episodes they can
@@ -10,7 +11,7 @@ import { filterVisible, type DbCtx } from '../dto/queries';
 export function downloadsVisibleTo(ctx: DbCtx, user: AuthUser, list: DownloadInfo[]): DownloadInfo[] {
   if (user.isAdmin) return list;
   const ids = list.flatMap((d) => [d.itemId, ...d.files.map((f) => f.itemId)]).filter((id): id is number => id !== null);
-  const ok = filterVisible(ctx, user.id, ids);
+  const ok = viewerOf(ctx, user.id).visible(ids);
   const seen = (id: number | null) => id !== null && ok.has(id);
   return list
     .filter((d) => seen(d.itemId) || d.files.some((f) => seen(f.itemId)))

@@ -4,13 +4,13 @@ import { libraryInputSchema, scanRequestSchema, type FsBrowseResponse, type FsEn
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { HttpError, requireAdmin, requireUser } from '../auth/auth';
+import { HttpError, requireAdmin } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, libraries } from '../db/schema';
-import { allowedLibraryIds, canAccessLibrary } from '../dto/queries';
 import { isInsideRoots, isWithin, safeRealpath } from '../library/paths';
 import { libraryDto, listLibraries } from '../library/summaries';
 import { reindexItems } from '../services/search-index';
+import { requireViewer } from '../access/viewer';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
@@ -44,17 +44,15 @@ export function createLibrary(ctx: Ctx, input: LibraryInput) {
 
 export async function libraryRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
   app.get('/libraries', async (req) => {
-    const user = requireUser(req);
-    const allowed = allowedLibraryIds(ctx, user.id);
-    const all = listLibraries(ctx);
-    return allowed === null ? all : all.filter((l) => allowed.includes(l.id));
+    const viewer = requireViewer(ctx, req);
+    return listLibraries(ctx).filter((l) => viewer.canSee({ library: l.id }));
   });
 
   app.get('/libraries/:id', async (req) => {
-    const user = requireUser(req);
+    const viewer = requireViewer(ctx, req);
     const { id } = idParam.parse(req.params);
     const row = ctx.db.select().from(libraries).where(eq(libraries.id, id)).get();
-    if (!row || !canAccessLibrary(ctx, user.id, id)) throw new HttpError(404, 'not_found', 'Library not found');
+    if (!row || !viewer.canSee({ library: id })) throw new HttpError(404, 'not_found', 'Library not found');
     return libraryDto(ctx, row);
   });
 

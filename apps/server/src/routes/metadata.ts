@@ -15,7 +15,6 @@ import { HttpError, requireAdmin, requireUser, type AuthUser } from '../auth/aut
 import type { Ctx } from '../context';
 import { images, itemImages, items, libraries, mediaFiles, type Item } from '../db/schema';
 import { summariesFor } from '../library/summaries';
-import { canAccessFile, canAccessItem } from '../dto/queries';
 import { getTrickplayInfo, trickplaySheetPath } from '../library/trickplay';
 import { enqueueArtwork, ensureImageLocal, imageRefOf, storeUploadedArtwork, upsertImage } from '../metadata/artwork';
 import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates, type ItemHints } from '../metadata/matcher';
@@ -25,6 +24,7 @@ import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitl
 import { applyDrift, describeDrift, driftedSubtitles } from '../services/subtitleCheck';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
+import { requireViewer } from '../access/viewer';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
@@ -246,10 +246,10 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
    */
   /** Subtitles each file of a title has (a show's or season's: every episode's), by language and format. */
   app.get('/items/:id/subtitles', async (req) => {
-    const user = requireUser(req);
+    const viewer = requireViewer(ctx, req);
     const { id } = idParam.parse(req.params);
     const item = loadItem(ctx, id);
-    if (!canAccessItem(ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!viewer.canSee({ item: item.id })) throw new HttpError(404, 'not_found', 'Item not found');
     return itemSubtitles(ctx, item.id, item.kind);
   });
 
@@ -521,18 +521,18 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   // ── Trickplay ──────────────────────────────────────────────────────────
 
   app.get('/files/:id/trickplay', async (req) => {
-    const user = requireUser(req);
+    const viewer = requireViewer(ctx, req);
     const { id } = idParam.parse(req.params);
-    if (!canAccessFile(ctx, user.id, id)) throw new HttpError(404, 'not_found', 'No trickplay thumbnails for this file');
+    if (!viewer.canSee({ file: id })) throw new HttpError(404, 'not_found', 'No trickplay thumbnails for this file');
     const info = getTrickplayInfo(ctx, id);
     if (!info) throw new HttpError(404, 'not_found', 'No trickplay thumbnails for this file');
     return info;
   });
 
   app.get('/files/:id/trickplay/:sheet', async (req, reply) => {
-    const user = requireUser(req);
+    const viewer = requireViewer(ctx, req);
     const { id, sheet } = z.object({ id: z.coerce.number().int().positive(), sheet: z.string().regex(/^\d{1,5}\.jpg$/) }).parse(req.params);
-    if (!canAccessFile(ctx, user.id, id)) throw new HttpError(404, 'not_found', 'Sprite sheet not found');
+    if (!viewer.canSee({ file: id })) throw new HttpError(404, 'not_found', 'Sprite sheet not found');
     const p = trickplaySheetPath(ctx, id, Number.parseInt(sheet, 10));
     if (!p) throw new HttpError(404, 'not_found', 'Sprite sheet not found');
     reply.header('Content-Type', 'image/jpeg');

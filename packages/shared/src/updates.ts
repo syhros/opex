@@ -19,25 +19,6 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * Public keys (raw Ed25519, base64) that may sign a release's SHA256SUMS, as SHA256SUMS.sig.
- * SHA256SUMS alone only shows a download arrived intact: it comes from the same release, so
- * whoever can publish a release could change both. With a key here, an update is installed
- * only if its SHA256SUMS carries a signature from it, made with the private key that only the
- * release workflow holds (see tools/release/update-key.mjs). Empty: checksums only, as before.
- * Add the new key before removing an old one, so installed copies can follow a key change.
- */
-export const UPDATE_SIGNING_KEYS: readonly string[] = ['UoXiM++19/EUD3YLl2rvljigxHr34Mr9T7jnPbgmK40='];
-
-/** The hash for `file` in a SHA256SUMS listing ("<hex>  <name>" or "<hex> *<name>"). */
-export function sumFor(sums: string, file: string): string | null {
-  for (const line of sums.split(/\r?\n/)) {
-    const m = /^([0-9a-f]{64})\s+\*?(.+)$/i.exec(line.trim());
-    if (m && m[2]!.trim() === file) return m[1]!.toLowerCase();
-  }
-  return null;
-}
-
-/**
  * The opex desktop app updating itself (Windows), for everyone who has it, admin or not: it
  * downloads and checks the new installer in the background, then installs when you choose.
  */

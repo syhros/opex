@@ -10,34 +10,20 @@
  * reconnect and reload. With "Install updates automatically" on, that happens by itself at
  * night when nobody is watching. Linux and Docker installs are told how.
  */
-import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compareVersions, sumFor, UPDATE_SIGNING_KEYS, type UpdateInfo, type UpdateInstallKind } from '@opex/shared';
+import { compareVersions, downloadVerified, fetchRelease, releaseVersion, sumFor, UPDATE_SIGNING_KEYS, type UpdateSource, type UpdateInfo, type UpdateInstallKind } from '@opex/shared';
 
 export { compareVersions, sumFor };
 import type { Ctx } from '../context';
 import { HttpError } from '../auth/auth';
-import { sumsSignedBy } from './updateSignature';
 
 const INFO_KEY = 'update_info';
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 /** Automatic installs happen in these local hours (from 2am to before 5am). */
 const NIGHT = { from: 2, to: 5 };
-const REPO = 'syhros/opex';
-
-interface Release {
-  tag_name: string;
-  name?: string;
-  html_url: string;
-  body?: string;
-  published_at?: string;
-  draft?: boolean;
-  prerelease?: boolean;
-  assets?: { name: string; browser_download_url: string; size?: number }[];
-}
 
 /** How this copy of opex was installed, which decides how it can be updated. */
 export function installKind(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = fs.existsSync): UpdateInstallKind {
@@ -71,6 +57,10 @@ export class UpdateService {
     /** Keys a release must be signed with (see UPDATE_SIGNING_KEYS). */
     private readonly signingKeys: readonly string[] = UPDATE_SIGNING_KEYS,
   ) {}
+
+  private get src(): UpdateSource {
+    return { http: this.http, apiBase: this.apiBase, userAgent: 'opex-update-check', signingKeys: this.signingKeys };
+  }
 
   /**
    * Check soon after start, then daily, and download a new version in the background. Hourly:
@@ -132,13 +122,8 @@ export class UpdateService {
   async check(): Promise<UpdateInfo> {
     const checkedAt = new Date().toISOString();
     try {
-      const res = await this.http(`${this.apiBase}/repos/${REPO}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'opex-update-check' },
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) throw new Error(res.status === 404 ? 'No releases published yet' : `GitHub answered ${res.status}`);
-      const rel = (await res.json()) as Release;
-      const latest = rel.tag_name.replace(/^v/i, '');
+      const rel = await fetchRelease(this.src, 'latest');
+      const latest = releaseVersion(rel);
       const setup = rel.assets?.find((a) => a.name === `opex-Setup-${latest}.exe`);
       this.ctx.settings.setValue(INFO_KEY, {
         latest,
@@ -174,21 +159,7 @@ export class UpdateService {
     this.install = { state: 'downloading', error: null };
     this.ctx.events.broadcast({ type: 'update', state: 'downloading', version: info.latest });
     try {
-      const rel = await this.release(info.latest);
-      const exe = rel.assets?.find((a) => a.name === file);
-      const sums = rel.assets?.find((a) => a.name === 'SHA256SUMS');
-      if (!exe || !sums) throw new Error(`The ${info.latest} release has no ${exe ? 'SHA256SUMS' : file}`);
-      const sumsBytes = Buffer.from(await (await this.download(sums.browser_download_url)).arrayBuffer());
-      if (this.signingKeys.length) {
-        const sig = rel.assets?.find((a) => a.name === 'SHA256SUMS.sig');
-        const signed = !!sig && sumsSignedBy(sumsBytes, await (await this.download(sig.browser_download_url)).text(), this.signingKeys);
-        if (!signed) throw new Error(`The ${info.latest} release isn’t signed by opex, so it wasn’t installed`);
-      }
-      const expected = sumFor(sumsBytes.toString('utf8'), file);
-      if (!expected) throw new Error(`SHA256SUMS doesn’t list ${file}`);
-      const bytes = Buffer.from(await (await this.download(exe.browser_download_url, 10 * 60_000)).arrayBuffer());
-      const actual = crypto.createHash('sha256').update(bytes).digest('hex');
-      if (actual !== expected) throw new Error('The download doesn’t match its checksum, so it wasn’t installed');
+      const bytes = await downloadVerified(this.src, await fetchRelease(this.src, info.latest), file);
       const dir = path.join(this.ctx.config.dataDir, 'updates');
       fs.mkdirSync(dir, { recursive: true });
       for (const old of fs.readdirSync(dir)) if (old !== file) fs.rmSync(path.join(dir, old), { force: true });
@@ -223,20 +194,5 @@ export class UpdateService {
     this.ctx.log.info({ version }, 'installing update');
     this.run(file, ['/auto']);
     return this.info();
-  }
-
-  private async release(version: string): Promise<Release> {
-    const res = await this.http(`${this.apiBase}/repos/${REPO}/releases/tags/v${version}`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'opex-update-check' },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-    return (await res.json()) as Release;
-  }
-
-  private async download(url: string, timeoutMs = 60_000): Promise<Response> {
-    const res = await this.http(url, { headers: { 'User-Agent': 'opex-update' }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) throw new Error(`Download failed (${res.status})`);
-    return res;
   }
 }

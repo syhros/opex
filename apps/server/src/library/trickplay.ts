@@ -2,8 +2,6 @@
  * Trickplay sprite sheets: one 320px-wide thumbnail every `interval` seconds,
  * tiled 10×10 per JPEG, written to `<trickplay root>/<fileId>/<n>.jpg` (services/storage.ts).
  */
-import { spawn } from 'node:child_process';
-import { lowPriority } from './background';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TrickplayInfo } from '@opex/shared';
@@ -12,7 +10,7 @@ import type { Ctx } from '../context';
 import { libraries, mediaFiles, mediaStreams } from '../db/schema';
 import { isInsideRoots } from './paths';
 import { trickplayRoot } from '../services/storage';
-import { guardedInput } from '../playback/inputGuard';
+import { guardedInput, runMediaTool } from '../playback/mediaTool';
 
 export const TILE_WIDTH = 320;
 export const COLUMNS = 10;
@@ -63,29 +61,6 @@ export function buildTrickplayArgs(input: string, outPattern: string, intervalS:
   ];
 }
 
-function runFfmpeg(ffmpeg: string, args: string[], signal: AbortSignal, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = lowPriority(spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }));
-    let err = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    const onAbort = () => child.kill('SIGKILL');
-    signal.addEventListener('abort', onAbort, { once: true });
-    child.stderr.on('data', (b: Buffer) => {
-      if (err.length < 4000) err += b.toString('utf8');
-    });
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      if (code === 0) resolve();
-      else reject(new Error(signal.aborted ? 'trickplay aborted' : err.trim().split('\n').pop() || `ffmpeg exited with ${code}`));
-    });
-  });
-}
-
 /** Job: generate sprite sheets for one file. */
 export async function generateTrickplay(ctx: Ctx, fileId: number, signal: AbortSignal): Promise<TrickplayInfo | null> {
   const file = ctx.db.select().from(mediaFiles).where(eq(mediaFiles.id, fileId)).get();
@@ -111,7 +86,7 @@ export async function generateTrickplay(ctx: Ctx, fileId: number, signal: AbortS
   fs.mkdirSync(tmpDir, { recursive: true });
   try {
     const timeoutMs = Math.max(120_000, file.duration * 1000);
-    await runFfmpeg(ctx.config.ffmpegPath, buildTrickplayArgs(file.path, path.join(tmpDir, '%d.jpg'), intervalS), signal, timeoutMs);
+    await runMediaTool(ctx.config.ffmpegPath, buildTrickplayArgs(file.path, path.join(tmpDir, '%d.jpg'), intervalS), { signal, timeoutMs, background: true });
     const produced = fs.readdirSync(tmpDir).filter((f) => /^\d+\.jpg$/.test(f)).length;
     if (!produced) throw new Error('ffmpeg produced no sprite sheets');
     fs.rmSync(finalDir, { recursive: true, force: true });

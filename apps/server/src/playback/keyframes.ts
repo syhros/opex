@@ -10,9 +10,8 @@
  * Returns keyframe presentation times in seconds relative to the file's
  * start, sorted ascending, or null when no index can be built.
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { guardedInput } from './inputGuard';
+import { guardedInput, runMediaTool } from './mediaTool';
 
 const MAX_FFPROBE_FALLBACK_BYTES = 4 * 1024 ** 3;
 
@@ -386,45 +385,23 @@ export function fromFirstKeyframe(times: readonly number[]): number[] {
   return times.map((x) => Math.max(0, x - base));
 }
 
-function ffprobeKeyframes(filePath: string, ffprobePath: string, signal?: AbortSignal): Promise<number[] | null> {
-  if (signal?.aborted) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const args = [
-      '-v',
-      'error',
-      '-select_streams',
-      'v:0',
-      '-show_entries',
-      'packet=pts_time,flags',
-      '-of',
-      'csv=p=0',
-      ...guardedInput(filePath),
-    ];
-    const p = spawn(ffprobePath, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    const times: number[] = [];
-    let rest = '';
-    const timer = setTimeout(() => p.kill('SIGKILL'), 120_000);
-    const onAbort = () => p.kill('SIGKILL');
-    signal?.addEventListener('abort', onAbort, { once: true });
-    p.stdout.setEncoding('utf8');
-    p.stdout.on('data', (chunk: string) => {
-      const lines = (rest + chunk).split(/\r?\n/);
-      rest = lines.pop() ?? '';
-      for (const line of lines) {
-        const [ts, flags] = line.split(',');
-        if (flags?.includes('K') && ts && ts !== 'N/A') times.push(Number(ts));
-      }
-    });
-    p.on('error', () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      resolve(null);
-    });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      if (code !== 0 || times.length === 0) return resolve(null);
-      resolve(fromFirstKeyframe(times));
-    });
-  });
+async function ffprobeKeyframes(filePath: string, ffprobePath: string, signal?: AbortSignal): Promise<number[] | null> {
+  if (signal?.aborted) return null;
+  const args = ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', ...guardedInput(filePath)];
+  const times: number[] = [];
+  let rest = '';
+  const onStdout = (chunk: Buffer) => {
+    const lines = (rest + chunk.toString('utf8')).split(/\r?\n/);
+    rest = lines.pop() ?? '';
+    for (const line of lines) {
+      const [ts, flags] = line.split(',');
+      if (flags?.includes('K') && ts && ts !== 'N/A') times.push(Number(ts));
+    }
+  };
+  try {
+    await runMediaTool(ffprobePath, args, { signal, timeoutMs: 120_000, onStdout });
+  } catch {
+    return null;
+  }
+  return times.length ? fromFirstKeyframe(times) : null;
 }

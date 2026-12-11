@@ -30,7 +30,7 @@ export function openDb(file: string): DB {
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
   sqlite.pragma('temp_store = MEMORY');
-  // Age ratings as ages, for per-user limits in SQL (see userAccess).
+  // Age ratings as ages, for per-user limits in SQL (see access/viewer.ts).
   sqlite.function('opex_rating_age', { deterministic: true }, (cert: unknown) => ratingAge(typeof cert === 'string' ? cert : null));
   const db = drizzle(sqlite, { schema }) as DB;
   migrate(db, { migrationsFolder: migrationsFolder() });

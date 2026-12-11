@@ -11,15 +11,13 @@
  *   so the same shot gives nearly the same hash whatever the encode. A frame with no detail (a
  *   black or one-colour screen) is stored as 0 and never counts as a match.
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { episodePrints } from '../db/schema';
-import { lowPriority } from './background';
-import { guardedInput } from '../playback/inputGuard';
+import { guardedInput, runMediaTool } from '../playback/mediaTool';
 
 /** Seconds per Chromaprint fingerprint point (4096-sample frames, 2/3 overlap, 11025 Hz). */
 export const POINT_S = 4096 / 11025 / 3;
@@ -94,42 +92,18 @@ export function readPrints(
   // Capital V: real video, not cover art.
   if (has.video) args.push('-map', '0:V:0', '-an', '-sn', '-dn', '-vf', `fps=${VIDEO_FPS},scale=9:8:flags=area,format=gray`, '-f', 'rawvideo', 'pipe:1');
   if (!has.audio && !has.video) return Promise.resolve({ startS: span.fromS, audio: null, video: null });
-  return new Promise((resolve, reject) => {
-    const child = lowPriority(spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
-    const chunks: Buffer[] = [];
-    let err = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    const onAbort = () => child.kill('SIGKILL');
-    signal.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (b: Buffer) => chunks.push(b));
-    child.stderr.on('data', (b: Buffer) => {
-      if (err.length < 2000) err += b.toString('utf8');
-    });
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      fs.rmSync(fpFile, { force: true });
-    };
-    child.on('error', (e) => {
-      cleanup();
-      reject(e);
-    });
-    child.on('close', (code) => {
-      try {
-        if (code !== 0) return reject(new Error(signal.aborted ? 'aborted' : err.trim().split('\n').pop() || `ffmpeg exited with ${code}`));
-        let audio: Uint32Array | null = null;
-        if (has.audio && fs.existsSync(fpFile)) {
-          const buf = fs.readFileSync(fpFile);
-          audio = new Uint32Array(Math.floor(buf.length / 4));
-          for (let i = 0; i < audio.length; i++) audio[i] = buf.readUInt32LE(i * 4);
-        }
-        const video = has.video ? frameHashes(Buffer.concat(chunks)) : null;
-        resolve({ startS: span.fromS, audio, video });
-      } finally {
-        cleanup();
+  return runMediaTool(ffmpeg, args, { signal, timeoutMs, background: true })
+    .then((stdout) => {
+      let audio: Uint32Array | null = null;
+      if (has.audio && fs.existsSync(fpFile)) {
+        const buf = fs.readFileSync(fpFile);
+        audio = new Uint32Array(Math.floor(buf.length / 4));
+        for (let i = 0; i < audio.length; i++) audio[i] = buf.readUInt32LE(i * 4);
       }
-    });
-  });
+      const video = has.video ? frameHashes(stdout) : null;
+      return { startS: span.fromS, audio, video };
+    })
+    .finally(() => fs.rmSync(fpFile, { force: true }));
 }
 
 const toBuffer = (a: Uint32Array | BigUint64Array | null) => (a ? Buffer.from(a.buffer, a.byteOffset, a.byteLength) : null);

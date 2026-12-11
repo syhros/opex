@@ -9,6 +9,7 @@ export * from './devices';
 export * from './trailers';
 export * from './backups';
 export * from './updates';
+export * from './releases';
 export * from './ratings';
 export * from './usage';
 export * from './playback/decide';

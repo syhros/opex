@@ -8,7 +8,7 @@
  * repackaged (seconds); anything else is converted, one copy at a time.
  */
 import crypto from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -28,12 +28,13 @@ import {
 import { HttpError, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, mediaStreams, type MediaFile, type MediaStream } from '../db/schema';
-import { canAccessItem } from '../dto/queries';
 import { streamToProbed, trackLabel } from '../playback/manager';
 import { buildHlsCommand } from '../playback/ffmpeg';
 import { ensureVtt } from '../playback/subtitles';
 import { prefsForItem } from '../services/prefs';
 import { cacheRoot } from '../services/storage';
+import { startMediaTool } from '../playback/mediaTool';
+import { viewerOf } from '../access/viewer';
 
 /** Copies nobody has fetched for this long are deleted. */
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
@@ -87,7 +88,7 @@ export class OfflineService {
   /** Make (or find) the copy for an item. Returns straight away; poll `get` for progress. */
   async prepare(user: AuthUser, itemId: number, quality: OfflineQuality): Promise<OfflineJob> {
     const item = this.ctx.db.select().from(items).where(eq(items.id, itemId)).get();
-    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!item || !viewerOf(this.ctx, user.id).canSee({ item: item.id })) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     const file = this.ctx.playback.pickFile(item);
     this.ctx.playback.assertInLibrary(file);
@@ -180,7 +181,7 @@ export class OfflineService {
     const job = this.jobs.get(key);
     if (!job || !job.users.has(user.id)) throw new HttpError(404, 'not_found', 'No such offline copy');
     const item = this.ctx.db.select().from(items).where(eq(items.id, job.itemId)).get();
-    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'No such offline copy');
+    if (!item || !viewerOf(this.ctx, user.id).canSee({ item: item.id })) throw new HttpError(404, 'not_found', 'No such offline copy');
     return job;
   }
 
@@ -253,7 +254,8 @@ export class OfflineService {
     const log = this.ctx.log.child({ mod: 'offline', key: job.key });
     log.info({ item: job.itemId, file: job.file.path, mode: job.decision.mode, summary: job.decision.summary }, 'making offline copy');
     const ok = await new Promise<boolean>((resolve) => {
-      const proc = spawn(this.ctx.config.ffmpegPath, argv, { stdio: ['ignore', 'ignore', 'pipe'] });
+      const proc = startMediaTool(this.ctx.config.ffmpegPath, argv);
+      proc.stdout.resume(); // writes to a file; nothing comes out here
       job.proc = proc;
       let tail = '';
       proc.stderr.setEncoding('utf8');

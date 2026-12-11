@@ -14,16 +14,14 @@
  * Results live on media_files.intro ({start, end, source}) and media_files.credits;
  * intro_checked_at marks a file as done (with or without an intro).
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { items, libraries, mediaFiles, mediaStreams, type IntroMarker, type MarkerSource } from '../db/schema';
-import { lowPriority } from './background';
 import { isInsideRoots } from './paths';
 import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickIntro, sharedWith, type Candidate } from './printMatch';
 import { loadPrints, partSpan, POINT_S, readPrints, savePrints, type PrintPart, type Prints } from './prints';
-import { guardedInput } from '../playback/inputGuard';
+import { guardedInput, runMediaTool } from '../playback/mediaTool';
 
 export { POINT_S };
 
@@ -59,30 +57,10 @@ export function sharedSegment(a: Uint32Array, b: Uint32Array): { a: IntroRange; 
 /** Raw Chromaprint fingerprint of the first `seconds` of a file's first audio track. */
 export function fingerprint(ffmpeg: string, file: string, seconds: number, signal: AbortSignal, timeoutMs = 180_000): Promise<Uint32Array> {
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-t', String(Math.ceil(seconds)), ...guardedInput(file), '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '2', '-f', 'chromaprint', '-fp_format', 'raw', '-'];
-  return new Promise((resolve, reject) => {
-    const child = lowPriority(spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
-    const chunks: Buffer[] = [];
-    let err = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    const onAbort = () => child.kill('SIGKILL');
-    signal.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (b: Buffer) => chunks.push(b));
-    child.stderr.on('data', (b: Buffer) => {
-      if (err.length < 2000) err += b.toString('utf8');
-    });
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      if (code !== 0) return reject(new Error(signal.aborted ? 'aborted' : err.trim().split('\n').pop() || `ffmpeg exited with ${code}`));
-      const buf = Buffer.concat(chunks);
-      const out = new Uint32Array(Math.floor(buf.length / 4));
-      for (let i = 0; i < out.length; i++) out[i] = buf.readUInt32LE(i * 4);
-      resolve(out);
-    });
+  return runMediaTool(ffmpeg, args, { signal, timeoutMs, background: true }).then((buf) => {
+    const out = new Uint32Array(Math.floor(buf.length / 4));
+    for (let i = 0; i < out.length; i++) out[i] = buf.readUInt32LE(i * 4);
+    return out;
   });
 }
 

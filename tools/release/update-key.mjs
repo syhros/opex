@@ -2,7 +2,7 @@
 // Makes the key pair that signs opex updates. Run once, on your own computer:
 //   node tools/release/update-key.mjs
 // Then:
-//   1. Paste the printed public key into UPDATE_SIGNING_KEYS in packages/shared/src/updates.ts.
+//   1. Paste the printed public key into UPDATE_SIGNING_KEYS in packages/shared/src/releases.ts.
 //   2. Add the private key file's whole contents as the repository secret
 //      OPEX_UPDATE_SIGNING_KEY (GitHub → Settings → Secrets and variables → Actions).
 //   3. Delete the private key file, or keep it somewhere offline. Anyone with it can sign

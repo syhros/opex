@@ -4,12 +4,12 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { HttpError, requireUser } from '../auth/auth';
+import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
-import { canSeeImage } from '../dto/queries';
 import { ensureImageLocal } from '../metadata/artwork';
 import { SHARP_INPUT, sniffImageFile } from '../metadata/imageFormat';
 import { cacheRoot } from '../services/storage';
+import { requireViewer } from '../access/viewer';
 
 export const ALLOWED_WIDTHS = [80, 160, 240, 320, 480, 640, 960, 1280, 1920] as const;
 
@@ -47,7 +47,7 @@ export async function imageRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
     const q = query.parse(req.query);
     const width = snapWidth(q.w);
     const format = q.f === 'jpg' ? 'jpeg' : (q.f ?? 'webp');
-    if (!canSeeImage(ctx, requireUser(req).id, id)) throw new HttpError(404, 'not_found', 'Image not found');
+    if (!requireViewer(ctx, req).canSee({ image: id })) throw new HttpError(404, 'not_found', 'Image not found');
 
     let img;
     try {

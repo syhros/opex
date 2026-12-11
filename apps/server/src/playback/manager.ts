@@ -52,9 +52,9 @@ import { sliceVtt } from './subtitles';
 import { extractKeyframes } from './keyframes';
 import { Transcoder } from './transcoder';
 import { playlistResumePosition } from '../services/playlists';
-import { canAccessItem } from '../dto/queries';
 import { cacheRoot } from '../services/storage';
 import { timingsFor } from '../services/subtitleTiming';
+import { viewerOf } from '../access/viewer';
 
 export interface Session {
   id: string;
@@ -282,7 +282,7 @@ export class PlaybackManager {
     opts: { viewer?: string; localNetwork?: boolean } = {},
   ): Promise<PlaybackSession> {
     const item = this.ctx.db.select().from(items).where(eq(items.id, input.itemId)).get();
-    if (!item || !canAccessItem(this.ctx, user.id, item.id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!item || !viewerOf(this.ctx, user.id).canSee({ item: item.id })) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     const file = this.pickFile(item, input.fileId);
     this.assertInLibrary(file);
