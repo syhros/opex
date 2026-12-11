@@ -14,10 +14,10 @@ if (!file) {
   process.exit(2);
 }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const source = fs.readFileSync(path.join(root, 'packages', 'shared', 'src', 'updates.ts'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'packages', 'shared', 'src', 'releases.ts'), 'utf8');
 const list = /UPDATE_SIGNING_KEYS:\s*readonly string\[\]\s*=\s*\[([^\]]*)\]/.exec(source);
 if (!list) {
-  console.error('Could not find UPDATE_SIGNING_KEYS in packages/shared/src/updates.ts');
+  console.error('Could not find UPDATE_SIGNING_KEYS in packages/shared/src/releases.ts');
   process.exit(1);
 }
 const expected = [...list[1].matchAll(/'([A-Za-z0-9+/=]+)'/g)].map((m) => m[1]);

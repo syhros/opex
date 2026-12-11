@@ -28,7 +28,8 @@
 import type { ItemSummary, PersonSummary, SearchResponse } from '@opex/shared';
 import type { Ctx } from '../context';
 import { loadItemSummaries } from '../dto/items';
-import { IN_IDS, filterVisible, idsJson, loadImages, row, rows, run } from '../dto/queries';
+import { IN_IDS, idsJson, loadImages, row, rows, run } from '../dto/queries';
+import { viewerOf } from '../access/viewer';
 
 type SearchCtx = Pick<Ctx, 'db' | 'settings'>;
 
@@ -362,7 +363,7 @@ export function searchLibrary(ctx: SearchCtx, userId: number, query: string, typ
   const hits = collectHits(ctx, query).sort((a, b) => b.score - a.score || (a.rank ?? 0) - (b.rank ?? 0) || a.title.localeCompare(b.title));
 
   const itemHits = hits.filter((h) => h.kind !== 'person');
-  const visible = filterVisible(ctx, userId, itemHits.map((h) => h.refId));
+  const visible = viewerOf(ctx, userId).visible(itemHits.map((h) => h.refId));
   const group = (kind: FtsRow['kind']) => itemHits.filter((h) => h.kind === kind && visible.has(h.refId)).map((h) => h.refId);
   const films = group('movie');
   const shows = group('show');

@@ -13,7 +13,8 @@ import { z } from 'zod';
 import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { loadItemDetail, loadSeasons, summariesInOrder } from '../dto/items';
-import { filterVisible, loadItemRows, loadShowEpisodes, showIdOf } from '../dto/queries';
+import { loadItemRows, loadShowEpisodes, showIdOf } from '../dto/queries';
+import { requireViewer } from '../access/viewer';
 import { getHome, getPerson, listLibraryItems } from '../services/browse';
 import { findTitleSources, getJoinedHome, listJoinedItems } from '../services/joined';
 
@@ -71,7 +72,7 @@ export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void
     const user = requireUser(req);
     const { id } = idParams.parse(req.params);
     const it = loadItemRows(ctx, [id]).get(id);
-    if (!it || !filterVisible(ctx, user.id, [id]).has(id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!it || !requireViewer(ctx, req).shows(id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (it.kind !== 'movie' && it.kind !== 'show') return [];
     const rows = ctx.db.$client
       .prepare('SELECT id, genres, rating, year FROM items WHERE library_id = ? AND kind = ? AND id != ?')
@@ -97,7 +98,7 @@ export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void
       .sort((a, b) => b.score - a.score)
       .slice(0, 16)
       .map((r) => r.id);
-    const visible = filterVisible(ctx, user.id, scored);
+    const visible = requireViewer(ctx, req).visible(scored);
     return summariesInOrder(ctx, user.id, scored.filter((x) => visible.has(x)));
   });
 
@@ -106,7 +107,7 @@ export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void
     const user = requireUser(req);
     const { id } = idParams.parse(req.params);
     const it = loadItemRows(ctx, [id]).get(id);
-    if (!it || !filterVisible(ctx, user.id, [id]).has(id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!it || !requireViewer(ctx, req).shows(id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (it.kind !== 'show' && it.kind !== 'season') throw new HttpError(400, 'bad_kind', 'Only shows have seasons');
     const showId = showIdOf(it);
     return showId === null ? [] : loadSeasons(ctx, user.id, showId);
@@ -118,17 +119,14 @@ export async function browseRoutes(app: FastifyInstance, ctx: Ctx): Promise<void
     const { id } = idParams.parse(req.params);
     const { season } = episodesQuery.parse(req.query);
     const it = loadItemRows(ctx, [id]).get(id);
-    if (!it || !filterVisible(ctx, user.id, [id]).has(id)) throw new HttpError(404, 'not_found', 'Item not found');
+    if (!it || !requireViewer(ctx, req).shows(id)) throw new HttpError(404, 'not_found', 'Item not found');
     if (it.kind !== 'show' && it.kind !== 'season') throw new HttpError(400, 'bad_kind', 'Only shows and seasons have episodes');
     const showId = showIdOf(it);
     if (showId === null) return [];
     let eps = loadShowEpisodes(ctx, [showId]).get(showId) ?? [];
     const seasonNumber = it.kind === 'season' ? it.seasonNumber : season;
     if (seasonNumber !== undefined) eps = eps.filter((e) => e.seasonNumber === seasonNumber);
-    const visible = filterVisible(
-      ctx,
-      user.id,
-      eps.map((e) => e.id),
+    const visible = requireViewer(ctx, req).visible(eps.map((e) => e.id),
     );
     return summariesInOrder(
       ctx,

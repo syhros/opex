@@ -21,7 +21,7 @@ import { getHome, listLibraryItems } from './browse';
 import { fetchRemoteJson, markRemoteWatchlist } from './remoteWatchlist';
 import { sameTitle, TitleIndex, type TitleLike } from './sameTitle';
 import { summariesInOrder } from '../dto/items';
-import { filterVisible } from '../dto/queries';
+import { viewerOf } from '../access/viewer';
 
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const CACHE_MS = 60_000;
@@ -328,7 +328,7 @@ export async function findTitleSources(ctx: Ctx, user: AuthUser, want: TitleLike
     )
     .all(want.kind, want.tmdbId ?? -1, year, year, year) as (TitleLike & { id: number })[];
   const ids = rows.filter((r) => sameTitle(r, want)).map((r) => r.id);
-  const visible = filterVisible(ctx, user.id, ids);
+  const visible = viewerOf(ctx, user.id).visible(ids);
   const local = summariesInOrder(ctx, user.id, ids.filter((id) => visible.has(id)));
 
   const libType = want.kind === 'movie' ? 'movies' : 'shows';

@@ -3,7 +3,7 @@
  * All inputs here come from the decision engine + validated library paths.
  */
 import type { Decision, HdrFormat, ServerSettings } from '@opex/shared';
-import { guardedInput } from './inputGuard';
+import { guardedInput } from './mediaTool';
 
 export type EncoderPreset = ServerSettings['encoderPreset'];
 export type ToneMapAlgo = ServerSettings['toneMapping'];

@@ -14,25 +14,11 @@ import type {
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { loadItemSummaries, summariesInOrder } from '../dto/items';
-import {
-  IN_IDS,
-  accessSql,
-  canAccessItem,
-  canAccessLibrary,
-  dayKey,
-  filterVisible,
-  idsJson,
-  isInProgress,
-  loadImages,
-  loadShowCounts,
-  row,
-  rows,
-  stableHash,
-  userAccess,
-} from '../dto/queries';
+import { IN_IDS, dayKey, idsJson, isInProgress, loadImages, loadShowCounts, row, rows, stableHash } from '../dto/queries';
 import { listPlaylists } from './playlists';
 import { getContinueWatching } from './watch';
 import { getWatchlist } from './watchlist';
+import { viewerOf } from '../access/viewer';
 
 type BrowseCtx = Pick<Ctx, 'db' | 'settings' | 'events' | 'config'>;
 
@@ -80,7 +66,7 @@ const parseGenres = (raw: string | null): string[] => {
 /** Movies and shows (optionally of one library) visible to the user, with browse facts. */
 export function loadTopFacts(ctx: Pick<Ctx, 'db' | 'settings'>, userId: number, libraryId?: number): TopFacts[] {
   // One library (when asked for) and always only the user's libraries, within their age limit.
-  const allowed = accessSql('i', userAccess(ctx, userId));
+  const allowed = viewerOf(ctx, userId).itemsSql('i');
   const libFilter = (libraryId !== undefined ? 'AND i.library_id = ?' : '') + allowed.sql;
   const libArgs = [...(libraryId !== undefined ? [libraryId] : []), ...allowed.args];
   const base = rows<{
@@ -222,7 +208,7 @@ const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 
 export function listLibraryItems(ctx: BrowseCtx, userId: number, libraryId: number, q: LibraryItemsQuery): LibraryItemsResponse {
   const lib = row<{ id: number }>(ctx, `SELECT id FROM libraries WHERE id = ?`, libraryId);
-  if (!lib || !canAccessLibrary(ctx, userId, libraryId)) throw new HttpError(404, 'not_found', 'Library not found');
+  if (!lib || !viewerOf(ctx, userId).canSee({ library: libraryId })) throw new HttpError(404, 'not_found', 'Library not found');
   const facts = loadTopFacts(ctx, userId, libraryId);
 
   const genres = [...new Set(facts.flatMap((f) => f.genres))].sort((a, b) => collator.compare(a, b));
@@ -308,7 +294,7 @@ export function listLibraryItems(ctx: BrowseCtx, userId: number, libraryId: numb
 // ── Home ─────────────────────────────────────────────────────────────────
 
 function recentEpisodes(ctx: BrowseCtx, userId: number): ItemSummary[] {
-  const lib = accessSql('e', userAccess(ctx, userId));
+  const lib = viewerOf(ctx, userId).itemsSql('e');
   const groups = rows<{ showId: number; newestId: number; cnt: number }>(
     ctx,
     `WITH avail AS (
@@ -350,7 +336,7 @@ function becauseYouWatched(ctx: BrowseCtx, userId: number, facts: TopFacts[]): B
       ORDER BY MAX(COALESCE(s.last_played_at, ''), COALESCE(s.watched_at, '')) DESC LIMIT 1`,
     userId,
   );
-  if (!seedRow?.topId || !canAccessItem(ctx, userId, seedRow.topId)) return null;
+  if (!seedRow?.topId || !viewerOf(ctx, userId).canSee({ item: seedRow.topId })) return null;
   const seed = row<{ id: number; title: string; genres: string | null }>(
     ctx,
     `SELECT id, title, genres FROM items WHERE id = ?`,
@@ -490,7 +476,7 @@ export function getPerson(ctx: BrowseCtx, userId: number, personId: number): Per
     if (c.kind === 'crew' && !cur.job) cur.job = c.job;
     merged.set(c.topId, cur);
   }
-  const visible = filterVisible(ctx, userId, merged.keys());
+  const visible = viewerOf(ctx, userId).visible(merged.keys());
   const summaries = loadItemSummaries(ctx, userId, [...visible]);
   const itemsOut = [...visible]
     .map((id) => {

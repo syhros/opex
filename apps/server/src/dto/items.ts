@@ -2,7 +2,6 @@ import {
   channelLabel,
   friendlyCodec,
   languageName,
-  ratingAllowed,
   resolutionLabel,
   type HdrFormat,
   type ImageRef,
@@ -17,25 +16,8 @@ import {
 } from '@opex/shared';
 import type { Ctx } from '../context';
 import type { Item } from '../db/schema';
-import {
-  userAccess,
-  compareEpisodes,
-  filterVisible,
-  isInProgress,
-  loadBestFiles,
-  loadImages,
-  loadItemRows,
-  loadShowCounts,
-  loadShowEpisodes,
-  loadStates,
-  loadWatchlistIds,
-  row,
-  rows,
-  showIdOf,
-  type DbCtx,
-  type EpisodeRef,
-  type StateRow,
-} from './queries';
+import { compareEpisodes, isInProgress, loadBestFiles, loadImages, loadItemRows, loadShowCounts, loadShowEpisodes, loadStates, loadWatchlistIds, row, rows, showIdOf, type DbCtx, type EpisodeRef, type StateRow } from './queries';
+import { viewerOf } from '../access/viewer';
 
 const NEW_WINDOW_MS = 14 * 86400_000;
 
@@ -78,9 +60,8 @@ export function loadItemSummaries(ctx: SummaryCtx, userId: number, itemIds: Iter
   if (!ids.length) return out;
   const itemRows = loadItemRows(ctx, ids);
   // Only items from the user's libraries reach any list.
-  const access = userAccess(ctx, userId);
-  const allowed = access.libraries;
-  if (allowed !== null) for (const [id, it] of itemRows) if (!allowed.includes(it.libraryId)) itemRows.delete(id);
+  const viewer = viewerOf(ctx, userId);
+  for (const [id, it] of itemRows) if (!viewer.canSee({ library: it.libraryId })) itemRows.delete(id);
   if (!itemRows.size) return out;
 
   // Parents: the show of every season/episode (and the season of an episode without show_id).
@@ -107,10 +88,10 @@ export function loadItemSummaries(ctx: SummaryCtx, userId: number, itemIds: Iter
   const getShow = (id: number | null): Item | undefined =>
     id === null ? undefined : (itemRows.get(id) ?? showRows.get(id));
   // And only titles within the user's age limit (a season's or episode's rating is its show's).
-  if (access.maxAge !== null) {
+  if (viewer.hasAgeLimit) {
     const over = [...itemRows.values()].filter((it) => {
       const cert = it.certification ?? (it.kind === 'movie' || it.kind === 'show' ? null : (getShow(showOf(it))?.certification ?? null));
-      return !ratingAllowed(cert, access.maxAge, access.hideUnrated);
+      return !viewer.allowsRating(cert);
     });
     for (const it of over) itemRows.delete(it.id);
     if (!itemRows.size) return out;
@@ -596,7 +577,7 @@ const yearOf = (d: string | null): number | null => {
 export function loadItemDetail(ctx: SummaryCtx, userId: number, id: number): ItemDetail | null {
   const it = loadItemRows(ctx, [id]).get(id);
   if (!it) return null;
-  if (!filterVisible(ctx, userId, [id]).has(id)) return null;
+  if (!viewerOf(ctx, userId).shows(id)) return null;
   const summary = loadItemSummary(ctx, userId, id);
   if (!summary) return null;
 

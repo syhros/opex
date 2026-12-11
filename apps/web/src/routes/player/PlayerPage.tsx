@@ -38,7 +38,7 @@ import { episodeCode, formatClock } from '@/lib/format';
 import { useDocumentTitle, useLatest } from '@/lib/hooks';
 import { setMediaSession, setPositionState } from '@/lib/mediaSession';
 import { fullscreenIsRedundant } from '@/lib/install';
-import { canShiftCaptions, captionShiftCss, cueCss, cueLift, cuePlacement, cueScale, padCueText, readSubtitleOffset, readSubtitleSpeed, shiftCues, storeSubtitleOffset, storeSubtitleSpeed } from '@/lib/subtitles';
+import { canShiftCaptions, captionShiftCss, cueCss, cueLift, cuePlacement, cueScale, padCueText, shiftCues } from '@/lib/subtitles';
 import { seededShuffle } from '@/lib/reorder';
 import { useMe, usePrefs, useUpdatePrefs } from '@/queries/auth';
 import { putPlaylistResume, usePlaylistQueue } from '@/queries/lists';
@@ -49,11 +49,12 @@ import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, Dropd
 import { QueueSheet, StatsPanel, TracksPopover, TracksSheet, UpNextCard } from './Panels';
 import { useParty } from './useParty';
 import { WatchTogetherSheet } from './WatchTogether';
-import { markContinued, showSkipIntro, wasContinued } from '@/lib/intro';
-import { creditsSkip, upNextStart } from '@/lib/credits';
+import { markContinued, wasContinued } from '@/lib/intro';
 import { cropTransform, PICTURE_MODES, pictureModeLabel, readPictureMode, storePictureMode, type PictureMode } from '@/lib/picture';
 import { LiveClock, LiveScrubber } from './LiveTime';
 import { usePlaybackSession } from './usePlaybackSession';
+import { usePlaybackFlow } from './usePlaybackFlow';
+import { useSubtitleTiming } from './useSubtitleTiming';
 import { useProgressReporter } from './useProgressReporter';
 import { useStyledSubtitles } from './useStyledSubtitles';
 import { useSeriesSubtitles, useSetSeriesSubtitles } from '@/queries/series';
@@ -158,58 +159,9 @@ function Player({
   const seriesShowId = session?.item.kind === 'episode' ? session.item.showId : null;
   const seriesSubs = useSeriesSubtitles(seriesShowId);
   const setSeries = useSetSeriesSubtitles(seriesShowId);
-  // Subtitle timing (delay, and speed for a file timed for another frame rate). On this server
-  // it's kept with the file, per subtitle, for every viewer and device; on a friend's server,
-  // in this browser, per title.
   const ownServer = currentScope() === null;
-  const [subOffset, setSubOffsetState] = useState(() => (ownServer ? 0 : readSubtitleOffset(itemId)));
-  const [subSpeed, setSubSpeedState] = useState(() => (ownServer ? 1 : readSubtitleSpeed(itemId)));
-  const timingRef = useRef({ offset: subOffset, speed: subSpeed });
-  const savedTimings = useRef(new Map<string, { offset: number; speed: number }>());
-  const pendingSave = useRef<{ timer: number; run: () => void } | null>(null);
-  const flushTiming = () => {
-    const p = pendingSave.current;
-    pendingSave.current = null;
-    if (p) {
-      window.clearTimeout(p.timer);
-      p.run();
-    }
-  };
-  const applyTiming = (patch: { offset?: number; speed?: number }, source: 'manual' | 'auto' = 'manual') => {
-    const next = {
-      offset: patch.offset !== undefined ? Math.round(patch.offset * 10) / 10 : timingRef.current.offset,
-      speed: patch.speed ?? timingRef.current.speed,
-    };
-    timingRef.current = next;
-    setSubOffsetState(next.offset);
-    setSubSpeedState(next.speed);
-    if (!ownServer) {
-      storeSubtitleOffset(itemId, next.offset);
-      storeSubtitleSpeed(itemId, next.speed);
-      return;
-    }
-    const streamId = pb.activeSubtitle;
-    if (!session || streamId == null) return;
-    savedTimings.current.set(`${session.fileId}:${streamId}`, next);
-    const sid = session.sessionId;
-    if (pendingSave.current) window.clearTimeout(pendingSave.current.timer);
-    const run = () => {
-      void api.put(`/api/playback/sessions/${encodeURIComponent(sid)}/subtitle-timing`, { streamId, offsetS: next.offset, speed: next.speed, source }).catch(() => undefined);
-    };
-    pendingSave.current = { timer: window.setTimeout(() => { pendingSave.current = null; run(); }, 700), run };
-  };
-  // Changing subtitle, or leaving: save what's pending first, then load the new one's timing.
-  const timingKey = ownServer && session && pb.activeSubtitle != null ? `${session.fileId}:${pb.activeSubtitle}` : null;
-  useEffect(() => {
-    if (!timingKey || !session) return;
-    const stored = session.subtitleTimings?.[String(pb.activeSubtitle)];
-    const t = savedTimings.current.get(timingKey) ?? (stored ? { offset: Math.round(stored.offsetS * 10) / 10, speed: stored.speed } : { offset: 0, speed: 1 });
-    timingRef.current = t;
-    setSubOffsetState(t.offset);
-    setSubSpeedState(t.speed);
-    return flushTiming;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the file and subtitle
-  }, [timingKey]);
+  const timing = useSubtitleTiming({ itemId, ownServer, session, activeSubtitle: pb.activeSubtitle });
+  const { offset: subOffset, speed: subSpeed, apply: applyTiming } = timing;
   nativeSubtitlesRef.current = { delayS: subOffset, speed: subSpeed, style: nativeSubtitleStyle(prefs.subtitleStyle) };
   // mpv renders ASS itself (libass), so the in-page renderer is only for the browser.
   const { isStyled } = useStyledSubtitles(videoRef, session, pb.activeSubtitle, prefs.styledSubtitles && !native, pb.refreshSubtitle, subOffset);
@@ -261,8 +213,6 @@ function Player({
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [ripple, setRipple] = useState<{ side: 'left' | 'right'; key: number; label: string } | null>(null);
-  const [upNextDismissed, setUpNextDismissed] = useState(false);
-  const [countdown, setCountdown] = useState<number | null>(null);
   const [airplay, setAirplay] = useState(false);
   // Picture mode (fit / crop bars / fill), per device; the player box and video frame sizes it needs.
   const [pictureMode, setPictureMode] = useState<PictureMode>(readPictureMode);
@@ -757,47 +707,23 @@ function Player({
   });
   useEffect(() => native?.onMediaKey((k) => mediaKey.current(k)), [native, mediaKey]);
 
-  // ── Intro ──
-  // "Skip automatically": only when playing on from the episode before, so a sitting starts with
-  // the intro. A button brings it back for a few seconds.
-  const [introSkipped, setIntroSkipped] = useState<{ itemId: number; to: number } | null>(null);
-  const autoSkipped = useRef<number | null>(null);
-  useEffect(() => {
-    const intro = session?.intro;
-    if (!intro || prefs.skipIntro !== 'auto' || autoSkipped.current === itemId || !wasContinued(itemId)) return;
-    if (!showSkipIntro(intro, current)) return;
-    autoSkipped.current = itemId;
-    setIntroSkipped({ itemId, to: intro.start });
-    seekTo(intro.end);
-  }, [session?.intro, prefs.skipIntro, itemId, current, seekTo]);
-  useEffect(() => {
-    if (!introSkipped) return;
-    const t = setTimeout(() => setIntroSkipped(null), 8000);
-    return () => clearTimeout(t);
-  }, [introSkipped]);
-
-  // ── Up Next ──
-  // With scenes in the credits (Marvel-style), Up Next waits until the last one has played.
-  const upNextAt = session ? upNextStart(session.credits, session.creditsStartS, duration) : Infinity;
-  const skipCredits = session ? creditsSkip(session.credits, current, duration) : null;
-  const showUpNext = !!nextItem && !upNextDismissed && duration > 60 && (current >= upNextAt || ended);
-  // Episodes and playlists play on; the next film in a collection is only offered.
-  const autoplay = prefs.autoplayNext && (inPlaylist || nextItem?.kind === 'episode');
-  useEffect(() => {
-    if (!showUpNext || !autoplay) {
-      setCountdown(null);
-      return;
-    }
-    setCountdown(10);
-    const t = setInterval(() => setCountdown((c) => (c == null ? null : Math.max(0, c - 1))), 1000);
-    return () => clearInterval(t);
-  }, [showUpNext, autoplay]);
-  useEffect(() => {
-    if (countdown === 0) goNext();
-  }, [countdown, goNext]);
-  useEffect(() => {
-    if (ended && nextItem && autoplay && !upNextDismissed) goNext();
-  }, [ended, nextItem, autoplay, upNextDismissed, goNext]);
+  // ── Intro, credits and Up Next ──
+  const flow = usePlaybackFlow(
+    {
+      t: current,
+      durationS: duration,
+      ended,
+      intro: session?.intro,
+      credits: session?.credits,
+      creditsStartS: session?.creditsStartS ?? null,
+      next: nextItem ?? null,
+      inPlaylist,
+      skipIntro: prefs.skipIntro,
+      autoplayNext: prefs.autoplayNext,
+      continued: wasContinued(itemId),
+    },
+    { seekTo, goNext },
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -1334,59 +1260,43 @@ function Player({
 
       {statsOpen && session ? <StatsPanel session={session} videoRef={videoRef} measuredBps={pb.measuredBps} onClose={() => setStatsOpen(false)} /> : null}
 
-      {introSkipped?.itemId === itemId && !showUpNext ? (
+      {flow.intro ? (
         <Button
           variant="glass"
-          data-testid="watch-intro"
+          data-testid={`${flow.intro.kind}-intro`}
           onClick={(e) => {
             e.stopPropagation();
-            seekTo(introSkipped.to);
-            setIntroSkipped(null);
+            flow.pressIntro();
           }}
           className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
         >
-          <RotateCcw className="size-4" /> Watch intro
-        </Button>
-      ) : session && prefs.skipIntro !== 'off' && showSkipIntro(session.intro, current) && !showUpNext ? (
-        <Button
-          variant="glass"
-          data-testid="skip-intro"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (session.intro) seekTo(session.intro.end);
-          }}
-          className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
-        >
-          Skip intro <SkipForward className="size-4" />
+          {flow.intro.kind === 'watch' ? (
+            <>
+              <RotateCcw className="size-4" /> Watch intro
+            </>
+          ) : (
+            <>
+              Skip intro <SkipForward className="size-4" />
+            </>
+          )}
         </Button>
       ) : null}
 
-      {skipCredits && !(skipCredits.to === null && (showUpNext || nextItem)) ? (
+      {flow.credits ? (
         <Button
           variant="glass"
           data-testid="skip-credits"
           onClick={(e) => {
             e.stopPropagation();
-            if (skipCredits.to !== null) seekTo(skipCredits.to);
-            else seekTo(Math.max(0, duration - 0.5));
+            if (flow.credits) seekTo(flow.credits.to);
           }}
           className="absolute right-4 bottom-[calc(var(--safe-bottom)+7.5rem)] z-30 text-sm lg:right-8"
         >
-          {skipCredits.label} <SkipForward className="size-4" />
+          {flow.credits.label} <SkipForward className="size-4" />
         </Button>
       ) : null}
 
-      {showUpNext && nextItem ? (
-        <UpNextCard
-          next={nextItem}
-          countdown={countdown}
-          onPlay={goNext}
-          onCancel={() => {
-            setUpNextDismissed(true);
-            setCountdown(null);
-          }}
-        />
-      ) : null}
+      {flow.upNext && nextItem ? <UpNextCard next={nextItem} countdown={flow.upNext.countdown} onPlay={goNext} onCancel={flow.dismissUpNext} /> : null}
 
       <WatchTogetherSheet
         open={partyOpen}

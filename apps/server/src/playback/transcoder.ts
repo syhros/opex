@@ -5,13 +5,14 @@
  * (re)started. Handles on-demand restarts for seeks, read-ahead throttling
  * via stdout backpressure, and GPU → CPU fallback.
  */
-import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SegmentPlan } from '@opex/shared';
 import type { Logger } from 'pino';
 import { Fmp4Parser, fragmentPts, rewriteFragment, type Fragment, type TrackInfo } from './fmp4';
+import { startMediaTool } from './mediaTool';
 
 export interface TranscoderOptions {
   dir: string;
@@ -184,7 +185,7 @@ export class Transcoder {
     const argv = this.o.buildArgs(seg, this.forceCpu);
     const log = this.o.log;
     log.info({ seg, startS: this.o.plan.starts[seg], cpu: this.forceCpu, cmd: [this.o.ffmpegPath, ...argv].join(' ') }, 'ffmpeg start');
-    const proc = spawn(this.o.ffmpegPath, argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const proc = startMediaTool(this.o.ffmpegPath, argv);
     const run: Run = {
       proc,
       startSeg: seg,

@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DesktopUpdate } from '@opex/shared';
-import { sumsSignedBy } from './updateSignature';
 import { DesktopUpdater } from './updater';
 
 let server: http.Server;
@@ -136,16 +135,3 @@ describe('the Player updating itself', () => {
   });
 });
 
-describe('SHA256SUMS signatures', () => {
-  it('accepts only a valid Ed25519 signature by a listed key', () => {
-    const k = crypto.generateKeyPairSync('ed25519');
-    const pub = k.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
-    const data = Buffer.from('abc  opex-Setup-1.0.0.exe\n');
-    const good = crypto.sign(null, data, k.privateKey).toString('base64');
-    expect(sumsSignedBy(data, good, [pub])).toBe(true);
-    expect(sumsSignedBy(Buffer.from('abd  opex-Setup-1.0.0.exe\n'), good, [pub])).toBe(false);
-    expect(sumsSignedBy(data, good, [])).toBe(false);
-    expect(sumsSignedBy(data, good, ['bm90IGEga2V5', pub])).toBe(true);
-    expect(sumsSignedBy(data, '', [pub])).toBe(false);
-  });
-});

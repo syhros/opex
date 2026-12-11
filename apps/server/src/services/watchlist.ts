@@ -2,7 +2,8 @@ import type { ItemSummary, WatchlistEntry } from '@opex/shared';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { loadItemSummaries } from '../dto/items';
-import { filterVisible, nowIso, row, rows, run } from '../dto/queries';
+import { nowIso, row, rows, run } from '../dto/queries';
+import { viewerOf } from '../access/viewer';
 import { remoteWatchlistItems } from './remoteWatchlist';
 
 type WlCtx = Pick<Ctx, 'db' | 'settings' | 'events'>;
@@ -28,7 +29,7 @@ export function getWatchlist(ctx: WlCtx, userId: number, filter: WatchlistFilter
     `SELECT item_id AS itemId, added_at AS addedAt FROM watchlist WHERE user_id = ?`,
     userId,
   );
-  const visible = filterVisible(ctx, userId, list.map((r) => r.itemId));
+  const visible = viewerOf(ctx, userId).visible(list.map((r) => r.itemId));
   const summaries = loadItemSummaries(ctx, userId, list.filter((r) => visible.has(r.itemId)).map((r) => r.itemId));
   let entries: WatchlistEntry[] = [];
   for (const r of list) {

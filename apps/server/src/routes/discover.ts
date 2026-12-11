@@ -3,7 +3,7 @@
  * wanted titles that aren't in a library yet. When a wanted title turns up in a library
  * (same TMDB id), entries link to it.
  */
-import { discoverListSchema, pickTrailer, ratingAllowed, wantedInputSchema, type AnimeDiscoverResponse, type AnimeSearchResult, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
+import { discoverListSchema, pickTrailer, wantedInputSchema, type AnimeDiscoverResponse, type AnimeSearchResult, type DiscoverResult, type TmdbArtwork, type TmdbTitle, type Trailer, type WantedEntry } from '@opex/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { normalizeTitleKey } from '../library/parser';
 import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity } from '../metadata/matcher';
 import { getTmdb, tmdbHttpError, type TmdbCredits, type TmdbSearchMovie, type TmdbSearchTv } from '../metadata/tmdb';
 import { animeIds, discoverAnilist } from '../metadata/anime';
-import { userAccess } from '../dto/queries';
+import { requireViewer, viewerOf } from '../access/viewer';
 
 const yearOf = (d: string | null | undefined): number | null => {
   const y = d ? Number(d.slice(0, 4)) : NaN;
@@ -25,15 +25,14 @@ const yearOf = (d: string | null | undefined): number | null => {
 /** Library items by TMDB id per kind (top-level movies/shows only), in the user's libraries and age limit. */
 function libraryIds(ctx: Ctx, userId: number, kind: 'movie' | 'show', tmdbIds: number[]): Map<number, number> {
   if (!tmdbIds.length) return new Map();
-  const access = userAccess(ctx, userId);
-  const allowed = access.libraries;
+  const viewer = viewerOf(ctx, userId);
   const rows = ctx.db
     .select({ id: items.id, tmdbId: items.tmdbId, libraryId: items.libraryId, certification: items.certification })
     .from(items)
     .where(and(eq(items.kind, kind), isNotNull(items.tmdbId), inArray(items.tmdbId, tmdbIds)))
     .orderBy(items.id)
     .all()
-    .filter((r) => (allowed === null || allowed.includes(r.libraryId)) && ratingAllowed(r.certification, access.maxAge, access.hideUnrated));
+    .filter((r) => viewer.canSee({ library: r.libraryId }) && viewer.allowsRating(r.certification));
   const out = new Map<number, number>();
   for (const r of rows) if (r.tmdbId && !out.has(r.tmdbId)) out.set(r.tmdbId, r.id);
   return out;
@@ -113,7 +112,7 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     let shown = (relevant.length >= 3 ? relevant : list.slice(0, 6)).slice(0, 12);
     // Someone with an age limit searches only what's already here for them: TMDB's search
     // results don't carry a rating to check.
-    if (userAccess(ctx, user.id).maxAge !== null) shown = relevant.filter((x) => inLib[x.kind].has(x.tmdbId)).slice(0, 12);
+    if (requireViewer(ctx, req).hasAgeLimit) shown = relevant.filter((x) => inLib[x.kind].has(x.tmdbId)).slice(0, 12);
     return shown.map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib[x.kind].get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
   });
 
@@ -144,7 +143,7 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     }
     const inLib = libraryIds(ctx, user.id, kind, hit.found.map((x) => x.tmdbId));
     const mine = wantedKeys(ctx, user.id);
-    const limited = userAccess(ctx, user.id).maxAge !== null;
+    const limited = requireViewer(ctx, req).hasAgeLimit;
     return hit.found
       .filter((x) => !limited || inLib.has(x.tmdbId))
       .map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib.get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
@@ -157,7 +156,7 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     const user = requireUser(req);
     const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query);
     // Someone with an age limit gets TMDB's answer only (see above): AniList's carry no rating.
-    if (!ctx.settings.get().animeMetadata || q.length < 3 || userAccess(ctx, user.id).maxAge !== null) return { enabled: false, mapped: [], other: [] };
+    if (!ctx.settings.get().animeMetadata || q.length < 3 || requireViewer(ctx, req).hasAgeLimit) return { enabled: false, mapped: [], other: [] };
     // A search typed past (the page moved on) shouldn't hold the queue.
     const gone = new AbortController();
     reply.raw.on('close', () => {
@@ -260,9 +259,9 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .where(and(eq(wanted.userId, user.id), eq(wanted.kind, p.kind), eq(wanted.tmdbId, p.tmdbId)))
       .get();
     const inLibraryItemId = libraryIds(ctx, user.id, p.kind, [p.tmdbId]).get(p.tmdbId) ?? null;
-    const access = userAccess(ctx, user.id);
+    const viewer = requireViewer(ctx, req);
     const withinLimit = (t: TmdbTitle): TmdbTitle => {
-      if (!ratingAllowed(t.certification, access.maxAge, access.hideUnrated)) throw new HttpError(403, 'age_limit', 'This title is above your age limit');
+      if (!viewer.allowsRating(t.certification)) throw new HttpError(403, 'age_limit', 'This title is above your age limit');
       return t;
     };
     const castOf = (c: TmdbCredits | undefined) =>
