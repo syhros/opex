@@ -59,6 +59,17 @@ describe('subtitle files named their own way', () => {
     expect(matchSidecar(ep, other)).toBeNull();
   });
 
+  it('swaps forced back when the names are the wrong way round (FTWD S07, RARBG)', () => {
+    const ep = put('FTWD/Show.S07E04.mp4');
+    const named = put('FTWD/Show.S07E04.forced.eng.srt', cues(750, (i) => `Line ${i}.`));
+    const tiny = put('FTWD/Show.S07E04.eng.srt', cues(1, () => 'Foreign line.'));
+    const got = sidecarsFor(ep, [named, tiny]);
+    expect(got.map((g) => [path.basename(g.path), g.forced])).toEqual([
+      ['Show.S07E04.eng.srt', true],
+      ['Show.S07E04.forced.eng.srt', false],
+    ]);
+  });
+
   it('tells a forced and an SDH file from the full one by their lines', () => {
     const film = put('Room/Room.mp4');
     const full = put('Room/Subs/2_English.srt', cues(400, (i) => `Line ${i} of what they say.`));

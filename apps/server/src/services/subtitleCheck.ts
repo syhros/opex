@@ -23,7 +23,7 @@ const BATCH = 20;
 export const DRIFT_MIN_S = 1;
 
 export interface CheckOutcome {
-  state: 'ok' | 'drift' | 'unsure';
+  state: 'ok' | 'drift' | 'unsure' | 'mismatch';
   offsetS: number;
   speed: number;
 }
@@ -53,8 +53,21 @@ export function classify(...samples: (SyncResult | null)[]): CheckOutcome {
   if (matched.length >= 2 && matched.every((s) => (s.speed ?? 1) === 1 && Math.abs(s.offsetS) < DRIFT_MIN_S)) {
     return { state: 'ok', offsetS: mean(matched.map((s) => s.offsetS)), speed: 1 };
   }
+  // Three looks, one clear, and all within half a second of each other near zero: the unclear
+  // ones point the same way (FTWD S06E03: -0.16, -0.22, -0.10). Only ever "fine", never a fix.
+  const timed = got.filter((s) => s.matched || s.reason === 'unclear');
+  const offsets = timed.map((s) => s.offsetS);
+  const spread = offsets.length ? Math.max(...offsets) - Math.min(...offsets) : 0;
+  if (timed.length >= 3 && matched.length >= 1 && spread <= 0.5 && timed.every((s) => (s.speed ?? 1) === 1) && Math.abs(mean(offsets)) < DRIFT_MIN_S) {
+    return { state: 'ok', offsetS: mean(offsets), speed: 1 };
+  }
+  // Three looks at speech that line up nowhere, each its own way: likely another episode or cut.
+  if (timed.length >= 3 && matched.length <= 1 && spread > MISMATCH_SPREAD_S) return { state: 'mismatch', offsetS: 0, speed: 1 };
   return { state: 'unsure', offsetS: 0, speed: 1 };
 }
+
+/** Offsets this far apart across three looks don't describe one shift. */
+const MISMATCH_SPREAD_S = 10;
 
 /** Subtitle files with neither timing set (by hand or auto sync) nor a check yet, oldest files first. */
 export function uncheckedSubtitles(ctx: Ctx, limit: number): MediaStream[] {
@@ -123,7 +136,8 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
       const a = await at(1 / 3);
       const b = await at(2 / 3);
       const first = classify(a, b);
-      const o = first.state === 'unsure' && (a.matched || b.matched) ? classify(a, b, await at(1 / 2)) : first;
+      const timed = (s: SyncResult | null) => !!s && (s.matched || s.reason === 'unclear');
+      const o = first.state === 'unsure' && timed(a) && timed(b) ? classify(a, b, await at(1 / 2)) : first;
       if (o.state === 'drift') drift++;
       record(ctx, st, o);
     } catch (err) {
@@ -136,6 +150,25 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
   if (drift) jc.log.info({ checked: todo.length, drift }, 'subtitles out of time');
   // More to do: this job goes back in the queue (a new one would be folded into this one).
   if (todo.length === BATCH) jc.deferUntil(new Date(Date.now() + 30_000), 'More subtitles to check');
+}
+
+/** Subtitle files that line up nowhere in their video (another episode or cut), for Needs attention. */
+export function mismatchedSubtitles(ctx: Ctx): { fileId: number; itemId: number; subKey: string; path: string }[] {
+  return ctx.db.$client
+    .prepare(
+      `SELECT c.file_id AS fileId, f.item_id AS itemId, c.sub_key AS subKey, s.external_path AS path
+         FROM subtitle_checks c
+         JOIN media_files f ON f.id = c.file_id
+         JOIN media_streams s ON s.file_id = c.file_id AND s.type = 'subtitle' AND s.external_path IS NOT NULL
+        WHERE c.state = 'mismatch' AND f.item_id IS NOT NULL AND f.missing_since IS NULL
+          AND NOT EXISTS (SELECT 1 FROM subtitle_timing t WHERE t.file_id = c.file_id AND t.sub_key = c.sub_key)
+        LIMIT 1000`,
+    )
+    .all()
+    .filter((r) => {
+      const row = r as { subKey: string; path: string };
+      return row.subKey === `file:${path.basename(row.path)}`;
+    }) as { fileId: number; itemId: number; subKey: string; path: string }[];
 }
 
 /** Subtitles the check found out of time (and not fixed or timed since), for Needs attention. */

@@ -615,8 +615,11 @@ export const subtitleChecks = sqliteTable(
       .notNull()
       .references(() => mediaFiles.id, { onDelete: 'cascade' }),
     subKey: text('sub_key').notNull(),
-    /** ok: lines up; drift: both samples agreed on the fix below; unsure: they didn't agree. */
-    state: text('state', { enum: ['ok', 'drift', 'unsure'] }).notNull(),
+    /**
+     * ok: lines up; drift: two samples agreed on the fix below; unsure: they didn't agree;
+     * mismatch: three looks lined up nowhere (likely another episode's or cut's file).
+     */
+    state: text('state', { enum: ['ok', 'drift', 'unsure', 'mismatch'] }).notNull(),
     offsetS: real('offset_s').notNull().default(0),
     speed: real('speed').notNull().default(1),
     checkedAt: text('checked_at')

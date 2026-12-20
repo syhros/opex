@@ -29,6 +29,23 @@ describe('subtitle check: deciding', () => {
     expect(classify(res(-0.3), res(0.3, 1.001)).state).toBe('unsure');
   });
 
+  it('calls three looks that point the same way near zero fine, and ones that point every way a mismatch', () => {
+    const unclear = (o: number) => ({ ...res(o, 1, false), reason: 'unclear' as const });
+    // Real: FTWD S06E03 and The Institute S01E02.
+    expect(classify(unclear(-0.16), unclear(-0.22), res(-0.1))).toMatchObject({ state: 'ok' });
+    expect(classify(unclear(-0.45), unclear(-0.09), res(-0.03))).toMatchObject({ state: 'ok' });
+    // Not without one clear look, nor as a fix.
+    expect(classify(unclear(-0.16), unclear(-0.22), unclear(-0.1)).state).toBe('unsure');
+    expect(classify(unclear(2.1), unclear(2.3), res(2.2, 1, true)).state).toBe('unsure');
+    // Real: Severance S01E07 (another episode's file) and S01E08 (one chance hit at another speed).
+    expect(classify(unclear(48.08), unclear(22), unclear(57.25)).state).toBe('mismatch');
+    expect(classify(unclear(49.12), res(57.19, 0.959), unclear(-12)).state).toBe('mismatch');
+    // Silence isn't a mismatch (The Snowman has no words), nor are two looks.
+    const quiet = { ...res(0, 1, false), reason: 'no_speech' as const };
+    expect(classify(quiet, quiet, quiet).state).toBe('unsure');
+    expect(classify(unclear(40), unclear(-3)).state).toBe('unsure');
+  });
+
   it('says which way it is out', () => {
     expect(describeDrift(-2.4, 1)).toBe('shows 2.4 s late');
     expect(describeDrift(1.5, 1)).toBe('shows 1.5 s early');
@@ -95,6 +112,18 @@ describe('subtitle check: Needs attention', () => {
     const after = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_drift');
     expect(after).toHaveLength(0);
     expect((await api('POST', `/api/admin/attention/subtitle-timing/${fileId}`, { subKey: 'file:night.fr.srt' })).statusCode).toBe(404);
+  });
+
+  it('lists a subtitle that lines up nowhere, until its timing is set', async () => {
+    env.ctx.db.update(subtitleChecks).set({ state: 'mismatch', offsetS: 0, speed: 1 }).where(eq(subtitleChecks.subKey, 'file:night.en.srt')).run();
+    env.ctx.db.delete(subtitleTiming).where(eq(subtitleTiming.subKey, 'file:night.en.srt')).run();
+    const list = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_mismatch');
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ path: srt('night.en.srt') });
+    expect(list[0]!.detail).toContain('another episode');
+    env.ctx.db.insert(subtitleTiming).values({ fileId, subKey: 'file:night.en.srt', offsetS: 3, speed: 1, source: 'manual' }).run();
+    expect((await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_mismatch')).toHaveLength(0);
+    env.ctx.db.delete(subtitleTiming).where(eq(subtitleTiming.subKey, 'file:night.en.srt')).run();
   });
 
   it('stays quiet when a download already set the same speed', async () => {

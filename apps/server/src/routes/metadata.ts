@@ -22,7 +22,7 @@ import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
 import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitleSync';
-import { applyDrift, describeDrift, driftedSubtitles } from '../services/subtitleCheck';
+import { applyDrift, describeDrift, driftedSubtitles, mismatchedSubtitles } from '../services/subtitleCheck';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
 import { requireViewer } from '../access/viewer';
@@ -432,6 +432,14 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
         path: d.path,
         fileId: d.fileId,
         subKey: d.subKey,
+      });
+    }
+    for (const m of mismatchedSubtitles(ctx)) {
+      rows.push({
+        itemId: m.itemId,
+        reason: 'subtitle_mismatch',
+        detail: 'This subtitle file doesn’t line up with the speech anywhere: it may be for another episode or another cut. Swap the file, or turn it on and set the timing by hand.',
+        path: m.path,
       });
     }
 

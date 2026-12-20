@@ -4,7 +4,9 @@
  * tell them apart, yet one is often for the deaf (sound described: "[door slams]") and one only
  * covers foreign-language lines (forced). Within one language, the file with far fewer lines than
  * the fullest is forced, and one with clearly more described sound than the rest is SDH. A file's
- * own name always wins; a language with a single file is left alone.
+ * own name wins, but for one case: a file named forced that holds the full set of lines while its
+ * sibling holds a fraction (every forced file in FTWD S07's RARBG release: 751 lines in
+ * `.forced.eng.srt`, 1 in `.eng.srt`). A language with a single file is left alone.
  */
 import fs from 'node:fs';
 import type { SidecarInfo } from './parser';
@@ -69,7 +71,12 @@ export function withContentFlags(subs: SidecarInfo[], read: (s: SidecarInfo) => 
     const most = Math.max(...seen.map((x) => x.c.cues));
     const full = seen.filter((x) => x.c.cues >= most * FORCED_SHARE);
     const least = Math.min(...full.map((x) => x.c.sound));
+    const hasSmall = seen.some((x) => x.c.cues < most * FORCED_SHARE);
     for (const { s, c } of seen) {
+      if (s.forced && c.cues === most && hasSmall) {
+        flags.set(s, { forced: false });
+        continue;
+      }
       if (s.forced || s.sdh) continue;
       if (c.cues < most * FORCED_SHARE) flags.set(s, { forced: true });
       else if (full.length >= 2 && c.sound >= SDH_MIN && c.sound >= 2 * least) flags.set(s, { sdh: true });
