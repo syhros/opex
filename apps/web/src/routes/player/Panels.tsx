@@ -360,7 +360,12 @@ export function TracksPopover({
                 <button key={t.streamId} type="button" role="radio" aria-checked={activeSubtitle === t.streamId} className={item(activeSubtitle === t.streamId)} onClick={() => onSubtitle(t.streamId)}>
                   <Check className={cn('size-4 shrink-0 text-accent-text', activeSubtitle !== t.streamId && 'invisible')} aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{t.label}</span>
-                  {t.isForced ? <span className="text-2xs text-fg-2">Forced</span> : t.isSdh ? <span className="text-2xs text-fg-2">SDH</span> : null}
+                  {/* Only when the name doesn't already say it ("English (SDH) · SRT"). */}
+                  {t.isForced && !/forced/i.test(t.label) ? (
+                    <span className="text-2xs text-fg-2">Forced</span>
+                  ) : t.isSdh && !/\bSDH\b/.test(t.label) ? (
+                    <span className="text-2xs text-fg-2">SDH</span>
+                  ) : null}
                 </button>
               ))}
             </div>
