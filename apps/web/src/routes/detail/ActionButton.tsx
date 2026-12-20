@@ -18,7 +18,7 @@ export const ActionButton = forwardRef<
       title={fullLabel}
       aria-pressed={pressed}
       className={cn(
-        'inline-flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 text-xs whitespace-nowrap font-medium text-fg-1 transition-colors hover:text-fg-0',
+        'inline-flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 text-xs whitespace-nowrap font-medium text-fg-1 transition-colors hover:text-fg-0',
         'sm:h-12 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-pill sm:border sm:border-line-2 sm:px-4 sm:text-sm sm:glass sm:hover:bg-bg-3',
         className,
       )}

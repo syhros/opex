@@ -135,7 +135,7 @@ export function SearchPage() {
           ) : null}
         </form>
 
-        <div className="no-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter results">
+        <div className="no-scrollbar fade-right -mx-4 mb-6 flex gap-2 overflow-x-auto px-4" role="group" aria-label="Filter results">
           {CHIPS.map((c) => (
             <Chip key={c.id} data-testid={`search-chip-${c.id}`} active={type === c.id} count={r && debounced ? c.count(r) : null} onClick={() => setType(c.id)}>
               {c.label}

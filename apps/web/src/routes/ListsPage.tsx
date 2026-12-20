@@ -96,7 +96,7 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="no-scrollbar -mx-4 flex shrink-0 basis-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 sm:mx-0 sm:shrink sm:flex-1 sm:basis-auto sm:px-0" role="group" aria-label="Filter watchlist">
+        <div className="no-scrollbar fade-right -mx-4 flex shrink-0 basis-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 sm:mx-0 sm:shrink sm:flex-1 sm:basis-auto sm:px-0" role="group" aria-label="Filter watchlist">
           {FILTERS.map((f) => (
             <Chip key={f.id} data-testid={`watchlist-filter-${f.id}`} active={filter === f.id} onClick={() => onChange({ filter: f.id === 'all' ? undefined : f.id })}>
               {f.label}

@@ -187,7 +187,7 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
                   <li key={l} className="flex flex-wrap items-baseline gap-x-2 text-sm">
                     <span className="w-28 shrink-0 font-medium text-fg-0">{languageName(l)}</span>
                     <span className={cov.get(l)!.episodes === total ? 'text-fg-1' : 'text-fg-2'}>{count(l)}</span>
-                    <span className="text-xs text-fg-3">{[...cov.get(l)!.formats].join(', ')}</span>
+                    <span className="text-xs text-fg-2">{[...cov.get(l)!.formats].join(', ')}</span>
                   </li>
                 ))}
                 {missingMine.map((l) => (

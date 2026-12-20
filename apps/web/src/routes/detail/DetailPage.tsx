@@ -318,10 +318,11 @@ function Detail({ item }: { item: ItemDetail }) {
         </div>
       </div>
 
-      {isShow && !remote ? <SeriesSubtitles showId={item.id} isAdmin={localAdmin} onDetails={() => setSubsOpen(true)} /> : null}
+      {/* Episodes first: above them, the subtitles card pushed every episode below the fold. */}
       {isShow ? (
         <EpisodeSection key={item.id} show={item} season={search.season ?? null} pathname={pathname} />
       ) : null}
+      {isShow && !remote ? <SeriesSubtitles showId={item.id} isAdmin={localAdmin} onDetails={() => setSubsOpen(true)} /> : null}
 
       {item.cast.length ? (
         <div className="mt-10">

@@ -186,6 +186,15 @@
     }
   }
 
+  /* A chip row that scrolls sideways on phones: fade its right edge so the cut-off chip
+     reads as "more this way". */
+  @media (max-width: 639px) {
+    .fade-right {
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    }
+  }
+
   .pt-safe {
     padding-top: var(--safe-top);
   }
