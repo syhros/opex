@@ -125,7 +125,8 @@ export function trackLabel(s: MediaStream): string {
     bits.push(lang);
     const ch = channelLabel(s.channels);
     bits.push([friendlyCodec(s.codec, s.profile), ch].filter(Boolean).join(' '));
-    if (s.title && !/^(stereo|surround|\d\.\d)$/i.test(s.title) && !bits.join(' ').includes(s.title)) bits.push(s.title);
+    const extra = audioTitleExtra(s.title, lang, s.language);
+    if (extra) bits.push(extra);
   } else {
     let l = lang;
     if (s.isForced) l += ' (Forced)';
@@ -143,13 +144,40 @@ export function trackLabel(s: MediaStream): string {
  * English SDH tracks ("SDH | Positional", "SDH | Tonemapped") don't look the same.
  */
 export function subtitleTitleExtra(title: string | null | undefined, lang: string): string | null {
-  if (!title) return null;
   const words = new Set(['sdh', 'cc', 'hi', 'forced', 'full', 'subtitles', 'subs', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', lang.toLowerCase()]);
-  const parts = title
+  return titleExtra(title, (w) => words.has(w));
+}
+
+const AUDIO_WORDS = new Set(
+  'ac3 ac-3 eac3 e-ac3 e-ac-3 dd dd+ ddp dolby digital plus truehd true-hd dts dts-hd dts-x hd ma hra es ex flac aac opus mp3 lpcm pcm audio stereo mono surround with @'.split(' '),
+);
+
+/**
+ * What an audio track's own title adds to "English · Dolby TrueHD 7.1": "Atmos", "Commentary",
+ * "Compatibility Track". Codec names, channel layouts, sample rates and bitrates, and the
+ * language (as a name or a code) are already said, so they go.
+ */
+export function audioTitleExtra(title: string | null | undefined, lang: string, code: string | null | undefined): string | null {
+  const own = new Set([lang.toLowerCase(), ...(code ? [code.toLowerCase()] : [])]);
+  return titleExtra(
+    title,
+    (w) =>
+      AUDIO_WORDS.has(w) ||
+      own.has(w) ||
+      // 5.1, 7.1-EX, DD+5.1, DDP5.1, 48, 640kbps, 24-bit (but not a year like 2015)
+      /^(dd\+?|ddp|dts|ac-?3|e-?ac-?3)?\d\.\d(-ex)?$/.test(w) ||
+      /^\d+(khz|kbps|kbs|k|-bit|bit)?$/.test(w) && !/^(19|20)\d\d$/.test(w) ||
+      /^(khz|kbps|kbs|-bit|bit)$/.test(w),
+  );
+}
+
+/** A title's parts ("SDH | Positional", "Dolby TrueHD / 7.1 / 48 kHz") without the words `drop` says are already shown. */
+function titleExtra(title: string | null | undefined, drop: (lowerWord: string) => boolean): string | null {
+  if (!title) return null;
+  const rest = title
     .split(/\s*[|/,;()[\]]\s*|\s+-\s+/)
-    .map((p) => p.trim())
-    .filter((p) => p && !p.split(/\s+/).every((w) => words.has(w.toLowerCase())));
-  const rest = parts.map((p) => p.split(/\s+/).filter((w) => !words.has(w.toLowerCase())).join(' ')).filter(Boolean);
+    .map((p) => p.trim().split(/\s+/).filter((w) => w && !drop(w.toLowerCase())).join(' '))
+    .filter(Boolean);
   const out = rest.join(', ');
   return out && out.length <= 40 ? out : null;
 }
