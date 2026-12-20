@@ -33,11 +33,14 @@ export function useStyledSubtitles(
     if (instanceRef.current) instanceRef.current.timeOffset = -offsetS;
   }, [offsetS]);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
+  // The stream JASSUB has loaded and is drawing. Until then the plain track stays on: an embedded
+  // script is copied out of the whole file first, which takes half a minute on a big film.
+  const [drawing, setDrawing] = useState<number | null>(null);
   const supported = useRef<boolean | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const isStyled = useCallback(
+  const wantsStyled = useCallback(
     (streamId: number | null) => {
       if (streamId == null || !enabled || !session || failed.has(streamId)) return false;
       supported.current ??= styledSubtitlesSupported();
@@ -45,6 +48,7 @@ export function useStyledSubtitles(
     },
     [enabled, session, failed],
   );
+  const isStyled = useCallback((streamId: number | null) => streamId != null && streamId === drawing && wantsStyled(streamId), [drawing, wantsStyled]);
 
   // Re-apply native track visibility whenever the styled decision changes.
   useEffect(() => {
@@ -54,7 +58,7 @@ export function useStyledSubtitles(
   useEffect(() => {
     const video = videoRef.current;
     const sub = session?.subtitles.find((s) => s.streamId === activeSubtitle);
-    if (!video || !session || !sub?.assUrl || !isStyled(sub.streamId)) return;
+    if (!video || !session || !sub?.assUrl || !wantsStyled(sub.streamId)) return;
     let cancelled = false;
     let instance: { destroy(): Promise<void>; ready: Promise<void>; timeOffset: number } | null = null;
     const abs = (u: string) => new URL(u, window.location.origin).href;
@@ -64,6 +68,7 @@ export function useStyledSubtitles(
       instance = new JASSUB({ video, subUrl: abs(sub.assUrl!), fonts: fonts.map(abs), timeOffset: -offsetRef.current });
       instanceRef.current = instance;
       await instance.ready;
+      if (!cancelled) setDrawing(sub.streamId);
     })().catch((err: unknown) => {
       if (cancelled) return;
       console.warn('Styled subtitles failed, using plain text', err);
@@ -71,10 +76,11 @@ export function useStyledSubtitles(
     });
     return () => {
       cancelled = true;
+      setDrawing(null);
       if (instanceRef.current === instance) instanceRef.current = null;
       void instance?.destroy().catch(() => undefined);
     };
-  }, [videoRef, session, activeSubtitle, isStyled]);
+  }, [videoRef, session, activeSubtitle, wantsStyled]);
 
   return { isStyled };
 }
