@@ -37,7 +37,7 @@ export interface EnqueueOptions {
 }
 
 /** Background jobs that read whole media files: held back while someone is watching. */
-export const DISK_HEAVY_JOBS = ['trickplay', 'intro'] as const;
+export const DISK_HEAVY_JOBS = ['trickplay', 'intro', 'file-check'] as const;
 
 const iso = (d = new Date()) => d.toISOString();
 

@@ -22,6 +22,7 @@ import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
 import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitleSync';
+import { damagedFiles, recheckFile } from '../services/fileCheck';
 import { applyDrift, coverageOf, describeDrift, driftedSubtitles, mismatchedSubtitles, partialSubtitles } from '../services/subtitleCheck';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
@@ -407,6 +408,8 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       .limit(500)
       .all();
     for (const f of short) rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: describeIncomplete(f), path: f.path, fileId: f.id });
+    // Found by the opt-in Check files scan.
+    for (const f of damagedFiles(ctx)) rows.push({ itemId: f.itemId, reason: 'damaged_file', detail: f.detail, path: f.path, fileId: f.fileId });
 
     const low = ctx.db
       .select()
@@ -542,6 +545,13 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   app.post('/admin/attention/reprobe/:id', admin, async (req) => {
     const { id } = idParam.parse(req.params);
     if (!ctx.library.reprobe(id)) throw new HttpError(404, 'not_found', 'No such file');
+    return { ok: true };
+  });
+
+  /** Look at a file again (a "Looks damaged" row's Check again, after replacing it, say). */
+  app.post('/admin/attention/file-check/:id', admin, async (req) => {
+    const { id } = idParam.parse(req.params);
+    if (!recheckFile(ctx, id)) throw new HttpError(404, 'not_found', 'This file hasn’t been checked');
     return { ok: true };
   });
 

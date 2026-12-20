@@ -127,6 +127,7 @@ export const SETTINGS_INDEX: { section: SectionId; title: string; terms?: string
   { section: 'transcoding', title: 'Find TV intros', terms: 'skip intro' },
   { section: 'transcoding', title: 'Find intros and credits by', terms: 'sound audio picture video fingerprint' },
   { section: 'transcoding', title: 'Check subtitle timing', terms: 'subtitles out of sync drift delay' },
+  { section: 'transcoding', title: 'Check files', terms: 'damaged corrupt broken files black zero holes integrity' },
   { section: 'intros', title: 'Intros & credits', terms: 'skip intro credits opening title sequence theme' },
   { section: 'transcoding', title: 'Background jobs at once', terms: 'concurrency' },
   { section: 'opensubtitles', title: 'API key', terms: 'opensubtitles account' },

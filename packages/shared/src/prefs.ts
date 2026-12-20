@@ -153,6 +153,8 @@ export const serverSettingsSchema = z.object({
   introPicture: z.boolean().default(true),
   /** Check subtitle files against the speech in the background; Needs attention lists the ones out of time. */
   subtitleCheck: z.boolean().default(true),
+  /** Look for damaged video files (blank stretches, black or undecodable pictures) in the background. Off unless turned on. */
+  fileCheck: z.boolean().default(false),
   /** OpenSubtitles: languages to download (ISO 639-1, comma-separated, e.g. "en" or "en,fr"). */
   subtitleLanguages: z
     .string()

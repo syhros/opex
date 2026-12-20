@@ -17,6 +17,7 @@ import { probeFile } from './probe';
 import { scanLibrary } from './scanner';
 import { detectSeasonIntros, seasonsNeedingIntro } from './intro';
 import { queueSubtitleCheck } from '../services/subtitleCheck';
+import { queueFileCheck } from '../services/fileCheck';
 import { generateTrickplay } from './trickplay';
 import { detectCredits, filesNeedingCredits } from './credits';
 
@@ -72,6 +73,7 @@ export class LibraryService {
     if (this.ctx.settings.get().introDetection) this.queueIntroBacklog();
     this.queueCreditsBacklog();
     queueSubtitleCheck(this.ctx, 120_000);
+    queueFileCheck(this.ctx, 10 * 60_000);
     this.ctx.jobs.enqueue('collections', {}, { dedupeKey: 'collections', priority: -7, delayMs: 60_000 });
   }
 
@@ -452,6 +454,7 @@ export class LibraryService {
     if (this.ctx.settings.get().trickplay) this.queueMissingTrickplay();
     if (this.ctx.settings.get().introDetection) this.queueIntroBacklog();
     queueSubtitleCheck(this.ctx);
+    queueFileCheck(this.ctx);
   }
 
   // ── Subtitles (OpenSubtitles) ──────────────────────────────────────────
@@ -633,6 +636,7 @@ export class LibraryService {
         this.ctx.jobs.prune();
         // New subtitle files from the scan get checked once it has settled.
         queueSubtitleCheck(this.ctx, 30 * 60_000);
+        queueFileCheck(this.ctx, 60 * 60_000);
       } catch (err) {
         this.ctx.log.warn({ err: (err as Error).message }, 'nightly scan failed');
       }

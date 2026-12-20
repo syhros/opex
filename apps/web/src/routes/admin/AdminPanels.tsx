@@ -49,6 +49,7 @@ import {
   useLogs,
   useApplySubtitleFix,
   useReprobe,
+  useRecheckFile,
   useScanLibrary,
   useScans,
   useUpdateLibrary,
@@ -572,6 +573,7 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   unmatched: 'Unmatched',
   missing_file: 'Missing file',
   probe_failed: 'Couldn’t read file',
+  damaged_file: 'Looks damaged',
   low_confidence: 'Low-confidence match',
   unparsed: 'Name not recognised',
   subtitle_drift: 'Subtitles out of time',
@@ -580,7 +582,7 @@ const REASONS: Record<AttentionItem['reason'], string> = {
 };
 
 /** Red for a file that can't be played; amber for everything that's advice (a match to check, subtitles). */
-const SEVERE = new Set<AttentionItem['reason']>(['missing_file', 'probe_failed']);
+const SEVERE = new Set<AttentionItem['reason']>(['missing_file', 'probe_failed', 'damaged_file']);
 const reasonColour = (r: AttentionItem['reason']) => (SEVERE.has(r) ? 'text-danger' : 'text-warning');
 
 const fileName = (p: string | null) => (p ? (p.split(/[\\/]/).pop() ?? p) : 'Unknown file');
@@ -694,6 +696,7 @@ function OpenAttention({ onShowIgnored }: { onShowIgnored: () => void }) {
   const dismissal = useAttentionDismissal();
   const check = useAttentionRefresh();
   const reprobe = useReprobe();
+  const recheck = useRecheckFile();
   const applyFix = useApplySubtitleFix();
   const notes = (
     <>
@@ -785,6 +788,20 @@ function OpenAttention({ onShowIgnored }: { onShowIgnored: () => void }) {
                     }
                   >
                     Try again
+                  </Button>
+                ) : null}
+                {a.reason === 'damaged_file' && a.fileId ? (
+                  <Button
+                    size="sm"
+                    loading={recheck.isPending && recheck.variables === a.fileId}
+                    onClick={() =>
+                      recheck.mutate(a.fileId!, {
+                        onSuccess: () => toast({ title: 'Checking the file again', description: 'It drops off the list if it’s fine now.' }),
+                        onError: (e) => toast({ title: 'That didn’t work', description: errorMessage(e), variant: 'error' }),
+                      })
+                    }
+                  >
+                    Check again
                   </Button>
                 ) : null}
                 {a.reason === 'subtitle_drift' && a.fileId && a.subKey ? (

@@ -53,6 +53,15 @@ export function useReprobe() {
   });
 }
 
+/** Look at a file again (a "Looks damaged" row, once it's been replaced, say). */
+export function useRecheckFile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (fileId: number) => api.post<{ ok: true }>(`/api/admin/attention/file-check/${fileId}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.attention }),
+  });
+}
+
 /** A "Subtitles out of time" row's Apply: store the timing the check found. */
 export function useApplySubtitleFix() {
   const qc = useQueryClient();

@@ -633,6 +633,25 @@ export const subtitleChecks = sqliteTable(
   (t) => [primaryKey({ columns: [t.fileId, t.subKey] })],
 );
 
+/**
+ * The opt-in "Check files" scan (D15): whether a video file looks damaged. Kept per file with the
+ * size it had, so a file that's replaced is looked at again; files without a row are still to do.
+ */
+export const fileChecks = sqliteTable('file_checks', {
+  fileId: integer('file_id')
+    .primaryKey()
+    .references(() => mediaFiles.id, { onDelete: 'cascade' }),
+  /** ok; holes: stretches of zero bytes; unreadable: won't open; black / undecodable: what the sampled frames showed. */
+  state: text('state', { enum: ['ok', 'holes', 'unreadable', 'black', 'undecodable'] }).notNull(),
+  /** Plain words for Needs attention. */
+  detail: text('detail'),
+  /** The file's size when it was checked. */
+  size: integer('size').notNull(),
+  checkedAt: text('checked_at')
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});
+
 export type ShareInvite = typeof shareInvites.$inferSelect;
 export type FederationLink = typeof federationLinks.$inferSelect;
 export type RemoteServer = typeof remoteServers.$inferSelect;

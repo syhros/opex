@@ -224,6 +224,12 @@ function Transcoding({ d }: { d: ServerDraft }) {
           <Switch label="Check subtitle timing" checked={s.subtitleCheck} onCheckedChange={(v) => set('subtitleCheck', v)} />
         </SettingRow>
         <SettingRow
+          title="Check files"
+          description="Looks for damaged video files: blank stretches from a download that didn’t finish, and pictures that are black or won’t decode (one checked a minute). Slow and gentle: a few files at a time, paused while anyone watches. What it finds shows in Needs attention."
+        >
+          <Switch label="Check files" checked={s.fileCheck} onCheckedChange={(v) => set('fileCheck', v)} />
+        </SettingRow>
+        <SettingRow
           title="Background jobs at once"
           htmlFor="st-bj"
           description="Thumbnails, intros and credits each read whole files. More at once finishes sooner when your media is on several drives or an SSD; one drive gets busier."

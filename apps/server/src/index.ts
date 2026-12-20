@@ -17,6 +17,7 @@ import { PlaybackManager } from './playback/manager';
 import { EventBus } from './services/events';
 import { DISK_HEAVY_JOBS, JobQueue } from './services/jobs';
 import { registerSubtitleCheck } from './services/subtitleCheck';
+import { registerFileCheck } from './services/fileCheck';
 import { registerSubtitleSync } from './services/seriesSubtitleSync';
 import { PartyService } from './services/party';
 import { SettingsService } from './services/settings';
@@ -64,6 +65,7 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   partial.offline = new OfflineService(partial);
   registerSubtitleSync(partial);
   registerSubtitleCheck(partial);
+  registerFileCheck(partial);
   return partial;
 }
 
