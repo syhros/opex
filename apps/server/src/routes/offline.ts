@@ -47,7 +47,7 @@ export async function offlineRoutes(app: FastifyInstance, ctx: Ctx): Promise<voi
 
   app.get('/offline/:key/subs/:streamId.vtt', async (req, reply) => {
     const { key, streamId } = subParams.parse(req.params);
-    const p = await ctx.offline.subtitleFor(requireUser(req), key, streamId);
-    return reply.header('Content-Type', 'text/vtt; charset=utf-8').header('Cache-Control', 'private, no-store').send(fs.createReadStream(p));
+    const vtt = await ctx.offline.subtitleFor(requireUser(req), key, streamId);
+    return reply.header('Content-Type', 'text/vtt; charset=utf-8').header('Cache-Control', 'private, no-store').send(vtt);
   });
 }

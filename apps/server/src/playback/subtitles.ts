@@ -178,6 +178,33 @@ export function sliceVtt(vtt: string, from: number, to: number, offset = 0): str
   return `WEBVTT\n\n${kept.join('\n\n')}${kept.length ? '\n' : ''}`;
 }
 
+/**
+ * A WebVTT document with every cue moved to `original × speed + offset` (the stored timing, for a
+ * copy that plays where the player can't apply it, such as an offline download). Cues that end
+ * before 0 are dropped; one that straddles 0 starts at 0.
+ */
+export function retimeVtt(vtt: string, offsetS: number, speed = 1): string {
+  if (!offsetS && speed === 1) return vtt;
+  const text = vtt.charCodeAt(0) === 0xfeff ? vtt.slice(1) : vtt;
+  const blocks = text.replace(/\r\n?/g, '\n').split(/\n{2,}/);
+  const out: string[] = [];
+  for (const block of blocks) {
+    const lines = block.split('\n');
+    const i = lines.findIndex((l) => TIME_RE.test(l));
+    const m = i < 0 ? null : TIMING_LINE_RE.exec(lines[i]!);
+    if (!m) {
+      out.push(block.trim()); // header, NOTE, STYLE
+      continue;
+    }
+    const end = vttSeconds(m[2]!) * speed + offsetS;
+    if (end <= 0) continue;
+    const start = Math.max(0, vttSeconds(m[1]!) * speed + offsetS);
+    lines[i] = `${vttTime(start)} --> ${vttTime(end)}${m[3] ?? ''}`;
+    out.push(lines.join('\n').trim());
+  }
+  return `${out.filter(Boolean).join('\n\n')}\n`;
+}
+
 function chunkPath(ctx: Ctx, stream: MediaStream, n: number): string {
   return path.join(cacheDir(ctx, stream.fileId), `${stream.id}.chunks`, `${n}.vtt`);
 }

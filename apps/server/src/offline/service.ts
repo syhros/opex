@@ -30,7 +30,8 @@ import type { Ctx } from '../context';
 import { items, mediaStreams, type MediaFile, type MediaStream } from '../db/schema';
 import { streamToProbed, trackLabel } from '../playback/manager';
 import { buildHlsCommand } from '../playback/ffmpeg';
-import { ensureVtt } from '../playback/subtitles';
+import { ensureVtt, retimeVtt } from '../playback/subtitles';
+import { timingsFor } from '../services/subtitleTiming';
 import { prefsForItem } from '../services/prefs';
 import { cacheRoot } from '../services/storage';
 import { startMediaTool } from '../playback/mediaTool';
@@ -167,18 +168,32 @@ export class OfflineService {
     return p;
   }
 
+  /**
+   * A subtitle as WebVTT, with the timing stored for it (set by hand, by auto sync, or applied from
+   * Needs attention) built in: the offline player plays the file as it is.
+   */
   async subtitleFor(user: AuthUser, key: string, streamId: number): Promise<string> {
     const job = this.jobFor(user, key);
     const stream = job.subtitles.find((s) => s.id === streamId);
     if (!stream) throw new HttpError(404, 'not_found', 'Subtitle not found');
-    return ensureVtt(this.ctx, stream);
+    const vtt = fs.readFileSync(await ensureVtt(this.ctx, stream), 'utf8');
+    const t = timingsFor(this.ctx, job.file.id, [stream])[stream.id];
+    return t ? retimeVtt(vtt, t.offsetS, t.speed) : vtt;
   }
 
-  /** Stop making a copy nobody wants any more. */
+  /**
+   * This person is done with the copy: they have it, or don't want it any more. Once nobody who
+   * asked for it still wants it, one being made stops, and a finished one goes within the hour
+   * instead of after three days (a fetch still going keeps it, as every fetch does).
+   */
   cancel(user: AuthUser, key: string): void {
     const job = this.jobFor(user, key);
     job.users.delete(user.id);
-    if (job.users.size > 0 || job.state === 'ready') return;
+    if (job.users.size > 0) return;
+    if (job.state === 'ready') {
+      if (job.decision.mode !== 'direct') this.expireSoon(this.outPath(key));
+      return;
+    }
     this.queue = this.queue.filter((k) => k !== key);
     job.proc?.kill('SIGKILL');
     this.jobs.delete(key);
@@ -328,6 +343,16 @@ export class OfflineService {
     }
     job.state = 'ready';
     job.progress = 1;
+  }
+
+  /** Let the hourly sweep take a copy within the hour. */
+  private expireSoon(p: string, now = Date.now()): void {
+    const t = new Date(now - KEEP_MS + 60 * 60 * 1000 - 1000);
+    try {
+      fs.utimesSync(p, t, t);
+    } catch {
+      /* gone */
+    }
   }
 
   private touch(p: string): void {

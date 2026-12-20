@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { like } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OfflineJob, ProbedFile, ProbedStream } from '@opex/shared';
 import { loadConfig } from '../src/config';
 import { hashPassword } from '../src/auth/auth';
-import { mediaFiles, users } from '../src/db/schema';
+import { mediaFiles, mediaStreams, users } from '../src/db/schema';
+import { setTiming } from '../src/services/subtitleTiming';
+import { retimeVtt } from '../src/playback/subtitles';
 import { planCopy } from '../src/offline/service';
 import { startFakeTmdb, type FakeTmdb } from './fake-tmdb';
 import { createTestEnv, type TestEnv } from './helpers';
@@ -26,6 +28,24 @@ function file(streams: Partial<ProbedStream>[], container = 'mkv', bitrate = 3_0
     streams: streams.map((s, i) => ({ id: i + 1, index: i, external: false, isDefault: i < 2, isForced: false, isSdh: false, ...s }) as ProbedStream),
   };
 }
+
+describe('retimeVtt', () => {
+  const vtt = 'WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\nOne\n\n00:01:00.000 --> 00:01:02.500 align:start\nTwo\n';
+  it('moves every cue to original × speed + offset, keeping cue settings', () => {
+    const out = retimeVtt(vtt, 2, 1);
+    expect(out).toContain('00:00:03.000 --> 00:00:05.000\nOne');
+    expect(out).toContain('00:01:02.000 --> 00:01:04.500 align:start');
+    const slow = retimeVtt(vtt, 0, 25 / 23.976);
+    expect(slow).toContain('00:01:02.563 --> ');
+  });
+  it('drops cues pushed before the start, and clamps one that straddles it', () => {
+    const out = retimeVtt(vtt, -2, 1);
+    expect(out).toContain('00:00:00.000 --> 00:00:01.000\nOne');
+    expect(retimeVtt(vtt, -5, 1)).not.toContain('One');
+    expect(retimeVtt(vtt, 0, 1)).toBe(vtt);
+    expect(out.startsWith('WEBVTT')).toBe(true);
+  });
+});
 
 describe('planCopy', () => {
   it('repackages H.264 and AAC that already fit the quality', () => {
@@ -171,6 +191,38 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
     // Asking again finds the same copy.
     const again = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId, quality: 'standard' } });
     expect(again.json<OfflineJob>()).toMatchObject({ key: job.key, state: 'ready' });
+  }, 90_000);
+
+  it('builds the subtitle timing set for the file into the offline subtitles', async () => {
+    const res = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId, quality: 'standard' } });
+    const job = await waitReady(res.json<OfflineJob>().key);
+    const sub = env.ctx.db.select().from(mediaStreams).where(eq(mediaStreams.id, job.subtitles[0]!.streamId)).get()!;
+    const fetchVtt = async () => (await env.app.inject({ method: 'GET', url: job.subtitles[0]!.url, headers: { cookie: env.cookie } })).body;
+    const firstStart = (v: string) => {
+      // hh:mm:ss.mmm or mm:ss.mmm
+      const t = /((?:\d+:)?\d{1,2}:\d{2}\.\d{3}) -->/.exec(v)![1]!;
+      return t.split(':').reduce((s, p) => s * 60 + Number(p), 0);
+    };
+    const plain = firstStart(await fetchVtt());
+    setTiming(env.ctx, sub.fileId, sub, { offsetS: 1.5, speed: 1, source: 'manual' });
+    const timed = await fetchVtt();
+    expect(firstStart(timed)).toBeCloseTo(plain + 1.5, 3);
+    expect(timed).toContain('Hello offline');
+    setTiming(env.ctx, sub.fileId, sub, { offsetS: 0, speed: 1, source: 'manual' });
+    expect(firstStart(await fetchVtt())).toBeCloseTo(plain, 3);
+  }, 90_000);
+
+  it('a finished copy the phone has goes within the hour, not after three days', async () => {
+    const res = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId: convertId, quality: 'standard' } });
+    const job = await waitReady(res.json<OfflineJob>().key);
+    expect(job.state, job.error ?? '').toBe('ready');
+    const file = path.join(env.ctx.offline.dir(), `${job.key}.mp4`);
+    const done = await env.app.inject({ method: 'DELETE', url: `/api/offline/${job.key}`, headers: { cookie: env.cookie } });
+    expect(done.statusCode).toBe(204);
+    env.ctx.offline.sweep(Date.now() + 30 * 60 * 1000);
+    expect(fs.existsSync(file)).toBe(true);
+    env.ctx.offline.sweep(Date.now() + 61 * 60 * 1000);
+    expect(fs.existsSync(file)).toBe(false);
   }, 90_000);
 
   it('converts video and audio phones can’t play into H.264 and AAC', async () => {
