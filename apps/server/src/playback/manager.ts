@@ -49,7 +49,7 @@ import { prefsForItem } from '../services/prefs';
 import { resumePositionFor } from '../services/watch';
 import { DISK_HEAVY_JOBS } from '../services/jobs';
 import { buildHlsCommand, runSeekS } from './ffmpeg';
-import { sliceVtt } from './subtitles';
+import { sliceVtt, utf8Sidecar } from './subtitles';
 import { extractKeyframes } from './keyframes';
 import { Transcoder } from './transcoder';
 import { playlistResumePosition } from '../services/playlists';
@@ -441,7 +441,7 @@ export class PlaybackManager {
           forceCpu,
           preset: settings.encoderPreset,
           toneMap: settings.toneMapping,
-          burn: burnStream ? (burnStream.externalPath ? { path: burnStream.externalPath } : { index: burnStream.idx }) : null,
+          burn: burnStream ? (burnStream.externalPath ? { path: utf8Sidecar(this.ctx, burnStream) } : { index: burnStream.idx }) : null,
           textSubtitles,
         }).argv();
       },

@@ -152,3 +152,23 @@ describe.skipIf(!hasFfmpeg)('a subtitle file in a Windows code page (ffmpeg)', (
     expect(fs.readFileSync(srt).equals(bytes)).toBe(true);
   });
 });
+
+describe.skipIf(!hasFfmpeg)('a subtitle file replaced since it was converted (ffmpeg)', () => {
+  let env: TestEnv;
+  afterAll(() => env?.close());
+
+  it('is converted again', async () => {
+    env = await createTestEnv();
+    const srt = path.join(env.dir, 'film.en.srt');
+    const write = (line: string) => fs.writeFileSync(srt, ['1', '00:00:01,000 --> 00:00:02,000', line, ''].join('\n'));
+    write('first version');
+    const lib = env.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [env.dir] }).returning().get();
+    const file = env.ctx.db.insert(mediaFiles).values({ libraryId: lib.id, path: path.join(env.dir, 'film.mkv'), size: 1, mtime: 1, probeState: 'done', duration: 60 }).returning().get();
+    const st = env.ctx.db.insert(mediaStreams).values({ fileId: file.id, idx: -1, type: 'subtitle', codec: 'subrip', language: 'eng', externalPath: srt }).returning().get();
+    expect(await ensureVttChunk(env.ctx, st, 0, 60)).toContain('first version');
+    write('a better one');
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(srt, later, later);
+    expect(await ensureVttChunk(env.ctx, st, 0, 60)).toContain('a better one');
+  });
+});

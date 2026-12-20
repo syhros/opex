@@ -23,12 +23,21 @@ export function vttPath(ctx: Ctx, fileId: number, streamId: number): string {
   return path.join(cacheDir(ctx, fileId), `${streamId}.vtt`);
 }
 
+function olderThan(a: string, b: string): boolean {
+  try {
+    return fs.statSync(a).mtimeMs < fs.statSync(b).mtimeMs;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A subtitle file next to the video, as UTF-8: the file itself when it already is, else a copy
  * decoded from its code page (ffmpeg and the ASS renderer drop lines that aren't UTF-8).
  */
 export function utf8Sidecar(ctx: Ctx, stream: MediaStream): string {
   const src = stream.externalPath!;
+  if (!isTextSubtitle(stream.codec)) return src;
   const buf = fs.readFileSync(src);
   const charset = subtitleCharset(buf, stream.language);
   if (!charset) return src;
@@ -51,8 +60,10 @@ async function runFfmpeg(ctx: Ctx, argv: string[], timeoutMs: number): Promise<v
 /** Ensure a WebVTT file exists for a text subtitle stream; returns its path. */
 export async function ensureVtt(ctx: Ctx, stream: MediaStream): Promise<string> {
   if (!isTextSubtitle(stream.codec)) throw new Error(`not a text subtitle: ${stream.codec}`);
-  const out = vttPath(ctx, stream.fileId, stream.id);
-  if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
+  // A file next to the video gets its own name: converted ones made before code pages were read
+  // lost lines, and are made again. So is one older than its subtitle file (replaced since).
+  const out = stream.externalPath ? path.join(cacheDir(ctx, stream.fileId), `${stream.id}.sidecar.vtt`) : vttPath(ctx, stream.fileId, stream.id);
+  if (fs.existsSync(out) && fs.statSync(out).size > 0 && !(stream.externalPath && olderThan(out, stream.externalPath))) return out;
   const file = ctx.db.select().from(mediaFiles).where(eq(mediaFiles.id, stream.fileId)).get();
   if (!file) throw new Error('file not found');
   fs.mkdirSync(cacheDir(ctx, stream.fileId), { recursive: true });
