@@ -82,6 +82,19 @@ describe.skipIf(!hasFfmpeg)('playback sessions: transcode slots', () => {
     expect(c.statusCode).toBe(503);
     expect(c.json().error).toBe('transcode_limit');
   });
+
+  it('a player that went away without stopping frees its slot after two minutes', async () => {
+    const [s] = [...(env.ctx.playback as unknown as { sessions: Map<string, { lastActivity: number; transcoder?: { stopProcess(): void; lastRequestAt: number } }> }).sessions.values()];
+    s!.transcoder?.stopProcess();
+    // Still pinging (paused, or a slow network): it keeps its slot.
+    expect(env.ctx.playback.activeTranscodes(undefined, Date.now() + 60_000)).toBe(1);
+    // Two minutes of silence: the tab is gone.
+    s!.lastActivity -= 3 * 60_000;
+    if (s!.transcoder) s!.transcoder.lastRequestAt -= 3 * 60_000;
+    expect(env.ctx.playback.activeTranscodes()).toBe(0);
+    const d = await create('laptop');
+    expect(d.statusCode, d.body).toBe(200);
+  });
 });
 
 describe('playback sessions: files must be inside their library', () => {

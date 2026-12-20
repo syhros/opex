@@ -83,6 +83,12 @@ export interface Session {
 
 const IDLE_KILL_MS = 60_000;
 const SESSION_TTL_MS = 30 * 60_000;
+/**
+ * A transcode holds its slot while its player is still there: an open player pings every 30 s,
+ * paused or not. A tab closed without saying so stops pinging, and after this its slot is free
+ * again (the session itself stays for SESSION_TTL_MS, so a phone that wakes up can carry on).
+ */
+const SLOT_HOLD_MS = 2 * 60_000;
 
 export function streamToProbed(s: MediaStream): ProbedStream {
   return {
@@ -216,10 +222,14 @@ export class PlaybackManager {
     return n;
   }
 
-  activeTranscodes(excluding?: string | ((s: Session) => boolean)): number {
+  activeTranscodes(excluding?: string | ((s: Session) => boolean), now = Date.now()): number {
     const skip = typeof excluding === 'function' ? excluding : (s: Session) => s.id === excluding;
     let n = 0;
-    for (const s of this.sessions.values()) if (!skip(s) && s.decision.mode === 'transcode') n++;
+    for (const s of this.sessions.values()) {
+      if (skip(s) || s.decision.mode !== 'transcode') continue;
+      const heardFrom = Math.max(s.lastActivity, s.transcoder?.lastRequestAt ?? 0);
+      if (s.transcoder?.running || now - heardFrom < SLOT_HOLD_MS) n++;
+    }
     return n;
   }
 
