@@ -60,8 +60,18 @@ interface Run {
 
 const EPS = 0.08;
 
+/** ffmpeg ran from this point and produced nothing: the file can't be read there (damaged, or a download with holes). */
+export class UnreadableError extends Error {
+  constructor() {
+    super('The file can’t be read from this point. It may be damaged, or not fully downloaded.');
+    this.name = 'UnreadableError';
+  }
+}
+
 export class Transcoder {
   private produced = new Set<number>();
+  /** Segments a finished run started at without producing anything: asking again won't help. */
+  private unreadable = new Set<number>();
   /** Every ffmpeg run and how far it got, oldest first. */
   readonly runs: { startSeg: number; lastSeg: number }[] = [];
   private waiters = new Map<number, Waiter[]>();
@@ -116,6 +126,7 @@ export class Transcoder {
     if (n < 0 || n >= this.o.plan.starts.length) throw new Error(`segment ${n} out of range`);
     this.lastRequestAt = Date.now();
     this.lastRequested = n;
+    if (!this.produced.has(n) && this.unreadable.has(n)) throw new UnreadableError();
     if (this.produced.has(n)) {
       this.maybeResume();
       // Pre-start production of what comes next if the encoder isn't running.
@@ -312,11 +323,14 @@ export class Transcoder {
     if (this.run === run) this.run = null;
     if (run.killed) return;
     const log = this.o.log;
+    // A clean exit with nothing written: ffmpeg found no frames from here to the end.
+    if (code === 0 && !run.gotFragment) this.unreadable.add(run.startSeg);
     if (code === 0) {
       // End of media: flush the final segment.
       this.finalize(run);
-      log.info({ startSeg: run.startSeg, lastSeg: run.cur }, 'ffmpeg finished');
-      void this.writing.then(() => this.failOrphans(run.cur));
+      log.info({ startSeg: run.startSeg, lastSeg: run.cur, wroteNothing: !run.gotFragment }, 'ffmpeg finished');
+      // Nothing written means no segment of this run is coming: answer its waiters now, not at the timeout.
+      void this.writing.then(() => this.failOrphans(run.gotFragment ? run.cur : -1));
       return;
     }
     const tail = run.stderrTail.split('\n').filter((l) => l && !/^(frame|fps|stream_|bitrate|total_size|out_time|dup_frames|drop_frames|speed|progress)=/.test(l)).slice(-20).join('\n');
@@ -339,7 +353,8 @@ export class Transcoder {
     for (const [n, list] of this.waiters) {
       if (this.produced.has(n)) continue;
       if (lastProduced >= 0 && n <= lastProduced) continue;
-      for (const w of list) this.failWaiter(w, new Error(this.lastError ?? 'transcode ended before segment was produced'));
+      const err = this.unreadable.has(n) ? new UnreadableError() : new Error(this.lastError ?? 'transcode ended before segment was produced');
+      for (const w of list) this.failWaiter(w, err);
       this.waiters.delete(n);
     }
     if (!this.initReady) {

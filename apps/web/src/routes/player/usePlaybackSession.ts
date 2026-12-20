@@ -218,6 +218,14 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
       });
       hls.on(HlsCtor.Events.SUBTITLE_TRACKS_UPDATED, () => applySubtitle(activeSubRef.current));
       hls.on(HlsCtor.Events.ERROR, (_e, data) => {
+        // The server found nothing it can read from here (a damaged file, or one still downloading).
+        // hls.js would keep asking (it has no other quality to switch to), so stop and say so now.
+        if (data.response?.code === 422) {
+          hls.stopLoad();
+          setError('opex can’t read the file from this point. It may be damaged, or not fully downloaded. Try playing from earlier or later.');
+          setStatus('error');
+          return;
+        }
         if (!data.fatal) return;
         if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR && !recoveredRef.current) {
           recoveredRef.current = true;
@@ -324,7 +332,15 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
     return () => clearInterval(t);
   }, [session, videoRef]);
 
-  const currentTime = () => videoRef.current?.currentTime ?? sessionRef.current?.startS ?? 0;
+  const currentTime = () => {
+    const v = videoRef.current;
+    const s = sessionRef.current;
+    if (!v) return s?.startS ?? 0;
+    // Nothing has played from this stream yet (still loading, or it couldn't load): the video
+    // still says 0, so a new audio track or quality keeps the start it was opened at.
+    if (!nativeRef.current && s && v.played.length === 0 && v.currentTime === 0) return s.startS;
+    return v.currentTime;
+  };
 
   const replace = useCallback(
     (patch: Partial<SessionChoice>) => {

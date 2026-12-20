@@ -14,6 +14,7 @@ import { streamToProbed, type Session } from '../playback/manager';
 import { syncSubtitle } from '../playback/subsync';
 import { setTiming } from '../services/subtitleTiming';
 import { ensureAss, ensureFonts, ensureVtt, ensureVttChunk, fontsDir, hasFullVtt, SUB_CHUNK_S, subtitlePlaylist, withTimestampMap } from '../playback/subtitles';
+import { UnreadableError } from '../playback/transcoder';
 
 const sidParams = z.object({ sid: z.string().regex(/^[a-f0-9]{32}$/) });
 const segParams = sidParams.extend({ n: z.coerce.number().int().min(0) });
@@ -168,6 +169,8 @@ export async function playbackRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // Make sure init exists before serving media segments.
     await s.transcoder.getInit().catch(() => undefined);
     const file = await s.transcoder.getSegment(n).catch((err: Error) => {
+      // 422, not 500: players don't retry it, so the viewer hears at once instead of minutes later.
+      if (err instanceof UnreadableError) throw new HttpError(422, 'unreadable', err.message);
       throw new HttpError(500, 'transcode_failed', err.message);
     });
     return sendFile(reply, file, 'video/iso.segment');

@@ -17,7 +17,8 @@ import { loadConfig } from '../src/config';
 import { buildHlsCommand } from '../src/playback/ffmpeg';
 import { Fmp4Parser, fragmentPts, type TrackInfo } from '../src/playback/fmp4';
 import { extractKeyframes, fromFirstKeyframe } from '../src/playback/keyframes';
-import { Transcoder, runShift } from '../src/playback/transcoder';
+import { guardedInput } from '../src/playback/mediaTool';
+import { Transcoder, UnreadableError, runShift } from '../src/playback/transcoder';
 
 const cfg = loadConfig();
 const hasFfmpeg = spawnSync(cfg.ffmpegPath, ['-version']).status === 0;
@@ -245,6 +246,37 @@ describe('a stopped transcoder', () => {
     await expect(tc.getSegment(0)).rejects.toThrow('session stopped');
     expect(builds).toBe(0);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe.skipIf(!hasFfmpeg)('a part of the file ffmpeg finds nothing in', () => {
+  it('fails that segment as unreadable, once, without starting ffmpeg again', async () => {
+    // A download with a zero-filled hole: ffmpeg exits cleanly having written nothing.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opex-tc-hole-'));
+    const src = path.join(dir, 'short.mkv');
+    const made = spawnSync(cfg.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=24:d=1', '-c:v', 'libx264', src]);
+    expect(made.status).toBe(0);
+    let builds = 0;
+    const tc = new Transcoder({
+      dir,
+      plan: planFixedSegments(40),
+      ffmpegPath: cfg.ffmpegPath,
+      log,
+      usesGpu: false,
+      buildArgs: () => {
+        builds++;
+        // Seek past the end of a 1 s file: nothing to encode, exit 0.
+        return ['-hide_banner', '-loglevel', 'error', '-ss', '30', ...guardedInput(src), '-f', 'null', '-'];
+      },
+    });
+    try {
+      await expect(tc.getSegment(5)).rejects.toBeInstanceOf(UnreadableError);
+      await expect(tc.getSegment(5)).rejects.toBeInstanceOf(UnreadableError);
+      expect(builds).toBe(1);
+    } finally {
+      tc.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
