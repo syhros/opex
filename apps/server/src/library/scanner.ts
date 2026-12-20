@@ -400,7 +400,9 @@ export function dropSameFiles(subs: string[], videoFile: string): string[] {
       continue;
     }
     const same = bySize.get(size) ?? [];
-    if (same.length && size <= 5 * 1024 * 1024) {
+    // Only a file not named for the video can be a copy (a hard link in a Subs folder): two
+    // files someone named for it (.en.srt and .en.sdh.srt) both stay, whatever they hold.
+    if (same.length && !named(s) && size <= 5 * 1024 * 1024) {
       const bytes = fs.readFileSync(s);
       if (same.some((o) => bytes.equals(fs.readFileSync(o)))) continue;
     }

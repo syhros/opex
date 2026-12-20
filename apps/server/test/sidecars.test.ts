@@ -98,4 +98,14 @@ describe('a subtitle file kept twice', () => {
     fs.writeFileSync(other, '1\n00:00:01,000 --> 00:00:02,000\nHullo.\n');
     expect(dropSameFiles([copy, named, other], ep)).toEqual([named, other]);
   });
+
+  it('keeps two files named for the video, even when they hold the same lines', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'twice-'));
+    const film = path.join(root, 'Film (2008).mp4');
+    fs.writeFileSync(film, '');
+    const plain = path.join(root, 'Film (2008).en.srt');
+    const sdh = path.join(root, 'Film (2008).en.sdh.srt');
+    for (const f of [plain, sdh]) fs.writeFileSync(f, '1\n00:00:01,000 --> 00:00:02,000\nLine 1\n');
+    expect(dropSameFiles([plain, sdh], film)).toEqual([plain, sdh]);
+  });
 });
