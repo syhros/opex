@@ -55,6 +55,18 @@ export function HomePage() {
             >
               Once a scan finishes, films and shows appear here.
             </EmptyState>
+          ) : layout.every((r) => !r.on) ? (
+            <EmptyState
+              icon={<Clapperboard />}
+              title="Every Home row is switched off"
+              action={
+                <Link to="/settings" search={{ section: 'home' }} className="font-semibold text-accent-text">
+                  Choose Home rows
+                </Link>
+              }
+            >
+              Your films and shows are still in your libraries.
+            </EmptyState>
           ) : null}
           <div className="flex flex-col gap-8 lg:gap-10">
             {layout
