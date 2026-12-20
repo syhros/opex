@@ -260,7 +260,8 @@ export interface WatchSearch {
 const watchSearch = (s: Record<string, unknown>): WatchSearch => ({
   playlist: num(s.playlist),
   index: num(s.index),
-  t: num(s.t),
+  // A start before 0 (a hand-edited or stale link) plays from the beginning, not an error.
+  t: ((t) => (t === undefined ? undefined : Math.max(0, t)))(num(s.t)),
   shuffle: num(s.shuffle),
   party: str(s.party),
 });
