@@ -40,7 +40,7 @@ import { discoverRoutes } from './routes/discover';
 import { downloadRoutes } from './routes/downloads';
 import { getHome } from './services/browse';
 import { isWithin } from './library/paths';
-import { BASE_SECURITY_HEADERS, contentSecurityPolicy, inlineScriptHashes, isCrossSiteWrite, newNonce, originOf } from './http/security';
+import { BASE_SECURITY_HEADERS, contentSecurityPolicy, hideLocalPaths, inlineScriptHashes, isCrossSiteWrite, newNonce, originOf } from './http/security';
 import { ANILIST_IMAGE_ORIGIN } from './metadata/anime';
 
 /** JSON that is safe inside an inline <script>: no "</script>", no HTML comment openers, no JS line separators. */
@@ -140,6 +140,12 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
     }
     if (PUBLIC_API.some((r) => r.test(url))) return;
     if (!req.user) throw new HttpError(401, 'unauthorized', 'Sign in required');
+  });
+
+  // A friend's server never learns where files live on this one's disks.
+  app.addHook('preSerialization', async (req, _reply, payload) => {
+    if (req.federationLink) hideLocalPaths(payload);
+    return payload;
   });
 
   // Security headers. Pages get a Content-Security-Policy that allows the built index.html's

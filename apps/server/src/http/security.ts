@@ -88,3 +88,24 @@ export function isCrossSiteWrite(req: { method: string; headers: Record<string, 
     .filter(Boolean);
   return !hosts.includes(originHost);
 }
+
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
+
+/**
+ * What a linked friend's server may see of this one's disks: nothing. File paths (which carry
+ * folder layout and often the owner's account name, C:\Users\<name>\…) become the file's name,
+ * and library folder lists are emptied. Walks the answer in place; URLs are left alone.
+ */
+export function hideLocalPaths(value: unknown, depth = 0): void {
+  if (depth > 12 || value === null || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const v of value) hideLocalPaths(v, depth + 1);
+    return;
+  }
+  const o = value as Record<string, unknown>;
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'path' && typeof v === 'string' && ABSOLUTE_PATH.test(v)) o[k] = v.split(/[\\/]/).pop() ?? '';
+    else if (k === 'paths' && Array.isArray(v) && v.every((p) => typeof p === 'string')) o[k] = [];
+    else hideLocalPaths(v, depth + 1);
+  }
+}

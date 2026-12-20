@@ -88,6 +88,18 @@ describe('watching a friend’s server through yours', () => {
     expect((await call(b, 'GET', `/api/remote/${r.id}/libraries/${s.libs.tv}/items`)).status).toBe(404);
   });
 
+  it('never shows the friend where files live on the sharer’s disks', async () => {
+    const r = await link([s.libs.films]);
+    const libs = await call<Library[]>(b, 'GET', `/api/remote/${r.id}/libraries`);
+    expect(libs.body[0]!.paths).toEqual([]);
+    const item = await call<{ files: { path: string }[] }>(b, 'GET', `/api/remote/${r.id}/items/${s.movies.inception}`);
+    expect(item.body.files.length).toBeGreaterThan(0);
+    for (const f of item.body.files) expect(f.path).not.toMatch(/[\\/]/);
+    // The owner still sees the full paths on their own server.
+    const own = await call<Library[]>(a, 'GET', '/api/libraries');
+    expect(own.body.find((l) => l.id === s.libs.films)!.paths.length).toBeGreaterThan(0);
+  });
+
   it('keeps each person’s progress on a separate shadow account on A', async () => {
     const r = await link();
     const other = addUser(b, 'jo');
