@@ -231,12 +231,14 @@ const median = (xs: number[]) => {
  * neighbours, or a long shared sound with one (a theme tune). Picture shared with one
  * neighbour alone isn't enough: a "previously on" recap shares picture with the last episode.
  */
-export function groupCandidates(cands: Candidate[]): Found[] {
+export function groupCandidates(cands: Candidate[], opts: { startsWithinS?: number } = {}): Found[] {
   const groups: { members: Candidate[]; start: number; end: number }[] = [];
   for (const c of [...cands].sort((x, y) => y.end - y.start - (x.end - x.start))) {
     const g = groups.find((g) => {
       const overlap = Math.min(g.end, c.end) - Math.max(g.start, c.start);
-      return overlap >= 0.5 * Math.min(g.end - g.start, c.end - c.start);
+      if (overlap >= 0.5 * Math.min(g.end - g.start, c.end - c.start)) return true;
+      // Credits: each neighbour shares a different few seconds of the same roll (the names change).
+      return opts.startsWithinS != null && overlap > 0 && Math.abs(c.start - g.start) <= opts.startsWithinS;
     });
     if (g) {
       g.members.push(c);

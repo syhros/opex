@@ -102,6 +102,19 @@ describe('deciding', () => {
     expect(two[0]!.support).toBe(2);
   });
 
+  it('joins credits that each neighbour shares a few seconds apart, only when asked', () => {
+    // Wayne S1E2: a new song over each episode's credits, so only the picture matches, and the
+    // names on screen line up with each neighbour at a slightly different point of the roll.
+    const wayne = [cand(1926, 1935, 'video', 1), cand(1931, 1940, 'video', 3)];
+    expect(groupCandidates(wayne)).toEqual([]);
+    const joined = groupCandidates(wayne, { startsWithinS: 10 });
+    expect(joined).toHaveLength(1);
+    expect(joined[0]!.support).toBe(2);
+    expect(joined[0]!.start).toBeGreaterThanOrEqual(1926);
+    // Stretches that don't touch stay apart.
+    expect(groupCandidates([cand(1926, 1935, 'video', 1), cand(1936, 1945, 'video', 3)], { startsWithinS: 10 })).toEqual([]);
+  });
+
   it('prefers the intro most episodes share, and the earliest credits', () => {
     const found = groupCandidates([cand(300, 330, 'audio', 1), cand(60, 66, 'video', 1), cand(60, 66, 'video', 2), cand(60, 66, 'video', 3)]);
     expect(pickIntro(found)!.start).toBe(60);

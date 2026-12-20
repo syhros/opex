@@ -241,7 +241,7 @@ export function creditsFromPrints(eps: EpisodeFile[], i: number, prints: PrintsO
     // Credits picture is mostly text that changes per episode: ask for a longer shared stretch.
     if (theirs) cands.push(...sharedWith(mine, theirs, k, { videoMinS: 8, skipIdents: false }));
   }
-  const best = pickCredits(groupCandidates(cands));
+  const best = pickCredits(groupCandidates(cands, { startsWithinS: 10 }));
   return best ? { start: round(best.start), source: best.source } : null;
 }
 
