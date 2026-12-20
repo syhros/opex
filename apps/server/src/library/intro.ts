@@ -64,8 +64,10 @@ export function fingerprint(ffmpeg: string, file: string, seconds: number, signa
   });
 }
 
-interface EpisodeFile {
+export interface EpisodeFile {
   id: number;
+  /** The episode (item) this file is: two releases of one episode share it. */
+  episode: number;
   path: string;
   duration: number;
   season: number;
@@ -112,7 +114,7 @@ export function seasonsNeedingIntro(ctx: Ctx): number[] {
 function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }): EpisodeFile[] {
   const rows = ctx.db.$client
     .prepare(
-      `SELECT f.id, f.path, f.duration, f.chapters, f.intro, f.credits, f.intro_checked_at AS checkedAt, e.season_number AS season, e.library_id AS libraryId FROM media_files f
+      `SELECT f.id, f.item_id AS episode, f.path, f.duration, f.chapters, f.intro, f.credits, f.intro_checked_at AS checkedAt, e.season_number AS season, e.library_id AS libraryId FROM media_files f
        JOIN items e ON e.id = f.item_id
        WHERE ${'showId' in where ? 'e.show_id' : 'e.parent_id'} = ? AND e.kind = 'episode' AND f.probe_state = 'done'
          AND f.missing_since IS NULL AND f.duration > 0
@@ -120,6 +122,7 @@ function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }
     )
     .all('showId' in where ? where.showId : where.seasonId) as {
     id: number;
+    episode: number;
     path: string;
     duration: number;
     chapters: string | null;
@@ -142,6 +145,7 @@ function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }
     .filter((r) => lib && isInsideRoots(lib.paths, r.path))
     .map((r) => ({
       id: r.id,
+      episode: r.episode,
       path: r.path,
       duration: r.duration,
       season: r.season ?? 0,
@@ -187,13 +191,24 @@ async function ensurePrints(ctx: Ctx, e: EpisodeFile, signal: AbortSignal): Prom
   return true;
 }
 
-/** The nearest episodes to compare with: two either side in the season, then others of the show. */
-export function neighbours(eps: EpisodeFile[], i: number, want = 4): number[] {
-  const e = eps[i]!;
-  const near = [i + 1, i - 1, i + 2, i - 2].filter((k) => k >= 0 && k < eps.length && eps[k]!.season === e.season);
+/**
+ * The nearest episodes to compare with: two either side in the season, then others of the show.
+ * One file per episode, and never another copy of this episode: two releases of the same
+ * episode (Tulsa King has a Blu-ray and a WEB-DL of each) match almost all the way through, so
+ * the "intro" could land anywhere and the credits would start at the top of the tail.
+ */
+export function neighbours(eps: Pick<EpisodeFile, 'episode' | 'season'>[], i: number, want = 4): number[] {
+  // One entry per episode (its first file), in order.
+  const firsts: number[] = [];
+  for (let k = 0; k < eps.length; k++) if (!firsts.some((f) => eps[f]!.episode === eps[k]!.episode)) firsts.push(k);
+  const me = firsts.findIndex((f) => eps[f]!.episode === eps[i]!.episode);
+  const at = (d: number) => firsts[me + d];
+  const season = eps[i]!.season;
+  const near = [1, -1, 2, -2].map(at).filter((k): k is number => k !== undefined && eps[k]!.season === season);
   if (near.length < 2) {
-    for (const k of [i + 1, i - 1, i + 2, i - 2, i + 3, i - 3]) {
-      if (k >= 0 && k < eps.length && !near.includes(k)) near.push(k);
+    for (const d of [1, -1, 2, -2, 3, -3]) {
+      const k = at(d);
+      if (k !== undefined && !near.includes(k)) near.push(k);
       if (near.length >= Math.min(want, 2)) break;
     }
   }
@@ -306,4 +321,4 @@ export function redetectShow(ctx: Ctx, showId: number): number {
   return detectFromPrints(ctx, eps, new Set(eps.map((e) => e.id)));
 }
 
-export { episodeFiles, type EpisodeFile };
+export { episodeFiles };
