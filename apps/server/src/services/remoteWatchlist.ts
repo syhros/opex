@@ -11,7 +11,7 @@ import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { nowIso, rows, run } from '../dto/queries';
 import { fetchForRemote } from '../federation/remoteFetch';
-import { getRemote, noteRemoteResult } from '../federation/service';
+import { friendsAllowed, getRemoteFor, noteRemoteResult } from '../federation/service';
 import type { RemoteServer } from '../db/schema';
 
 type RwCtx = Pick<Ctx, 'db'>;
@@ -85,7 +85,7 @@ export async function fetchRemoteJson<T>(remote: RemoteServer, user: AuthUser, p
 
 /** Add a friend's film or show: its card comes from their server, so it must be reachable. */
 export async function addRemoteToWatchlist(ctx: Ctx, user: AuthUser, serverId: number, itemId: number, fetchImpl: typeof fetch = fetch): Promise<ItemSummary> {
-  const remote = getRemote(ctx, serverId);
+  const remote = getRemoteFor(ctx, user.id, serverId);
   let item: Record<string, unknown>;
   try {
     item = await fetchRemoteJson<Record<string, unknown>>(remote, user, `/api/items/${itemId}`, fetchImpl);
@@ -115,6 +115,7 @@ export function removeRemoteFromWatchlist(ctx: RwCtx, userId: number, serverId: 
 
 /** This person's friends' titles on their watchlist, as watchlist entries (finished not yet worked out). */
 export function remoteWatchlistItems(ctx: RwCtx, userId: number): { item: ItemSummary; addedAt: string }[] {
+  if (!friendsAllowed(ctx, userId)) return [];
   return rows<{ serverId: number; serverName: string; summary: string; addedAt: string }>(
     ctx,
     `SELECT w.server_id AS serverId, s.name AS serverName, w.summary, w.added_at AS addedAt

@@ -178,6 +178,33 @@ export function getRemote(ctx: Ctx, id: number): RemoteServer {
   return r;
 }
 
+/**
+ * May this person use friends' servers? A friend's titles arrive without this server's age
+ * limit or library choice applied (their lists don't even carry age ratings), so anyone with a
+ * limit gets none of them: admins and unrestricted users only (decision D16).
+ */
+export function friendsAllowed(ctx: Pick<Ctx, 'db'>, userId: number): boolean {
+  const u = ctx.db
+    .select({ isAdmin: users.isAdmin, libraryIds: users.libraryIds, maxAge: users.maxAge, remoteLinkId: users.remoteLinkId })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!u) return false;
+  if (u.isAdmin) return true;
+  return u.remoteLinkId === null && u.libraryIds === null && u.maxAge === null;
+}
+
+/** The linked servers this person may use: all of them, or none (see friendsAllowed). */
+export function remotesFor(ctx: Ctx, userId: number): RemoteServer[] {
+  return friendsAllowed(ctx, userId) ? ctx.db.select().from(remoteServers).all() : [];
+}
+
+/** One linked server, for this person (403 when their account has limits). */
+export function getRemoteFor(ctx: Ctx, userId: number, id: number): RemoteServer {
+  if (!friendsAllowed(ctx, userId)) throw new HttpError(403, 'friends_not_allowed', 'Friends’ servers aren’t available on this account');
+  return getRemote(ctx, id);
+}
+
 /** Redeem a friend's invite on their server and remember the link. */
 export async function addRemoteServer(ctx: Ctx, invite: string, ourName: string, fetchImpl: typeof fetch = fetch): Promise<RemoteServerInfo> {
   const parsed = parseInvite(invite);

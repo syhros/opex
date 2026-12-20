@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { fetchForRemote } from './remoteFetch';
-import { getRemote, noteRemoteResult } from './service';
+import { getRemote, getRemoteFor, noteRemoteResult } from './service';
 import { markRemoteWatchlist } from '../services/remoteWatchlist';
 import { forgetJoinedHome } from '../services/joined';
 
@@ -97,7 +97,7 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
     if (rest.includes('..') || rest.includes('\\')) throw new HttpError(400, 'bad_path', 'Bad path');
     const target = rest.startsWith('img/') ? `/${rest}` : `/api/${rest}`;
     if (!linkMayCall(req.method, target)) throw new HttpError(403, 'not_allowed', 'That isn’t available on a friend’s server');
-    const remote = getRemote(ctx, serverId);
+    const remote = user ? getRemoteFor(ctx, user.id, serverId) : getRemote(ctx, serverId);
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
 
     const headers: Record<string, string> = { authorization: `Bearer ${remote.token}` };

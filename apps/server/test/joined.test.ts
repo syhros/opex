@@ -3,9 +3,11 @@ import type { AddressInfo } from 'node:net';
 import type { FriendSpeeds, ItemSummary, LibraryItemsResponse, TitleSourcesResponse } from '@opex/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { items, libraries, mediaFiles, remoteServers } from '../src/db/schema';
+import { eq } from 'drizzle-orm';
+import { items, libraries, mediaFiles, remoteServers, users } from '../src/db/schema';
 import { mergeJoined } from '../src/services/joined';
 import { normTitle, sameTitle } from '../src/services/sameTitle';
+import { addUser } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
 
 const item = (id: number, title: string, extra: Partial<ItemSummary> = {}): ItemSummary =>
@@ -187,5 +189,22 @@ describe('joined library listing', () => {
     const speeds = res.json() as FriendSpeeds;
     expect(Object.keys(speeds)).toEqual(['1']);
     expect(speeds['1']!.mbps).toBeGreaterThan(0);
+  });
+  it('gives nothing of friends’ servers to someone with an age or library limit', async () => {
+    // A friend's lists carry no age ratings, so this server can't apply the limit to them (D16).
+    const kid = addUser(env, 'kid-joined');
+    env.ctx.db.update(users).set({ maxAge: 12 }).where(eq(users.id, kid.id)).run();
+    const get = (url: string, cookie: string) => env.app.inject({ method: 'GET', url, headers: { cookie } });
+    const list = (await get(`/api/joined/libraries/${filmsId}/items?sort=title&limit=10`, kid.cookie)).json() as LibraryItemsResponse;
+    expect(list.items.every((i) => !i.remote)).toBe(true);
+    expect((await get('/api/friends/servers', kid.cookie)).json()).toEqual([]);
+    const sources = (await get('/api/joined/sources?kind=movie&title=Mine%20Too&year=2020&tmdbId=30', kid.cookie)).json() as TitleSourcesResponse;
+    expect(sources.sources.every((x) => x.serverName === null)).toBe(true);
+    const sam = env.ctx.db.select().from(remoteServers).get()!;
+    expect((await get(`/api/remote/${sam.id}/libraries/7/items`, kid.cookie)).statusCode).toBe(403);
+    // Someone without limits still gets them.
+    const adult = addUser(env, 'adult-joined');
+    expect(((await get('/api/friends/servers', adult.cookie)).json() as unknown[]).length).toBe(1);
+    expect((await get(`/api/remote/${sam.id}/libraries/7/items`, adult.cookie)).statusCode).toBe(200);
   });
 });

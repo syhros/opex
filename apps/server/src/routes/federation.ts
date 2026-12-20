@@ -25,7 +25,6 @@ import { z } from 'zod';
 import { HttpError, requireAdmin, requireUser } from '../auth/auth';
 import { ipKey } from '../auth/loginThrottle';
 import type { Ctx } from '../context';
-import { remoteServers } from '../db/schema';
 import {
   acceptInvite,
   addRemoteServer,
@@ -33,6 +32,7 @@ import {
   deleteInvite,
   refreshRemote,
   remoteDto,
+  remotesFor,
   removeRemoteServer,
   revokeLink,
   sharedLibrariesFor,
@@ -115,8 +115,7 @@ export async function federationRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl
   // Links made before servers reported their version: ask each once, in the background.
   const askedVersion = new Set<number>();
   app.get('/friends/servers', async (req): Promise<RemoteServerInfo[]> => {
-    requireUser(req);
-    const rows = ctx.db.select().from(remoteServers).all();
+    const rows = remotesFor(ctx, requireUser(req).id);
     for (const r of rows) {
       if (r.version || askedVersion.has(r.id)) continue;
       askedVersion.add(r.id);
