@@ -70,6 +70,7 @@ export class LibraryService {
     this.started = true;
     this.refreshWatchers();
     this.scheduleNightly();
+    this.queuePendingProbes();
     if (this.ctx.settings.get().introDetection) this.queueIntroBacklog();
     this.queueCreditsBacklog();
     queueSubtitleCheck(this.ctx, 120_000);
@@ -236,6 +237,21 @@ export class LibraryService {
         setImmediate(() => this.scan(libraryId, again));
       }
     }
+  }
+
+  /**
+   * Files waiting to be read that no scan will hand over: marked to be read again by an upgrade
+   * (a new thing to read from every file), or left half-way by a crash. Until they are read they
+   * can't be played, so they don't wait for the nightly scan.
+   */
+  queuePendingProbes(): number {
+    const pending = this.ctx.db
+      .select({ id: mediaFiles.id, libraryId: mediaFiles.libraryId })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.probeState, 'pending'), isNull(mediaFiles.missingSince)))
+      .all();
+    for (const f of pending) this.ctx.jobs.enqueue('probe', { fileId: f.id, libraryId: f.libraryId }, { dedupeKey: `probe:${f.id}`, priority: 5 });
+    return pending.length;
   }
 
   /** Read a file again (Needs attention's Try again). False if there's no such file. */
