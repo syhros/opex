@@ -26,6 +26,7 @@ import { EmptyState } from '@/components/ui/States';
 import { ProgressBar } from '@/components/media/Bits';
 import { entryProgress, entryStatus } from '@/components/offline/OfflineControls';
 import { PAGE_TITLE } from '@/components/shell/PageHeader';
+import { imageUrl } from '@/lib/images';
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
@@ -145,7 +146,7 @@ function OfflineRow({ entry: e, onRemove }: { entry: OfflineEntry; onRemove: () 
         aria-label={done ? `Play ${titleOf(e)}` : undefined}
         className={cn('relative shrink-0 overflow-hidden rounded-md bg-bg-2', isEp ? 'aspect-video w-28 sm:w-36' : 'aspect-[2/3] w-16 sm:w-20')}
       >
-        {e.poster ? <img src={posterUrl(e.key)} alt="" className="absolute inset-0 size-full object-cover" /> : null}
+        <EntryArt e={e} />
         {done ? (
           <span className="absolute inset-0 grid place-items-center bg-black/20">
             <span className="glass grid size-8 place-items-center rounded-pill border border-white/20 text-white">
@@ -162,7 +163,7 @@ function OfflineRow({ entry: e, onRemove }: { entry: OfflineEntry; onRemove: () 
           </p>
         ) : null}
         <p className="truncate text-sm font-semibold">{e.item.title}</p>
-        <p className={cn('mt-0.5 truncate text-xs', e.state === 'failed' ? 'text-danger' : 'text-fg-2')}>
+        <p className={cn('mt-0.5 text-xs', e.state === 'failed' ? 'line-clamp-3 text-danger' : 'truncate text-fg-2')}>
           {done
             ? [quality?.label, formatBytes(e.size), formatRuntime(e.item.runtimeMin)].filter(Boolean).join(' · ')
             : entryStatus(e)}
@@ -185,4 +186,13 @@ function OfflineRow({ entry: e, onRemove }: { entry: OfflineEntry; onRemove: () 
       </div>
     </li>
   );
+}
+
+/** The kept poster once the download is done; before that (or if it wasn't kept), the server's, while it can be reached. */
+function EntryArt({ e }: { e: OfflineEntry }) {
+  const [failed, setFailed] = useState(false);
+  const art = e.item.kind === 'episode' ? (e.item.still ?? e.item.poster) : e.item.poster;
+  const src = e.poster ? posterUrl(e.key) : art && !failed ? imageUrl(art.id, e.item.kind === 'episode' ? 480 : 342, 'jpeg', null) : null;
+  if (!src) return null;
+  return <img src={src} alt="" onError={() => setFailed(true)} className="absolute inset-0 size-full object-cover" />;
 }

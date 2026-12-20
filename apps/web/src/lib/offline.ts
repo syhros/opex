@@ -12,6 +12,7 @@ import type { ItemSummary, OfflineJob, OfflineQuality } from '@opex/shared';
 import { api, isApiError } from './api';
 import { getDeviceId } from './device';
 import { imageUrl } from './images';
+import { formatBytes } from './format';
 
 export const OFFLINE_CACHE = 'opex-offline';
 const STORE_KEY = 'opex.offline.v1';
@@ -277,6 +278,11 @@ async function loop(): Promise<void> {
       else await download(next, controller.signal);
     } catch (err) {
       if (controller.signal.aborted) continue; // paused or removed
+      // The phone is full: trying again every few seconds would fetch the same piece for ever.
+      if (isQuotaError(err)) {
+        patch(next.key, { state: 'failed', error: notEnoughSpace(null) });
+        continue;
+      }
       const fatal = isApiError(err) && err.status >= 400 && err.status < 500 && err.status !== 404 && err.status !== 409;
       if (fatal) {
         patch(next.key, { state: 'failed', error: err instanceof Error ? err.message : 'Download failed' });
@@ -337,6 +343,13 @@ async function download(e: OfflineEntry, signal: AbortSignal): Promise<void> {
   }
   // A piece may have been stored before the count was saved: start from what's really there.
   let received = e.received - (e.received % CHUNK);
+  // Not enough room for the rest: say so now, not after filling the phone to the brim.
+  const est = await storageEstimate();
+  const need = size - received + SPACE_MARGIN;
+  if (est && est.quota - est.used < need) {
+    patch(e.key, { state: 'failed', error: notEnoughSpace(need - (est.quota - est.used)) });
+    return;
+  }
   while (received < size) {
     const end = Math.min(size, received + CHUNK) - 1;
     const res = await fetch(`/api/offline/${e.key}/file.mp4`, { headers: { Range: `bytes=${received}-${end}` }, signal, credentials: 'same-origin' });
@@ -382,6 +395,17 @@ async function download(e: OfflineEntry, signal: AbortSignal): Promise<void> {
   patch(e.key, { state: 'done', received: size, subtitles: saved, poster });
   // The phone has it now; the server's copy can go.
   void api.del(`/api/offline/${e.key}`).catch(() => undefined);
+}
+
+/** Room kept free beside a download (subtitles, the poster, the browser's own bookkeeping). */
+const SPACE_MARGIN = 50 * 1024 * 1024;
+
+export function isQuotaError(err: unknown): boolean {
+  return err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22);
+}
+
+export function notEnoughSpace(short: number | null): string {
+  return `Not enough space on this device${short ? `: ${formatBytes(short)} more is needed` : ''}. Free some space, then try again.`;
 }
 
 /** Space used and free for this site, if the browser says. */
