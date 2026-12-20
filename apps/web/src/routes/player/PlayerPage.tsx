@@ -82,6 +82,20 @@ type WebkitVideo = HTMLVideoElement & {
 /** How long the controls take clicks after they start to fade (a little over --dur-base). */
 const CHROME_LINGER_MS = 260;
 
+/** A <video> error in plain words (the browser's own message is for developers). */
+export function mediaErrorText(err: Pick<MediaError, 'code'>): string {
+  switch (err.code) {
+    case 2: // MEDIA_ERR_NETWORK
+      return 'This video stopped: the connection to opex dropped.';
+    case 3: // MEDIA_ERR_DECODE
+      return 'This video couldn’t be decoded here. A lower quality usually works.';
+    case 4: // MEDIA_ERR_SRC_NOT_SUPPORTED
+      return 'This browser can’t play this video. A lower quality usually works.';
+    default:
+      return 'This video couldn’t be played.';
+  }
+}
+
 export function PlayerPage() {
   const { itemId } = useParams({ strict: false }) as { itemId: string };
   const search = useSearch({ strict: false }) as WatchSearch;
@@ -366,7 +380,7 @@ function Player({
     };
     const onError = () => {
       // hls.js reports its own fatal errors; the element error covers direct play + native HLS.
-      if (v.error && !pb.hlsRef.current) pbRef.current.markError(v.error.message || 'This video couldn’t be played.');
+      if (v.error && !pb.hlsRef.current) pbRef.current.markError(mediaErrorText(v.error));
     };
     const onSeeking = () => pbRef.current.onSeeking();
     const onAddTrack = () => pbRef.current.applySubtitle(pbRef.current.activeSubtitle);

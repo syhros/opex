@@ -18,7 +18,7 @@ import {
 } from '@opex/shared';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { api, beacon, errorMessage } from '@/lib/api';
+import { api, ApiError, beacon, errorMessage } from '@/lib/api';
 import { measureBandwidth } from '@/lib/bandwidth';
 import { shouldUseNativeHls } from '@/lib/capabilities';
 import { getDeviceId } from '@/lib/device';
@@ -80,6 +80,8 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
   const seqRef = useRef(0);
   const stallsRef = useRef(new StallTracker());
   const recoveredRef = useRef(false);
+  /** Stop with an error, unless the stream only needs reopening (set below, once markError exists). */
+  const failRef = useRef<(msg: string) => void>(() => undefined);
   const noticeRef = useRef(opts.onNotice);
   noticeRef.current = opts.onNotice;
   const bridgeRef = useRef(getNativeBridge());
@@ -237,8 +239,7 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
           hls.startLoad();
           return;
         }
-        setError(`Playback failed (${data.details})`);
-        setStatus('error');
+        failRef.current('This video stopped: the connection to opex dropped.');
       });
       hls.loadSource(s.url);
       hls.attachMedia(video);
@@ -322,14 +323,20 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
     };
   }, [open, stopSession, videoRef]);
 
-  // Keepalive ping every 30s.
+  // Keepalive ping every 30s. A playing stream the server no longer knows starts again from here.
   useEffect(() => {
     if (!session) return;
     const t = setInterval(() => {
       const positionS = videoRef.current?.currentTime ?? 0;
-      void api.post(`/api/playback/sessions/${encodeURIComponent(session.sessionId)}/ping`, { positionS }).catch(() => undefined);
+      void api
+        .post<{ alive: boolean }>(`/api/playback/sessions/${encodeURIComponent(session.sessionId)}/ping`, { positionS })
+        .then((r) => {
+          if (!r.alive && videoRef.current && !videoRef.current.paused) void reopenIfLost();
+        })
+        .catch(() => undefined);
     }, 30_000);
     return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reopenIfLost reads refs only
   }, [session, videoRef]);
 
   const currentTime = () => {
@@ -417,10 +424,48 @@ export function usePlaybackSession(videoRef: RefObject<HTMLVideoElement | null>,
 
   const retry = useCallback(() => replace({}), [replace]);
 
-  const markError = useCallback((msg: string) => {
-    setError(msg);
-    setStatus('error');
-  }, []);
+  /**
+   * The stream stopped. If the server has forgotten this session (it restarted, as it does to
+   * update, or it ended it), start a new one from the same point instead of showing an error.
+   * While the server is away, keep asking for about 90 seconds. At most once a minute, so a
+   * stream that really can't play still ends in the error.
+   */
+  const lostRef = useRef(0);
+  const reopenIfLost = useCallback(async (): Promise<boolean> => {
+    const s = sessionRef.current;
+    if (!s || nativeRef.current || Date.now() - lostRef.current < 60_000) return false;
+    lostRef.current = Date.now();
+    const at = currentTime();
+    for (let i = 0; i < 30; i++) {
+      if (s !== sessionRef.current) return true;
+      const r = await api
+        .post<{ alive: boolean }>(`/api/playback/sessions/${encodeURIComponent(s.sessionId)}/ping`, { positionS: at })
+        .then((x) => (x.alive ? 'alive' : 'gone'))
+        .catch((e: unknown) => (e instanceof ApiError && e.status < 500 ? 'alive' : null));
+      if (r === 'alive') return false;
+      if (r === 'gone') {
+        if (i > 0) noticeRef.current?.('Reconnected.');
+        void open(choiceRef.current, at);
+        return true;
+      }
+      if (i === 0) noticeRef.current?.('Lost the connection to opex. Reconnecting…');
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    return false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- currentTime reads refs only
+  }, [open]);
+
+  const markError = useCallback(
+    (msg: string) => {
+      void reopenIfLost().then((reopened) => {
+        if (reopened) return;
+        setError(msg);
+        setStatus('error');
+      });
+    },
+    [reopenIfLost],
+  );
+  failRef.current = markError;
 
   return {
     session,

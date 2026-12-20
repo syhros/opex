@@ -69,9 +69,7 @@ export class UpdateService {
   start(): void {
     const tick = () => {
       if (!this.ctx.settings.get().updateCheck) return;
-      void this.check()
-        .then((info) => (info.available && this.kind === 'windows' ? this.prepare().then(() => undefined) : undefined))
-        .catch((err: unknown) => this.ctx.log.warn({ err: (err as Error).message }, 'update check failed'));
+      void this.checkNow().catch((err: unknown) => this.ctx.log.warn({ err: (err as Error).message }, 'update check failed'));
     };
     const first = setTimeout(tick, 60_000);
     first.unref?.();
@@ -116,6 +114,17 @@ export class UpdateService {
       install: { ...this.install },
       watching: this.ctx.playback.watchingCount(),
     };
+  }
+
+  /**
+   * Check now, and on Windows start downloading a new version in the background, as the daily
+   * check does. Without that, "Check now" found an update that Home only offered the next day.
+   */
+  async checkNow(): Promise<UpdateInfo> {
+    const info = await this.check();
+    if (!info.available || this.kind !== 'windows') return info;
+    void this.prepare().catch((err: unknown) => this.ctx.log.warn({ err: (err as Error).message }, 'update download failed'));
+    return this.info();
   }
 
   /** Ask GitHub for the latest release now. */

@@ -52,11 +52,16 @@ function useUpdateActions() {
 
 /** Once the installer runs, the server goes away and comes back on the new version: reload then. */
 function useReloadWhenBack(info: UpdateInfo | undefined) {
-  const state = info?.install.state;
-  const from = info?.current;
+  // The version being replaced, kept from the moment it starts installing: the new server answers
+  // "idle" with its own version, which mustn't stop the wait before /api/health has been seen.
+  const [from, setFrom] = useState<string | null>(null);
+  const installing = info?.install.state === 'installing' ? info.current : null;
+  if (installing && from === null) setFrom(installing);
   useEffect(() => {
-    if (state !== 'installing' || !from) return;
+    if (!from) return;
+    const started = Date.now();
     const t = window.setInterval(() => {
+      if (Date.now() - started > 10 * 60_000) return setFrom(null); // it never came back as a new version
       fetch('/api/health', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((h: { version?: string } | null) => {
@@ -65,7 +70,7 @@ function useReloadWhenBack(info: UpdateInfo | undefined) {
         .catch(() => undefined);
     }, 3000);
     return () => window.clearInterval(t);
-  }, [state, from]);
+  }, [from]);
 }
 
 function CopyLine({ text }: { text: string }) {
@@ -209,7 +214,7 @@ export function HomeUpdateCard() {
   const admin = !!me.data?.isAdmin;
   const desktop = useDesktopUpdate();
   const q = useUpdateInfo(admin);
-  const { install } = useUpdateActions();
+  const { install, check } = useUpdateActions();
   const navigate = useNavigate();
   const [later, setLater] = useState<string | null>(null);
   const [desktopInstalling, setDesktopInstalling] = useState(false);
@@ -226,6 +231,7 @@ export function HomeUpdateCard() {
   const notesUrl = desktopReady?.notesUrl ?? server?.notesUrl ?? null;
   const restartable = !!desktopReady || server?.kind === 'windows';
   const watching = server?.watching ?? 0;
+  const failed = !busy && server?.install.state === 'error';
 
   const putOff = () => {
     try {
@@ -244,19 +250,23 @@ export function HomeUpdateCard() {
         setDesktopInstalling(false);
         toast({ title: 'Couldn’t update', description: errorMessage(e), variant: 'error' });
       });
-    } else install.mutate();
+    } else if (failed) check.mutate(); // download it again; "Restart and update" comes back once it's ready
+    else install.mutate();
   };
 
   return (
     <section className="page-x mb-6" aria-label="Update" data-testid="home-update">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3.5">
         <ArrowUpCircle className="size-6 shrink-0 text-accent-text" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">{restartable ? `opex ${version} is ready` : `opex ${version} is out`}</p>
+        {/* At least 12rem of text, so on a phone the buttons go under it rather than squeezing it. */}
+        <div className="min-w-48 flex-1">
+          <p className="text-sm font-semibold">{failed ? `opex ${version} couldn’t be downloaded` : restartable ? `opex ${version} is ready` : `opex ${version} is out`}</p>
           <p className="text-xs text-fg-1">
             {busy
               ? 'Updating: opex closes for a moment and opens again by itself.'
-              : restartable
+              : failed
+                ? 'Nothing has changed: this version of opex keeps running.'
+                : restartable
                 ? watching > 0
                   ? `Restart to update. ${watching === 1 ? '1 person is' : `${watching} people are`} watching: their stream stops for about a minute.`
                   : 'Restart to update. opex closes for about a minute and opens again where you were.'
@@ -271,8 +281,8 @@ export function HomeUpdateCard() {
             </a>
           ) : null}
           {restartable ? (
-            <Button size="sm" variant="primary" icon={<RefreshCw className="size-4" />} loading={busy || install.isPending} onClick={restart} data-testid="update-restart">
-              {server?.install.state === 'error' ? 'Try again' : 'Restart and update'}
+            <Button size="sm" variant="primary" icon={<RefreshCw className="size-4" />} loading={busy || install.isPending || check.isPending} onClick={restart} data-testid="update-restart">
+              {failed ? 'Try again' : 'Restart and update'}
             </Button>
           ) : (
             <Button size="sm" variant="primary" onClick={() => void navigate({ to: '/settings', search: { section: 'overview' } })}>

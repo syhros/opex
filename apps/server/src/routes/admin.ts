@@ -279,7 +279,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
 
   // ── Updates ──
   app.get('/admin/update', admin, async () => ctx.updates.info());
-  app.post('/admin/update/check', admin, async () => ctx.updates.check());
+  app.post('/admin/update/check', admin, async () => ctx.updates.checkNow());
   /** Windows: download, verify and run the installer (opex restarts on the new version). */
   app.post('/admin/update/install', admin, async () => ctx.updates.installNow());
 

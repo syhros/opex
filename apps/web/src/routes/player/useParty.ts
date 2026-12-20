@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { PartyState } from '@opex/shared';
 import { ApiError, api, beacon } from '@/lib/api';
 import { clockOffset, driftAction, partyPosition } from '@/lib/party';
+import { toast } from '@/lib/toast';
 
 export const partyKey = (code: string | null) => ['party', code] as const;
 
@@ -57,6 +58,17 @@ export function useParty(videoRef: RefObject<HTMLVideoElement | null>, initialCo
   useEffect(() => {
     if (code && q.isSuccess && q.data === null) setClosed(true);
   }, [code, q.isSuccess, q.data]);
+  // Gone (the server restarted, or an old invite): stop following it and say so, rather than
+  // still showing "2 watching" while each player goes its own way.
+  useEffect(() => {
+    if (!closed || !code) return;
+    toast({ title: 'The Watch together room has closed', description: 'You’re watching on your own now. Start a new room to watch together again.' });
+    qc.removeQueries({ queryKey: partyKey(code) });
+    setCode(null);
+    setClosed(false);
+    const v = videoRef.current;
+    if (v) v.playbackRate = 1;
+  }, [closed, code, qc, videoRef]);
 
   const serverNow = () => Date.now() + offset.current;
 

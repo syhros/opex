@@ -125,6 +125,22 @@ describe('updates', () => {
     env.ctx.settings.update({ autoUpdate: false });
   });
 
+  it('“Check now” on Windows starts the download too, so Home offers it straight away', async () => {
+    const runs: [string, string[]][] = [];
+    latest = '99.0.3';
+    exe = Buffer.from('fake installer 3');
+    sumsHash = crypto.createHash('sha256').update(exe).digest('hex');
+    const svc = new UpdateService(env.ctx, fetch, base, 'windows', (f, a) => runs.push([f, a]), testKeys);
+    const info = await svc.checkNow();
+    expect(info.latest).toBe('99.0.3');
+    for (let i = 0; i < 50 && svc.info().install.state !== 'ready'; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(svc.info().install).toEqual({ state: 'ready', error: null });
+    expect(runs).toHaveLength(0);
+    // Elsewhere it only checks.
+    const linux = new UpdateService(env.ctx, fetch, base, 'linux', (f, a) => runs.push([f, a]), testKeys);
+    expect((await linux.checkNow()).install.state).toBe('idle');
+  });
+
   it('refuses an installer whose hash doesn’t match', async () => {
     const runs: unknown[] = [];
     latest = '99.0.1';
