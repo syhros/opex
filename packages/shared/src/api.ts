@@ -809,7 +809,7 @@ export const artworkSelectSchema = z.object({
 export interface AttentionItem {
   /** Null for a file opex couldn't turn into a title at all (`unparsed`), or a problem with every file (ffprobe not running). */
   item: ItemSummary | null;
-  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed' | 'subtitle_drift' | 'subtitle_mismatch';
+  reason: 'unmatched' | 'missing_file' | 'probe_failed' | 'low_confidence' | 'unparsed' | 'subtitle_drift' | 'subtitle_mismatch' | 'subtitle_partial';
   detail: string;
   path: string | null;
   /** The file behind a `probe_failed` row (for Try again) or a `subtitle_drift` row (for Apply). */

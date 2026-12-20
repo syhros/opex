@@ -3,7 +3,7 @@ import type { AttentionItem } from '@opex/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { items, libraries, mediaFiles, mediaStreams, subtitleChecks, subtitleTiming } from '../src/db/schema';
-import { classify, cuesPerMinute, describeDrift, uncheckedSubtitles } from '../src/services/subtitleCheck';
+import { classify, coverage, cuesPerMinute, describeDrift, isPartial, uncheckedSubtitles } from '../src/services/subtitleCheck';
 import { createTestEnv, type TestEnv } from './helpers';
 
 const res = (offsetS: number, speed = 1, matched = true) => ({ matched, offsetS, speed, confidence: 0.5 });
@@ -58,6 +58,20 @@ describe('subtitle check: deciding', () => {
     expect(cuesPerMinute(srt(121, 5, 3600))).toBeCloseTo(12.1, 1);
     expect(cuesPerMinute(srt(31, 20))).toBeCloseTo(3.1, 1);
     expect(cuesPerMinute('')).toBeNull();
+  });
+
+  it('tells a file that covers only part of a film', () => {
+    const cov = (firstMin: number, lastMin: number) => ({ firstS: firstMin * 60, lastS: lastMin * 60, cues: 500 });
+    // Real: Matchstick Men (2–56 of 116 min), National Treasure's Spanish CD2 (0–50 of 131).
+    expect(isPartial(cov(2, 56), 116 * 60)).toBe(true);
+    expect(isPartial(cov(0, 50), 131 * 60)).toBe(true);
+    // A second half timed from where it starts.
+    expect(isPartial(cov(60, 118), 120 * 60)).toBe(true);
+    // Whole films (credits with no lines at the end), and short ones (The Snowman: 16–24 of 26).
+    expect(isPartial(cov(1, 100), 116 * 60)).toBe(false);
+    expect(isPartial(cov(16, 24), 26 * 60)).toBe(false);
+    expect(isPartial({ ...cov(2, 20), cues: 5 }, 116 * 60)).toBe(false);
+    expect(coverage('1\n00:01:00,000 --> 00:01:02,000\nA\n\n2\n01:02:03,500 --> 01:02:05,000\nB\n')).toEqual({ firstS: 60, lastS: 3723.5, cues: 2 });
   });
 
   it('says which way it is out', () => {

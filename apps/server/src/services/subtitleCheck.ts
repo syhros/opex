@@ -24,7 +24,7 @@ const BATCH = 20;
 export const DRIFT_MIN_S = 1;
 
 export interface CheckOutcome {
-  state: 'ok' | 'drift' | 'unsure' | 'mismatch';
+  state: 'ok' | 'drift' | 'unsure' | 'mismatch' | 'partial';
   offsetS: number;
   speed: number;
 }
@@ -84,6 +84,35 @@ export function cuesPerMinute(text: string): number | null {
   if (starts.length < 2) return starts.length ? 0 : null;
   const span = Math.max(...starts) - Math.min(...starts);
   return span > 0 ? starts.length / (span / 60) : null;
+}
+
+const cueStarts = (text: string) =>
+  [...text.matchAll(/(\d+):(\d\d):(\d\d)[,.](\d{3})\s*-->/g)].map((m) => +m[1]! * 3600 + +m[2]! * 60 + +m[3]! + +m[4]! / 1000);
+
+/** The stretch of the video a subtitle file covers: first and last cue start, in seconds. */
+export function coverage(text: string): { firstS: number; lastS: number; cues: number } | null {
+  const starts = cueStarts(text);
+  if (!starts.length) return null;
+  return { firstS: Math.min(...starts), lastS: Math.max(...starts), cues: starts.length };
+}
+
+/**
+ * A file that covers only part of a film: one half of a "CD1/CD2" pair (Matchstick Men's stops
+ * at 56 of 116 minutes; National Treasure's Spanish one is CD2, timed from zero) or a download
+ * cut off mid-line (Treasure Planet). Short videos are left out: a wordless short with one song
+ * (The Snowman) has lines in only a few minutes of it.
+ */
+export function isPartial(cov: { firstS: number; lastS: number; cues: number } | null, durationS: number): boolean {
+  if (!cov || cov.cues < 20 || durationS < 40 * 60) return false;
+  return cov.lastS - cov.firstS < 0.7 * durationS && (cov.lastS < 0.75 * durationS || cov.firstS > 0.25 * durationS);
+}
+
+export function coverageOf(file: string): { firstS: number; lastS: number; cues: number } | null {
+  try {
+    return coverage(fs.readFileSync(file, 'latin1'));
+  } catch {
+    return null;
+  }
 }
 
 function cuesPerMinuteIn(file: string): number | null {
@@ -154,6 +183,11 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
       record(ctx, st, { state: 'unsure', offsetS: 0, speed: 1 });
       continue;
     }
+    // Half a film's lines can't be put right by timing: say so instead.
+    if (isPartial(coverageOf(st.externalPath!), file.duration)) {
+      record(ctx, st, { state: 'partial', offsetS: 0, speed: 1 });
+      continue;
+    }
     const input = ctx.downloads?.inputFor(file.path) ?? file.path;
     const at = (f: number) => syncSubtitle(ctx, { input, audioIndex: audio.idx, subtitle: st, positionS: file.duration! * f, durationS: file.duration! });
     try {
@@ -179,22 +213,33 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
 }
 
 /** Subtitle files that line up nowhere in their video (another episode or cut), for Needs attention. */
-export function mismatchedSubtitles(ctx: Ctx): { fileId: number; itemId: number; subKey: string; path: string }[] {
+export function mismatchedSubtitles(ctx: Ctx): CheckedSubtitle[] {
+  return checkedSubtitles(ctx, 'mismatch', true);
+}
+
+/** Subtitle files that cover only part of their video, for Needs attention. */
+export function partialSubtitles(ctx: Ctx): CheckedSubtitle[] {
+  return checkedSubtitles(ctx, 'partial', false);
+}
+
+type CheckedSubtitle = { fileId: number; itemId: number; subKey: string; path: string; durationS: number };
+
+function checkedSubtitles(ctx: Ctx, state: CheckOutcome['state'], untimedOnly: boolean): CheckedSubtitle[] {
   return ctx.db.$client
     .prepare(
-      `SELECT c.file_id AS fileId, f.item_id AS itemId, c.sub_key AS subKey, s.external_path AS path
+      `SELECT c.file_id AS fileId, f.item_id AS itemId, c.sub_key AS subKey, s.external_path AS path, f.duration AS durationS
          FROM subtitle_checks c
          JOIN media_files f ON f.id = c.file_id
          JOIN media_streams s ON s.file_id = c.file_id AND s.type = 'subtitle' AND s.external_path IS NOT NULL
-        WHERE c.state = 'mismatch' AND f.item_id IS NOT NULL AND f.missing_since IS NULL
-          AND NOT EXISTS (SELECT 1 FROM subtitle_timing t WHERE t.file_id = c.file_id AND t.sub_key = c.sub_key)
+        WHERE c.state = ? AND f.item_id IS NOT NULL AND f.missing_since IS NULL
+          ${untimedOnly ? 'AND NOT EXISTS (SELECT 1 FROM subtitle_timing t WHERE t.file_id = c.file_id AND t.sub_key = c.sub_key)' : ''}
         LIMIT 1000`,
     )
-    .all()
+    .all(state)
     .filter((r) => {
       const row = r as { subKey: string; path: string };
       return row.subKey === `file:${path.basename(row.path)}`;
-    }) as { fileId: number; itemId: number; subKey: string; path: string }[];
+    }) as CheckedSubtitle[];
 }
 
 /** Subtitles the check found out of time (and not fixed or timed since), for Needs attention. */

@@ -617,9 +617,10 @@ export const subtitleChecks = sqliteTable(
     subKey: text('sub_key').notNull(),
     /**
      * ok: lines up; drift: two samples agreed on the fix below; unsure: they didn't agree;
-     * mismatch: three looks lined up nowhere (likely another episode's or cut's file).
+     * mismatch: three looks lined up nowhere (likely another episode's or cut's file);
+     * partial: the file covers only part of the video (half of a CD1/CD2 pair, or cut off).
      */
-    state: text('state', { enum: ['ok', 'drift', 'unsure', 'mismatch'] }).notNull(),
+    state: text('state', { enum: ['ok', 'drift', 'unsure', 'mismatch', 'partial'] }).notNull(),
     offsetS: real('offset_s').notNull().default(0),
     speed: real('speed').notNull().default(1),
     checkedAt: text('checked_at')

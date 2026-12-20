@@ -22,7 +22,7 @@ import { artworkOptions, LOW_CONFIDENCE, matchItem, rootItemOf, searchCandidates
 import { downloadedSubtitles, fetchSubtitle, languagesSetting, OpenSubtitlesError, osCredentials, searchMatches } from '../metadata/opensubtitles';
 import { itemSubtitles } from '../metadata/subtitleFinder';
 import { queueSubtitleSync, subtitleSyncStatus } from '../services/seriesSubtitleSync';
-import { applyDrift, describeDrift, driftedSubtitles, mismatchedSubtitles } from '../services/subtitleCheck';
+import { applyDrift, coverageOf, describeDrift, driftedSubtitles, mismatchedSubtitles, partialSubtitles } from '../services/subtitleCheck';
 import { getTmdb, tmdbHttpError, type TmdbImage } from '../metadata/tmdb';
 import { reindexItems } from '../services/search-index';
 import { requireViewer } from '../access/viewer';
@@ -432,6 +432,18 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
         path: d.path,
         fileId: d.fileId,
         subKey: d.subKey,
+      });
+    }
+    for (const p of partialSubtitles(ctx)) {
+      const cov = coverageOf(p.path);
+      const min = (s: number) => Math.round(s / 60);
+      rows.push({
+        itemId: p.itemId,
+        reason: 'subtitle_partial',
+        detail: cov
+          ? `This subtitle file only covers ${min(cov.firstS)}–${min(cov.lastS)} min of the ${min(p.durationS)} min video: probably one half of a two-part (CD1/CD2) set, or a download that was cut off. Swap it for a complete file.`
+          : 'This subtitle file covers only part of the video. Swap it for a complete file.',
+        path: p.path,
       });
     }
     for (const m of mismatchedSubtitles(ctx)) {

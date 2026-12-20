@@ -569,6 +569,7 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   unparsed: 'Name not recognised',
   subtitle_drift: 'Subtitles out of time',
   subtitle_mismatch: 'Subtitles for another video?',
+  subtitle_partial: 'Subtitles stop early',
 };
 
 const fileName = (p: string | null) => (p ? (p.split(/[\\/]/).pop() ?? p) : 'Unknown file');
