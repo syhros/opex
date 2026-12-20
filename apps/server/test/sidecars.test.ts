@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { matchSidecar } from '../src/library/parser';
-import { dropSameFiles, dropVttCopies, sidecarsFor } from '../src/library/scanner';
+import { dropPromos, dropSameFiles, dropVttCopies, sidecarsFor } from '../src/library/scanner';
 
 describe('dropVttCopies', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecars-'));
@@ -107,5 +107,22 @@ describe('a subtitle file kept twice', () => {
     const sdh = path.join(root, 'Film (2008).en.sdh.srt');
     for (const f of [plain, sdh]) fs.writeFileSync(f, '1\n00:00:01,000 --> 00:00:02,000\nLine 1\n');
     expect(dropSameFiles([plain, sdh], film)).toEqual([plain, sdh]);
+  });
+});
+
+describe('release-group promo clips', () => {
+  const MB = 1024 * 1024;
+  const sizes: Record<string, number> = {};
+  const stat = async (p: string) => sizes[p]!;
+  it('leaves out a tiny clip beside the film', async () => {
+    Object.assign(sizes, { 'a/ETRG.mp4': 3 * MB, 'a/Final Destination 2 (2003).mp4': 1400 * MB, 'b/KINGDOM  RG.mkv': 2.8 * MB, 'b/Red One  2024 1080p.mkv': 4600 * MB });
+    expect(await dropPromos(['a/ETRG.mp4', 'a/Final Destination 2 (2003).mp4'], stat)).toEqual(['a/Final Destination 2 (2003).mp4']);
+    expect(await dropPromos(['b/KINGDOM  RG.mkv', 'b/Red One  2024 1080p.mkv'], stat)).toEqual(['b/Red One  2024 1080p.mkv']);
+  });
+  it('keeps short episodes and versions that name what they are', async () => {
+    Object.assign(sizes, { 's/Show S01E01.mp4': 900 * MB, 's/Show S01E02 webisode.mp4': 12 * MB, 'f/Film (2001).mkv': 8000 * MB, 'f/Film (2001) 480p.mp4': 60 * MB, 'g/Film.mkv': 900 * MB, 'g/Other.mkv': 700 * MB });
+    expect(await dropPromos(['s/Show S01E01.mp4', 's/Show S01E02 webisode.mp4'], stat)).toHaveLength(2);
+    expect(await dropPromos(['f/Film (2001).mkv', 'f/Film (2001) 480p.mp4'], stat)).toHaveLength(2);
+    expect(await dropPromos(['g/Film.mkv', 'g/Other.mkv'], stat)).toHaveLength(2);
   });
 });

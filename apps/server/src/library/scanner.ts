@@ -97,7 +97,7 @@ export const DEFAULT_MISSING_GRACE_DAYS = 7;
 const UNPARSED_REASONS = new Set(['no season/episode marker', 'no show title', 'no title']);
 
 /** Walk one library root. `unreadable` collects folders we couldn't list. */
-async function walkRoot(root: string, signal: AbortSignal | undefined, unreadable: string[]): Promise<WalkedFile[] | null> {
+async function walkRoot(root: string, signal: AbortSignal | undefined, unreadable: string[], promos: string[] = []): Promise<WalkedFile[] | null> {
   const out: WalkedFile[] = [];
   const realRoot = safeRealpath(root);
   const visited = new Set<string>();
@@ -142,9 +142,32 @@ async function walkRoot(root: string, signal: AbortSignal | undefined, unreadabl
       else if (isFile && isSubtitleFile(e.name)) subs.push(full);
       if (isDir && !e.isSymbolicLink() && SUBS_DIR.test(e.name)) subs.push(...(await subtitleFilesIn(full, 1)));
     }
-    for (const v of videos) out.push({ path: v, root, subs, alone: videos.length === 1 });
+    const kept = await dropPromos(videos);
+    promos.push(...videos.filter((v) => !kept.includes(v)));
+    for (const v of kept) out.push({ path: v, root, subs, alone: kept.length === 1 });
   }
   return out;
+}
+
+/** Names that say which film or episode a file is: a year, or an episode number. */
+const NAMES_A_TITLE = /(?:^|[^0-9])(?:19|20)\d{2}(?:[^0-9]|$)|s\d{1,2}[ ._-]?e\d{1,3}|\d{1,2}x\d{2}/i;
+
+/**
+ * Release groups drop a short promo clip beside the film ("ETRG.mp4", "KINGDOM  RG.mkv", about
+ * 20 seconds), and it became a second "version" of the film. Leave out a small video when the
+ * same folder holds one at least 30 times its size and its name gives no year or episode
+ * number. Files named "sample" are already left out by the parser.
+ */
+export async function dropPromos(videos: string[], statSize = async (p: string) => (await fs.promises.stat(p)).size): Promise<string[]> {
+  if (videos.length < 2) return videos;
+  const sizes = new Map<string, number>();
+  for (const v of videos) sizes.set(v, await statSize(v).catch(() => -1));
+  const biggest = Math.max(...sizes.values());
+  return videos.filter((v) => {
+    const size = sizes.get(v)!;
+    const promo = size >= 0 && size < 64 * 1024 * 1024 && biggest >= 30 * size && !NAMES_A_TITLE.test(path.basename(v, path.extname(v)));
+    return !promo;
+  });
 }
 
 // ── Item resolution ──────────────────────────────────────────────────────
@@ -539,10 +562,11 @@ export async function scanLibrary(
   progress({ seen: 0, total: null, message: 'Listing files' });
 
   const unreadable: string[] = [];
+  const promos: string[] = [];
   const okRoots: string[] = [];
   const walked: WalkedFile[] = [];
   for (const root of lib.paths) {
-    const files = await walkRoot(path.resolve(root), opts.signal, unreadable);
+    const files = await walkRoot(path.resolve(root), opts.signal, unreadable, promos);
     if (!files) {
       report.rootsOk = false;
       ctx.log.warn({ libraryId, root }, 'library root unreadable; skipping missing-file detection for it');
@@ -558,6 +582,11 @@ export async function scanLibrary(
   const seen = new Set<number>();
   // On disk but not this library's any more (an episode a Films library used to take): removed now.
   const dropped: number[] = [];
+  // Promo clips indexed before they were left out: removed, not flagged as missing.
+  for (const p of promos) {
+    const prev = existing.get(p);
+    if (prev) dropped.push(prev.id);
+  }
   // Folders a library of the other kind also covers (one downloads folder for films and TV):
   // a film there isn't a badly named episode, and the other way round.
   const others = ctx.db
@@ -719,7 +748,7 @@ export async function scanLibrary(
   const now = iso();
   const goneNow: number[] = [];
   for (const f of existing.values()) {
-    if (seen.has(f.id)) continue;
+    if (seen.has(f.id) || dropped.includes(f.id)) continue;
     const root = okRoots.find((r) => isWithin(r, f.path));
     const configured = lib.paths.some((r) => isWithin(r, f.path));
     if (configured && !root) continue; // root offline: don't flag
