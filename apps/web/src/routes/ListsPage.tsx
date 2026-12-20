@@ -158,7 +158,7 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
       ) : cells.length === 0 ? (
         <EmptyState icon={<Bookmark />} title={filter === 'all' ? 'Your Watchlist is empty' : 'Nothing matches this filter'}>
           {filter === 'all'
-            ? 'Tap the + on any film or show, or long-press a poster and choose “Add to Watchlist”, to save it for later.'
+            ? 'Use the bookmark button on a film or show’s page, or long-press a poster and choose “Add to Watchlist”, to save it for later.'
             : 'Try another filter.'}
         </EmptyState>
       ) : (

@@ -6,6 +6,7 @@
 import { useParams, useRouter, useSearch } from '@tanstack/react-router';
 import {
   Airplay,
+  AppWindow,
   ArrowLeft,
   Captions,
   Gauge,
@@ -78,6 +79,9 @@ type WebkitVideo = HTMLVideoElement & {
 };
 
 /** A friend's server (/s/<server>/watch/<id>): the player as a plain page, no mini player. */
+/** How long the controls take clicks after they start to fade (a little over --dur-base). */
+const CHROME_LINGER_MS = 260;
+
 export function PlayerPage() {
   const { itemId } = useParams({ strict: false }) as { itemId: string };
   const search = useSearch({ strict: false }) as WatchSearch;
@@ -734,6 +738,7 @@ function Player({
   // ── gestures ──
   const tapRef = useRef<{ t: number; x: number; timer: ReturnType<typeof setTimeout> | null }>({ t: 0, x: 0, timer: null });
   const downRef = useRef<{ x: number; y: number; type: string } | null>(null);
+  const chromeHiddenAt = useRef(0);
   const onPointerDown = (e: React.PointerEvent) => {
     downRef.current = { x: e.clientX, y: e.clientY, type: e.pointerType };
   };
@@ -748,8 +753,13 @@ function Player({
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const rel = (e.clientX - rect.left) / rect.width;
     if (down.type === 'mouse') {
-      // Desktop: click = play/pause, double-click = fullscreen.
+      // Desktop: click = play/pause, double-click = fullscreen. A click just as the controls
+      // went away was meant for them: bring them back rather than pause.
       const now = Date.now();
+      if (now - chromeHiddenAt.current < CHROME_LINGER_MS * 2) {
+        poke();
+        return;
+      }
       if (now - tapRef.current.t < 280) {
         if (tapRef.current.timer) clearTimeout(tapRef.current.timer);
         tapRef.current.t = 0;
@@ -870,6 +880,17 @@ function Player({
     shiftCaptions ? captionShiftCss('#opex-video', captionShiftPx / (crop?.scale ?? 1)) : '',
   ].join('\n');
   const showChrome = controlsVisible || !playing || pb.status !== 'ready';
+  // The controls fade out over --dur-base: they keep taking clicks until they're gone, or a click
+  // aimed at Captions as they fade would land on the video and pause it.
+  const [chromeFading, setChromeFading] = useState(false);
+  useEffect(() => {
+    if (showChrome) return;
+    chromeHiddenAt.current = Date.now();
+    setChromeFading(true);
+    const t = setTimeout(() => setChromeFading(false), CHROME_LINGER_MS);
+    return () => clearTimeout(t);
+  }, [showChrome]);
+  const chromeLive = showChrome || chromeFading;
   const ctl = 'grid size-11 place-items-center rounded-pill text-white hover:bg-white/15 transition-colors [&_svg]:size-[1.35rem]';
   useNativeMiniHole(rootEl, native, mini && !poppedOut);
   useEffect(() => {
@@ -1002,7 +1023,7 @@ function Player({
       >
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.65),transparent_22%,transparent_62%,rgba(0,0,0,0.8))]" />
         {/* top bar */}
-        <div className={cn('opex-titlebar relative flex items-start gap-2 px-[max(0.75rem,var(--safe-left))] pt-[max(0.75rem,var(--safe-top))] pr-[max(0.75rem,var(--safe-right))]', showChrome && 'pointer-events-auto')}>
+        <div className={cn('opex-titlebar relative flex items-start gap-2 px-[max(0.75rem,var(--safe-left))] pt-[max(0.75rem,var(--safe-top))] pr-[max(0.75rem,var(--safe-right))]', chromeLive && 'pointer-events-auto')}>
           <button type="button" className={ctl} onClick={close} aria-label="Close player" title="Back (Esc)">
             <ArrowLeft />
           </button>
@@ -1073,7 +1094,7 @@ function Player({
         </div>
 
         {/* bottom bar */}
-        <div ref={bottomBarRef} className={cn('relative px-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] pb-[max(0.75rem,var(--safe-bottom))]', showChrome && 'pointer-events-auto')}>
+        <div ref={bottomBarRef} className={cn('relative px-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] pb-[max(0.75rem,var(--safe-bottom))]', chromeLive && 'pointer-events-auto')}>
           {currentChapter?.title ? <p className="mb-1 truncate text-xs text-white/70">{currentChapter.title}</p> : null}
           <LiveScrubber
             videoRef={videoRef}
@@ -1224,7 +1245,7 @@ function Player({
             )}
             {canPopOut ? (
               <button type="button" data-testid="pop-out" className={ctl} onClick={popOut} aria-label="Pop out the player" title="Pop out: a small player on top of other windows">
-                <PictureInPicture2 />
+                <AppWindow />
               </button>
             ) : null}
             {showNativePlayer ? (

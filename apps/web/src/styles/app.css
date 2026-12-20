@@ -176,6 +176,15 @@
       linear-gradient(to top, var(--bg-0) 0%, color-mix(in srgb, var(--bg-0) 70%, transparent) 30%, transparent 65%),
       linear-gradient(to right, color-mix(in srgb, var(--bg-0) 75%, transparent) 0%, transparent 60%);
   }
+  /* Phones: the poster runs under the status bar and the page header, and a bright corner
+     (Django's white sky) left them unreadable. */
+  @media (max-width: 639px) {
+    .hero-scrim {
+      background:
+        linear-gradient(to bottom, color-mix(in srgb, var(--bg-0) 55%, transparent) 0%, transparent 18%),
+        linear-gradient(to top, var(--bg-0) 0%, color-mix(in srgb, var(--bg-0) 70%, transparent) 30%, transparent 65%);
+    }
+  }
 
   .pt-safe {
     padding-top: var(--safe-top);

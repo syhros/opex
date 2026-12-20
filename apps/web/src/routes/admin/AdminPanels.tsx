@@ -1,8 +1,8 @@
 /** The admin panels shown in Settings' server sections: overview, libraries, needs attention and logs. */
 import { Link } from '@tanstack/react-router';
 import {
-  AlertTriangle,
   ArrowLeft,
+  CircleCheck,
   Eye,
   Film,
   HardDrive,
@@ -730,7 +730,7 @@ function OpenAttention({ onShowIgnored }: { onShowIgnored: () => void }) {
   if (q.data.length === 0)
     return (
       <SettingsSection title="To fix" description={notes} action={actions} bare>
-        <EmptyState icon={<AlertTriangle />} title="All clear">
+        <EmptyState icon={<CircleCheck />} title="All clear">
           Every item is matched and readable.
         </EmptyState>
       </SettingsSection>

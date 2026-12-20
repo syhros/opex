@@ -75,7 +75,7 @@ export function Scrubber({ current, duration, buffered, chapters, trickplay, onS
         aria-valuemax={Math.round(d)}
         aria-valuenow={Math.round(shown)}
         aria-valuetext={`${formatClock(shown)} of ${formatClock(d)}`}
-        className="group/scrub relative flex h-6 cursor-pointer touch-none items-center outline-none"
+        className="group/scrub relative flex h-6 cursor-pointer touch-none items-center outline-none [@media(pointer:coarse)]:-my-2 [@media(pointer:coarse)]:h-10"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           const t = timeAt(e.clientX);

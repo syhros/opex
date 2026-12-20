@@ -164,6 +164,9 @@ function HeroContent({ item }: { item: ItemSummary }) {
   const logoSrc = item.logo ? imageUrl(item.logo.id, 640, 'webp', item.remote ? item.remote.serverId : undefined) : null;
   const logo = useImageOk(logoSrc);
   const meta = [item.year, item.kind === 'show' ? 'TV' : formatRuntime(item.runtimeMin), item.certification, item.genres.slice(0, 2).join(', ')].filter(Boolean);
+  // Phones show the poster (HeroBackdrop), which has the title printed on it: drawing the logo
+  // too put "DJANGO" on screen twice. The link keeps the title for screen readers.
+  const onPoster = item.poster ? 'max-sm:hidden' : '';
   const detailLink =
     item.kind === 'show' ? (
       <ScopedLink to="/show/$id" params={{ id: String(item.id) }} className="inline-flex h-12 items-center gap-2 rounded-pill border border-line-2 bg-bg-3/60 px-5 font-semibold backdrop-blur hover:bg-bg-4">
@@ -177,7 +180,7 @@ function HeroContent({ item }: { item: ItemSummary }) {
   return (
     <div className="animate-fade-in">
       {/* The title opens the info page (Play starts it). */}
-      <ItemLink item={item} className="block w-fit max-w-full" aria-label={`${item.title}, more info`}>
+      <ItemLink item={item} className={cn('block w-fit max-w-full', onPoster)} aria-label={`${item.title}, more info`}>
         {item.logo && logo.ok ? (
           <img
             src={logoSrc!}

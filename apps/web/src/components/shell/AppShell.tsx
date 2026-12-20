@@ -190,14 +190,18 @@ function TopNav() {
   };
 
   const linkCls = (active: boolean) =>
-    cn('rounded-pill px-3.5 py-2 text-base font-medium transition-colors', active ? 'text-fg-0 bg-bg-3/70' : 'text-fg-2 hover:text-fg-0');
+    cn(
+      'rounded-pill px-3.5 py-2 text-base font-medium transition-colors',
+      active ? 'text-fg-0 bg-bg-3/70' : scrolled ? 'text-fg-2 hover:text-fg-0' : 'text-fg-1 hover:text-fg-0 [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]',
+    );
 
   return (
     <header
       data-testid="topnav"
       className={cn(
         'fixed inset-x-0 top-0 z-40 hidden h-[var(--topnav-h)] items-center gap-6 px-10 transition-colors duration-[var(--dur-base)] lg:flex',
-        scrolled ? 'glass border-b border-line-1' : 'bg-gradient-to-b from-bg-0/80 to-transparent',
+        // Over bright hero art (Django's white sky) the links need more than a light fade.
+        scrolled ? 'glass border-b border-line-1' : 'bg-gradient-to-b from-bg-0/90 via-bg-0/50 to-transparent',
       )}
     >
       <NavLink to="/" aria-label="opex home" className="flex items-center gap-2 rounded-md">
