@@ -294,8 +294,31 @@ export function probeErrorLine(stderr: string): string {
     .map((l) => l.trim())
     .filter(Boolean);
   if (!lines.length) return '';
+  // A torrent client sets aside the whole file and fills it in as pieces arrive, so an unfinished
+  // download starts with zeros. Matroska says so only in a line above the generic one.
+  if (lines.some((l) => /0x00 at pos 0 \(0x0\)/i.test(l))) return 'the file starts with empty data (0x00 at pos 0)';
   const telling = /moov atom not found|invalid data found|permission denied|no such file|end of file|truncat|could not find codec|unsupported|corrupt|EBML|error reading/i;
   const line = [...lines].reverse().find((l) => telling.test(l)) ?? lines.at(-1)!;
-  // Drop the "[mov,mp4,m4a @ 0x…]" prefix.
-  return line.replace(/^\[[^\]]*@ 0x[0-9a-f]+\]\s*/i, '').slice(0, 500);
+  // Drop the "[mov,mp4,m4a @ 0x…]" prefix (Windows builds print the address without "0x") and the
+  // file's own path, which the row already shows.
+  return line
+    .replace(/^\[[^\]]*@ (?:0x)?[0-9a-f]+\]\s*/i, '')
+    .replace(/^(?:[a-z]:)?[\\/].*\.[a-z0-9]{2,4}:\s+/i, '')
+    .slice(0, 500);
+}
+
+/**
+ * A file whose size can't hold its own running time: a download cut short keeps the header (and so
+ * the full duration) but not the picture, so it plays for a moment and stops. Below 100 kbit/s
+ * across more than five minutes is far under any real video.
+ */
+export function looksIncomplete(f: { size: number | null; duration: number | null }): boolean {
+  if (!f.size || !f.duration || f.duration < 300) return false;
+  return (f.size * 8) / f.duration < 100_000;
+}
+
+export function describeIncomplete(f: { size: number | null; duration: number | null }): string {
+  const mb = (f.size ?? 0) / 1e6;
+  const size = mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round((f.size ?? 0) / 1e3)} kB`;
+  return `The file looks incomplete: ${size} for ${Math.round((f.duration ?? 0) / 60)} minutes, so it will stop early. A download that didn’t finish?`;
 }

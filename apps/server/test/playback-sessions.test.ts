@@ -121,3 +121,57 @@ describe('playback sessions: files must be inside their library', () => {
     expect(res.json().error).toBe('forbidden_path');
   });
 });
+
+describe('playback sessions: which copy plays', () => {
+  let env: TestEnv;
+  let libraryId: number;
+  let root: string;
+  beforeAll(async () => {
+    env = await createTestEnv();
+    root = path.join(env.dir, 'lib');
+    fs.mkdirSync(root, { recursive: true });
+    libraryId = env.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [root] }).returning().get().id;
+  });
+  afterAll(() => env.close());
+
+  const copy = (itemId: number, name: string, size: number, probeState: 'done' | 'failed' | 'pending') => {
+    const p = path.join(root, name);
+    fs.writeFileSync(p, 'x');
+    return env.ctx.db.insert(mediaFiles).values({ libraryId, itemId, path: p, size, mtime: 1, probeState, duration: probeState === 'done' ? 10 : null }).returning().get();
+  };
+
+  it('skips a bigger copy that could not be read (an unfinished download) and plays the good one', async () => {
+    const item = env.ctx.db.insert(items).values({ libraryId, kind: 'movie', title: 'Two Copies', sortTitle: 'Two Copies' }).returning().get();
+    const good = copy(item.id, 'good.mkv', 400, 'done');
+    copy(item.id, 'zeroed.mkv', 800, 'failed');
+    copy(item.id, 'new.mkv', 900, 'pending');
+    expect(env.ctx.playback.pickFile(item).id).toBe(good.id);
+    const res = await env.app.inject({ method: 'POST', url: '/api/playback/sessions', headers: { cookie: env.cookie }, payload: { itemId: item.id, profile: CHROME_DESKTOP_PROFILE } });
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('prefers a whole copy over a bigger-looking one that was cut short', () => {
+    const item = env.ctx.db.insert(items).values({ libraryId, kind: 'movie', title: 'Cut Short', sortTitle: 'Cut Short' }).returning().get();
+    const p = (n: string) => path.join(root, n);
+    fs.writeFileSync(p('whole.mkv'), 'x');
+    fs.writeFileSync(p('cut.mkv'), 'x');
+    // 54 minutes in 3.5 MB (the header survived, the picture didn't) vs a whole 400 MB copy.
+    const cut = env.ctx.db.insert(mediaFiles).values({ libraryId, itemId: item.id, path: p('cut.mkv'), size: 3_502_864, mtime: 1, probeState: 'done', duration: 3230 }).returning().get();
+    expect(env.ctx.playback.pickFile(item).id).toBe(cut.id);
+    const whole = env.ctx.db.insert(mediaFiles).values({ libraryId, itemId: item.id, path: p('whole.mkv'), size: 3_000_000, mtime: 1, probeState: 'done', duration: 60 }).returning().get();
+    expect(env.ctx.playback.pickFile(item).id).toBe(whole.id);
+  });
+
+  it('still says "not analysed yet" when no copy has been read', () => {
+    const item = env.ctx.db.insert(items).values({ libraryId, kind: 'movie', title: 'Pending', sortTitle: 'Pending' }).returning().get();
+    copy(item.id, 'pending.mkv', 100, 'pending');
+    expect(() => env.ctx.playback.pickFile(item)).toThrow(/not been analysed/);
+  });
+
+  it('an explicit copy is still honoured', () => {
+    const item = env.ctx.db.insert(items).values({ libraryId, kind: 'movie', title: 'Chosen', sortTitle: 'Chosen' }).returning().get();
+    const bad = copy(item.id, 'chosen-bad.mkv', 100, 'failed');
+    copy(item.id, 'chosen-good.mkv', 50, 'done');
+    expect(() => env.ctx.playback.pickFile(item, bad.id)).toThrow(/not been analysed|could not be read/);
+  });
+});

@@ -118,12 +118,26 @@ describe('Needs attention: ffprobe not starting', () => {
   });
 });
 
+describe('Needs attention: a file cut short', () => {
+  it('flags a file far too small for its running time, and leaves a normal one alone', async () => {
+    const lib = env.ctx.db.select().from(libraries).get()!;
+    const film = env.ctx.db.select().from(items).all().find((i) => i.kind === 'movie')!;
+    const cut = env.ctx.db.insert(mediaFiles).values({ libraryId: lib.id, itemId: film.id, path: `${env.dir}/cut.mkv`, size: 3_502_864, mtime: 1, probeState: 'done', duration: 3230 }).returning().get().id;
+    const whole = env.ctx.db.insert(mediaFiles).values({ libraryId: lib.id, itemId: film.id, path: `${env.dir}/whole.mkv`, size: 400_000_000, mtime: 1, probeState: 'done', duration: 2780 }).returning().get().id;
+    const rows = (await list()).filter((a) => a.reason === 'probe_failed');
+    expect(rows.map((r) => r.path)).toEqual([`${env.dir}/cut.mkv`]);
+    expect(rows[0]!.detail).toMatch(/incomplete: 3\.5 MB for 54 minutes/);
+    for (const id of [cut, whole]) env.ctx.db.delete(mediaFiles).where(eq(mediaFiles.id, id)).run();
+  });
+});
+
 describe('explainProbeError', () => {
   it('turns ffprobe errors into plain words', async () => {
     const { explainProbeError } = await import('../src/routes/metadata');
     expect(explainProbeError('moov atom not found')).toMatch(/incomplete/i);
     expect(explainProbeError('Permission denied')).toMatch(/permission/i);
     expect(explainProbeError(null)).toBeTruthy();
+    expect(explainProbeError('the file starts with empty data (0x00 at pos 0)')).toMatch(/hasn’t finished/);
     // Not the file's fault: ffprobe itself couldn't run.
     expect(explainProbeError('ffprobe failed to start: spawn ffprobe ENOENT')).toMatch(/couldn’t run ffprobe/);
   });

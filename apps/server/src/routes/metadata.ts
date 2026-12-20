@@ -8,12 +8,13 @@ import {
   type AttentionItem,
   type MatchCandidate,
 } from '@opex/shared';
-import { and, asc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError, requireAdmin, requireUser, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { images, itemImages, items, libraries, mediaFiles, type Item } from '../db/schema';
+import { describeIncomplete } from '../library/probe';
 import { summariesFor } from '../library/summaries';
 import { getTrickplayInfo, trickplaySheetPath } from '../library/trickplay';
 import { enqueueArtwork, ensureImageLocal, imageRefOf, storeUploadedArtwork, upsertImage } from '../metadata/artwork';
@@ -32,7 +33,9 @@ const idParam = z.object({ id: z.coerce.number().int().positive() });
 export function explainProbeError(raw: string | null): string {
   const e = raw ?? '';
   if (/failed to start/i.test(e)) return `opex couldn’t run ffprobe, so it can’t read any file. Reinstall opex (on Linux or Docker, check ffmpeg is installed). (${e})`;
-  const why = /moov atom not found|end of file|truncat|partial file/i.test(e)
+  const why = /starts with empty data/i.test(e)
+    ? 'The file is empty inside: most likely a download that hasn’t finished (or was stopped).'
+    : /moov atom not found|end of file|truncat|partial file/i.test(e)
     ? 'The file looks incomplete: still copying, or a download that didn’t finish.'
     : /invalid data found|EBML|corrupt|error reading header/i.test(e)
       ? 'The file looks damaged, or isn’t really a video file.'
@@ -387,6 +390,14 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       if (noFfprobe.length > 1 && noFfprobe.includes(f)) continue;
       rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: explainProbeError(f.error), path: f.path, fileId: f.id });
     }
+    // Read fine, but far too small for its running time: it will stop partway through.
+    const short = ctx.db
+      .select({ id: mediaFiles.id, itemId: mediaFiles.itemId, path: mediaFiles.path, size: mediaFiles.size, duration: mediaFiles.duration })
+      .from(mediaFiles)
+      .where(and(eq(mediaFiles.probeState, 'done'), isNull(mediaFiles.missingSince), isNotNull(mediaFiles.itemId), gt(mediaFiles.duration, 300), sql`${mediaFiles.size} * 8.0 / ${mediaFiles.duration} < 100000`))
+      .limit(500)
+      .all();
+    for (const f of short) rows.push({ itemId: f.itemId!, reason: 'probe_failed', detail: describeIncomplete(f), path: f.path, fileId: f.id });
 
     const low = ctx.db
       .select()

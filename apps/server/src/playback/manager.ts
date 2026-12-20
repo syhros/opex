@@ -42,6 +42,7 @@ import {
 import { HttpError, type AuthUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { items, libraries, mediaFiles, mediaStreams, userItemState, type Item, type MediaFile, type MediaStream } from '../db/schema';
+import { looksIncomplete } from '../library/probe';
 import { isInsideRoots } from '../library/paths';
 import { loadItemSummaries, nextEpisodeId, nextFilmId } from '../dto/items';
 import { prefsForItem } from '../services/prefs';
@@ -265,8 +266,15 @@ export class PlaybackManager {
           .all();
       }
     }
-    const chosen = fileId ? candidates.find((f) => f.id === fileId) : candidates.sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
+    // The biggest copy that has been read. A bigger copy that couldn't be read (often an unfinished
+    // download, all zeros) or hasn't been read yet must not hide a good one next to it, and a copy
+    // too small for its running time (cut short) comes after a whole one.
+    const readable = (f: MediaFile) => (f.probeState === 'done' ? (looksIncomplete(f) ? 1 : 0) : f.probeState === 'pending' ? 2 : 3);
+    const chosen = fileId
+      ? candidates.find((f) => f.id === fileId)
+      : candidates.sort((a, b) => readable(a) - readable(b) || (b.size ?? 0) - (a.size ?? 0))[0];
     if (!chosen) throw new HttpError(404, 'no_file', 'No playable file for this item');
+    if (chosen.probeState === 'failed') throw new HttpError(409, 'unreadable', 'This file could not be read: it may be damaged or an unfinished download');
     if (chosen.probeState !== 'done') throw new HttpError(409, 'not_probed', 'This file has not been analysed yet');
     return chosen;
   }

@@ -219,4 +219,17 @@ describe('probeErrorLine', () => {
     expect(probeErrorLine(stderr)).toMatch(/moov atom not found|Invalid data/);
     expect(probeErrorLine(stderr)).not.toContain('@ 0x');
   });
+
+  it('spots an unfinished download that starts with zeros, and drops a Windows prefix and the path', async () => {
+    const { probeErrorLine } = await import('../src/library/probe');
+    const zeros = [
+      '[matroska,webm @ 000002177908d3c0] 0x00 at pos 0 (0x0) invalid as first byte of an EBML number',
+      '[matroska,webm @ 000002177908d3c0] EBML header parsing failed',
+      'F:\\TV\\Severance\\S02E02.mkv: Invalid data found when processing input',
+    ].join('\r\n');
+    expect(probeErrorLine(zeros)).toMatch(/starts with empty data/);
+    expect(probeErrorLine('F:\\TV\\Show\\S01E01.mkv: Invalid data found when processing input')).toBe('Invalid data found when processing input');
+    expect(probeErrorLine('/media/TV/S01E01.mp4: Invalid data found when processing input')).toBe('Invalid data found when processing input');
+    expect(probeErrorLine('[mov,mp4 @ 000001b91b165400] moov atom not found')).toBe('moov atom not found');
+  });
 });
