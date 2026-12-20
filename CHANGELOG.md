@@ -4,6 +4,29 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.18]
+
+Watch together, updates, large libraries and Home, each checked live.
+
+### Added
+- With joined libraries, a title only a friend has (from Trending, Search or your Watchlist) says
+  which server has it, and plays or opens from their copy.
+
+### Changed
+- Scrolling a large library at the smallest poster size no longer stutters: the poster buttons are
+  frosted only on hover, and library posters no longer fade in. The A–Z rail reaches the end of a
+  large library with far fewer requests.
+
+### Fixed
+- **Playback:** when opex restarts (to update, say), people watching carry on from the same second
+  instead of getting "This video didn't play". Other video errors are in plain words.
+- **Watch together:** when opex restarts, the room says it has closed and everyone carries on alone,
+  instead of showing "2 watching" while drifting apart.
+- **Updates:** "Check now" starts the download on Windows, as the daily check does. A refused
+  download says so on Home instead of "ready", and its Try again only downloads again. Home reloads
+  itself on the new version after "Restart and update". The update card fits a phone.
+- **Home:** someone who can't see any library is told why Home is empty, even with a playlist.
+
 ## [1.0.17]
 
 Fixes from a long test on a real library, and the design changes from its review.
