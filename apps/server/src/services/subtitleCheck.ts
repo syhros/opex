@@ -168,8 +168,42 @@ function record(ctx: Ctx, st: MediaStream, o: CheckOutcome): void {
     .run();
 }
 
+const PARTIAL_SWEEP_KEY = 'subtitle_partial_sweep';
+
+/**
+ * Files checked before opex looked for half-length subtitle files (CD1 of a CD1/CD2 pair, a cut-off
+ * download) were never looked at again. Once, test what's already checked: it reads only the
+ * subtitle text, no audio. Returns how many were found.
+ */
+export function sweepPartial(ctx: Ctx): number {
+  if (ctx.settings.getValue<number>(PARTIAL_SWEEP_KEY) === 1) return 0;
+  const rows = ctx.db.$client
+    .prepare(
+      `SELECT c.file_id AS fileId, c.sub_key AS subKey, s.external_path AS path, f.duration AS durationS
+         FROM subtitle_checks c
+         JOIN media_files f ON f.id = c.file_id AND f.missing_since IS NULL AND f.duration IS NOT NULL
+         JOIN media_streams s ON s.file_id = c.file_id AND s.type = 'subtitle' AND s.external_path IS NOT NULL
+        WHERE c.state IN ('ok', 'drift', 'unsure')`,
+    )
+    .all() as { fileId: number; subKey: string; path: string; durationS: number }[];
+  let found = 0;
+  const mark = ctx.db.$client.prepare(`UPDATE subtitle_checks SET state = 'partial', offset_s = 0, speed = 1 WHERE file_id = ? AND sub_key = ?`);
+  for (const r of rows) {
+    const st = ctx.db.select().from(mediaStreams).where(and(eq(mediaStreams.fileId, r.fileId), eq(mediaStreams.externalPath, r.path))).get();
+    if (!st || subKey(st) !== r.subKey) continue;
+    if (isPartial(coverageOf(r.path), r.durationS)) {
+      mark.run(r.fileId, r.subKey);
+      found++;
+    }
+  }
+  ctx.settings.setValue(PARTIAL_SWEEP_KEY, 1);
+  return found;
+}
+
 async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
   if (!ctx.settings.get().subtitleCheck) return;
+  const swept = sweepPartial(ctx);
+  if (swept) jc.log.info({ partial: swept }, 'subtitle files that stop early, among those checked before');
   const todo = uncheckedSubtitles(ctx, BATCH);
   let drift = 0;
   for (let i = 0; i < todo.length; i++) {

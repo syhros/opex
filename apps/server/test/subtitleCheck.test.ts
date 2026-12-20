@@ -3,7 +3,7 @@ import type { AttentionItem } from '@opex/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { items, libraries, mediaFiles, mediaStreams, subtitleChecks, subtitleTiming } from '../src/db/schema';
-import { classify, coverage, cuesPerMinute, describeDrift, isPartial, uncheckedSubtitles } from '../src/services/subtitleCheck';
+import { classify, coverage, cuesPerMinute, describeDrift, isPartial, sweepPartial, uncheckedSubtitles } from '../src/services/subtitleCheck';
 import { createTestEnv, type TestEnv } from './helpers';
 
 const res = (offsetS: number, speed = 1, matched = true) => ({ matched, offsetS, speed, confidence: 0.5 });
@@ -159,5 +159,45 @@ describe('subtitle check: Needs attention', () => {
     env.ctx.db.insert(subtitleTiming).values({ fileId, subKey: 'file:night.fr.srt', offsetS: 0, speed: 1.04271, source: 'download' }).run();
     const list = (await api('GET', '/api/admin/attention')).json<AttentionItem[]>().filter((a) => a.reason === 'subtitle_drift');
     expect(list).toHaveLength(0);
+  });
+});
+
+describe('subtitle check: files checked before half-length files were looked for', () => {
+  let env: TestEnv;
+  afterAll(() => env.close());
+
+  it('marks those that stop early, once', async () => {
+    env = await createTestEnv();
+    const fs = await import('node:fs');
+    const db = env.ctx.db;
+    const lib = db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [env.dir] }).returning().get();
+    const film = db.insert(items).values({ libraryId: lib.id, kind: 'movie', title: 'Two Discs', sortTitle: 'Two Discs' }).returning().get();
+    const f = db.insert(mediaFiles).values({ libraryId: lib.id, itemId: film.id, path: path.join(env.dir, 'two.mkv'), size: 1, mtime: 1, probeState: 'done', duration: 7200 }).returning().get();
+    const ts = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')},000`;
+    const srtFile = (name: string, fromS: number, toS: number) => {
+      const p = path.join(env.dir, name);
+      const n = 300;
+      fs.writeFileSync(p, Array.from({ length: n }, (_, i) => { const s = Math.round(fromS + ((toS - fromS) * i) / (n - 1)); return `${i + 1}\n${ts(s)} --> ${ts(s + 1)}\nLine ${i}\n`; }).join('\n'));
+      return p;
+    };
+    const half = srtFile('two.cd1.en.srt', 60, 3000);
+    const whole = srtFile('two.en.srt', 60, 6900);
+    db.insert(mediaStreams)
+      .values([
+        { fileId: f.id, idx: -1, type: 'subtitle', codec: 'subrip', language: 'eng', externalPath: half },
+        { fileId: f.id, idx: -1, type: 'subtitle', codec: 'subrip', language: 'eng', externalPath: whole },
+      ])
+      .run();
+    db.insert(subtitleChecks).values([
+      { fileId: f.id, subKey: 'file:two.cd1.en.srt', state: 'ok', offsetS: 0, speed: 1 },
+      { fileId: f.id, subKey: 'file:two.en.srt', state: 'ok', offsetS: 0, speed: 1 },
+    ]).run();
+    expect(sweepPartial(env.ctx)).toBe(1);
+    const state = (k: string) => db.select().from(subtitleChecks).where(and(eq(subtitleChecks.fileId, f.id), eq(subtitleChecks.subKey, k))).get()?.state;
+    expect(state('file:two.cd1.en.srt')).toBe('partial');
+    expect(state('file:two.en.srt')).toBe('ok');
+    // Once only: a later run doesn't read every file again.
+    db.update(subtitleChecks).set({ state: 'ok' }).run();
+    expect(sweepPartial(env.ctx)).toBe(0);
   });
 });
