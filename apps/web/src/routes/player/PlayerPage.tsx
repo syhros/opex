@@ -160,10 +160,13 @@ function Player({
     nativeSubtitlesRef,
   });
   const session = pb.session;
-  const seriesShowId = session?.item.kind === 'episode' ? session.item.showId : null;
+  const ownServer = currentScope() === null;
+  // A series' subtitle choice is kept on this server, by this server's show id: a friend's show
+  // id is another number space, so on their server there's none (it would read, and overwrite,
+  // the choice for whichever of your shows has that id).
+  const seriesShowId = ownServer && session?.item.kind === 'episode' ? session.item.showId : null;
   const seriesSubs = useSeriesSubtitles(seriesShowId);
   const setSeries = useSetSeriesSubtitles(seriesShowId);
-  const ownServer = currentScope() === null;
   const timing = useSubtitleTiming({ itemId, ownServer, session, activeSubtitle: pb.activeSubtitle });
   const { offset: subOffset, speed: subSpeed, apply: applyTiming } = timing;
   nativeSubtitlesRef.current = { delayS: subOffset, speed: subSpeed, style: nativeSubtitleStyle(prefs.subtitleStyle) };
