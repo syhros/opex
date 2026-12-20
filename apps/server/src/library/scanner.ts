@@ -34,6 +34,7 @@ import {
 } from './parser';
 import { isWithin, relPath, safeRealpath } from './paths';
 import { sidecarStreams } from './probe';
+import { guessSidecarLanguage } from './subtitleLanguage';
 
 export interface ScanProgress {
   seen: number;
@@ -343,7 +344,11 @@ export function regroupShows(ctx: Ctx, libraryId: number): number[] {
 // ── Sidecars ─────────────────────────────────────────────────────────────
 
 function sidecarsFor(file: string, subs: string[]): SidecarInfo[] {
-  return subs.map((s) => matchSidecar(file, s)).filter((s): s is SidecarInfo => s !== null).sort((a, b) => a.path.localeCompare(b.path));
+  return subs
+    .map((s) => matchSidecar(file, s))
+    .filter((s): s is SidecarInfo => s !== null)
+    .map((s) => (s.language ? s : { ...s, language: guessSidecarLanguage(s.path, s.codec) }))
+    .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Replace external subtitle streams when the sidecar set changed. Returns true if changed. */
