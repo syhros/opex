@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { plural } from '@/lib/format';
 import { useDocumentTitle } from '@/lib/hooks';
 import { qk } from '@/lib/queryKeys';
-import { useContinue, useRemoveFromContinue, useSetWatched, undoRemoveFromContinue } from '@/queries/items';
+import { useContinue, useHome, useRemoveFromContinue, useSetWatched, undoRemoveFromContinue } from '@/queries/items';
+import { HomeRowView } from '@/routes/home/HomePage';
+import { PageHeader } from '@/components/shell/PageHeader';
 import { LandscapeCard, LandscapeSkeleton } from '@/components/media/Cards';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState } from '@/components/ui/States';
@@ -46,9 +48,9 @@ export function ContinuePage() {
 
   const items = q.data ?? [];
   return (
-    <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold lg:text-3xl">Continue Watching</h1>
+    <>
+      <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
+      <PageHeader title="Continue Watching">
         {items.length > 0 ? (
           <Button
             size="sm"
@@ -61,7 +63,7 @@ export function ContinuePage() {
             {editing ? 'Done' : 'Edit'}
           </Button>
         ) : null}
-      </div>
+      </PageHeader>
       {editing ? (
         <div className="sticky top-[calc(var(--safe-top)+0.5rem)] z-20 mb-4 flex items-center justify-between gap-3 rounded-lg border border-line-2 bg-glass-strong px-4 py-2 glass lg:top-[calc(var(--topnav-h)+0.5rem)]">
           <span className="text-sm text-fg-1">{selected.size ? `${selected.size} selected` : 'Select items to mark watched or remove'}</span>
@@ -121,6 +123,23 @@ export function ContinuePage() {
           )}
         </div>
       )}
-    </div>
+      </div>
+      {/* A short list left the page mostly empty: carry on with what's new instead. */}
+      {!q.isPending && items.length < 4 && !editing ? <DiscoverMore /> : null}
+    </>
+  );
+}
+
+/** What's been added lately (Home's rows), under a short Continue Watching list. */
+function DiscoverMore() {
+  const home = useHome();
+  const rows = (home.data?.rows ?? []).filter((r) => (r.kind === 'recent-movies' || r.kind === 'recent-episodes') && r.items.length > 0);
+  if (!rows.length) return null;
+  return (
+    <section className="mt-10" aria-label="Discover more" data-testid="continue-discover">
+      {rows.map((row) => (
+        <HomeRowView key={row.id} row={row} />
+      ))}
+    </section>
   );
 }

@@ -188,7 +188,7 @@
 
   /* A chip row that scrolls sideways on phones: fade its right edge so the cut-off chip
      reads as "more this way". */
-  @media (max-width: 639px) {
+  @media (max-width: 1023px) {
     .fade-right {
       -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
       mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
@@ -284,14 +284,32 @@
 
 /* Library zoom (see animateGrid): posters glide to their new size and place. */
 html.grid-zooming::view-transition-group(*) {
-  animation-duration: 280ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
-html.grid-zooming::view-transition-old(*),
+/* Each poster is the same picture at a new size: draw only the new one, stretched, so nothing
+   ghosts or shows twice mid-way. The page behind the grid changes at once, without a fade. */
+html.grid-zooming::view-transition-old(*) {
+  animation: none;
+  opacity: 0;
+}
 html.grid-zooming::view-transition-new(*) {
-  /* Same picture at a new size: stretch it rather than cross-fading two copies. */
+  animation: none;
   height: 100%;
-  animation-duration: 200ms;
+}
+/* Posters that come into view (zooming out) fade in; ones that leave it fade out. */
+html.grid-zooming::view-transition-new(*):only-child {
+  animation: grid-zoom-in 240ms ease-out both;
+}
+html.grid-zooming::view-transition-old(*):only-child {
+  opacity: 1;
+  animation: grid-zoom-out 160ms ease-in both;
+}
+@keyframes grid-zoom-in {
+  from { opacity: 0; }
+}
+@keyframes grid-zoom-out {
+  to { opacity: 0; }
 }
 
 /* Reduced motion: stop transitions/animations everywhere */

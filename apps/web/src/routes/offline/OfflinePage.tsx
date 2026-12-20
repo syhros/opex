@@ -25,6 +25,7 @@ import { Dialog } from '@/components/ui/Sheet';
 import { EmptyState } from '@/components/ui/States';
 import { ProgressBar } from '@/components/media/Bits';
 import { entryProgress, entryStatus } from '@/components/offline/OfflineControls';
+import { PAGE_TITLE } from '@/components/shell/PageHeader';
 
 function useOnline(): boolean {
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
@@ -63,7 +64,7 @@ export function OfflinePage() {
         </Link>
       </header>
       <div className="page-x mx-auto max-w-3xl">
-        <h1 className="text-2xl font-semibold">Downloads</h1>
+        <h1 className={PAGE_TITLE}>Downloads</h1>
         <p className="mt-1 text-sm text-fg-2">
           {entries.length > 0 ? `${plural(entries.length, 'title')} on this device · ${formatBytes(total)}` : `Films and episodes saved on this device${storage && storage.quota > 0 ? '' : '.'}`}
           {storage && storage.quota > 0 ? ` · ${formatBytes(Math.max(0, storage.quota - storage.used))} free for opex` : ''}

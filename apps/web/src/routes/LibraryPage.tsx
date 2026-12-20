@@ -18,6 +18,7 @@ import { usePrefs } from '@/queries/auth';
 import { useFriendServers } from '@/queries/friends';
 import { pickLibrary, readLastLibrary, rememberLibrary } from '@/lib/lastLibrary';
 import { Sheet } from '@/components/ui/Sheet';
+import { PAGE_TITLE } from '@/components/shell/PageHeader';
 import { EmptyState, ErrorState } from '@/components/ui/States';
 import { ScopedNavigate, useScopedNavigate, useServerScope } from '@/components/ScopedLink';
 
@@ -161,8 +162,16 @@ export function LibraryPage() {
   }, [rowH, cols, virtualizer]);
 
   const zooming = useRef(false);
+  // A step asked for mid-animation (a held Ctrl + plus, a quick second click) runs when it ends,
+  // instead of being dropped, so zooming several steps doesn't stutter.
+  const queued = useRef<{ dir: -1 | 1; x: number; y: number } | null>(null);
+  const zoomRef = useRef<(dir: -1 | 1, x: number, y: number) => void>(() => {});
   const zoom = (dir: -1 | 1, x: number, y: number) => {
-    if (zooming.current || width <= 0) return;
+    if (zooming.current) {
+      queued.current = { dir, x, y };
+      return;
+    }
+    if (width <= 0) return;
     const next = stepCols(cols, dir, width, GAP_X);
     if (next === cols) return;
     const from = geometry(cols);
@@ -176,8 +185,15 @@ export function LibraryPage() {
       window.scrollTo({ top, behavior: 'instant' });
       // The grid draws the rows for the new scroll position now, not on the next scroll event.
       window.dispatchEvent(new Event('scroll'));
-    }).finally(() => (zooming.current = false));
+    }).finally(() => {
+      zooming.current = false;
+      const q = queued.current;
+      queued.current = null;
+      // On the next frame, so the step uses the columns this one just drew.
+      if (q) requestAnimationFrame(() => zoomRef.current(q.dir, q.x, q.y));
+    });
   };
+  zoomRef.current = zoom;
   const pageRef = useRef<HTMLDivElement>(null);
   useGridZoom(pageRef, zoom, total > 0);
   const zoomByButton = (dir: -1 | 1) => {
@@ -220,8 +236,8 @@ export function LibraryPage() {
 
   return (
     <div ref={pageRef} className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto flex min-w-0 items-center text-2xl font-bold lg:text-3xl">
+      <div className="mb-5 flex min-h-10 items-center gap-2 sm:gap-3">
+        <h1 className={cn('mr-auto flex min-w-0 items-center', PAGE_TITLE)}>
           {(libs.data && libs.data.length > 1) || friendLibs.length || scope !== null ? (
             <DropdownMenu>
               <DropdownTrigger asChild>
@@ -286,35 +302,37 @@ export function LibraryPage() {
           )}
           {first ? <span className="ml-2 shrink-0 text-sm font-normal text-fg-2 tabular">{total.toLocaleString()}</span> : null}
         </h1>
-        <label className="sr-only" htmlFor="lib-sort">
-          Sort by
-        </label>
-        <Select
-          id="lib-sort"
-          data-testid="sort-select"
-          value={sort}
-          onChange={(e) => {
-            const s = e.target.value as NonNullable<LibrarySearch['sort']>;
-            setSearch({ sort: s, order: undefined });
-          }}
-          className="h-10 w-auto min-w-[9.5rem] text-sm"
-        >
-          {Object.entries(SORT_LABELS).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </Select>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="h-10"
-          aria-label={order === 'asc' ? 'Ascending order' : 'Descending order'}
-          onClick={() => setSearch({ order: order === 'asc' ? 'desc' : 'asc' })}
-          icon={order === 'asc' ? <ArrowDownAZ className="size-4" /> : <ArrowUpAZ className="size-4" />}
-        >
-          <span className="max-sm:sr-only">{order === 'asc' ? 'Asc' : 'Desc'}</span>
-        </Button>
+        {/* Sort and its order in one menu, so the header is one row on a phone and every
+            control is the same shape. */}
+        <DropdownMenu>
+          <DropdownTrigger asChild>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-10 max-sm:px-2.5"
+              data-testid="sort-select"
+              aria-label={`Sort by ${SORT_LABELS[sort]}, ${order === 'asc' ? 'ascending' : 'descending'}`}
+              icon={order === 'asc' ? <ArrowDownAZ className="size-4" /> : <ArrowUpAZ className="size-4" />}
+            >
+              <span className="max-sm:sr-only">{SORT_LABELS[sort]}</span>
+            </Button>
+          </DropdownTrigger>
+          <DropdownContent align="end">
+            <DropdownLabel>Sort by</DropdownLabel>
+            <DropdownRadioGroup value={sort} onValueChange={(s) => setSearch({ sort: s as NonNullable<LibrarySearch['sort']>, order: undefined })}>
+              {Object.entries(SORT_LABELS).map(([k, label]) => (
+                <DropdownRadioItem key={k} value={k}>
+                  {label}
+                </DropdownRadioItem>
+              ))}
+            </DropdownRadioGroup>
+            <DropdownSeparator />
+            <DropdownRadioGroup value={order} onValueChange={(o) => setSearch({ order: o as 'asc' | 'desc' })}>
+              <DropdownRadioItem value="asc">Ascending</DropdownRadioItem>
+              <DropdownRadioItem value="desc">Descending</DropdownRadioItem>
+            </DropdownRadioGroup>
+          </DropdownContent>
+        </DropdownMenu>
         {/* Pinching does this on touch screens. */}
         <div className="flex [@media(pointer:coarse)]:hidden" role="group" aria-label="Poster size">
           <Button
@@ -343,13 +361,15 @@ export function LibraryPage() {
         <Button
           data-testid="filter-button"
           size="sm"
-          className="h-10"
+          className="h-10 max-sm:px-2.5"
           variant={activeFilters ? 'primary' : 'secondary'}
           aria-expanded={filtersOpen}
+          aria-label={activeFilters ? `Filters, ${activeFilters} on` : 'Filters'}
           onClick={() => setFiltersOpen((o) => !o)}
           icon={<SlidersHorizontal className="size-4" />}
         >
-          Filters{activeFilters ? ` · ${activeFilters}` : ''}
+          <span className="max-sm:sr-only">Filters</span>
+          {activeFilters ? <span className="tabular">{activeFilters}</span> : null}
         </Button>
       </div>
 
@@ -416,13 +436,18 @@ export function LibraryPage() {
           )}
         </div>
         {sort === 'title' && letterKeys.length > 1 ? (
-          <nav aria-label="Jump to letter" className="sticky top-[calc(var(--topnav-h)+1rem)] hidden h-max flex-col items-center gap-px self-start lg:flex">
+          // Letters shrink to fit the screen, so the rail always runs to the last letter.
+          <nav
+            aria-label="Jump to letter"
+            className="sticky top-[calc(var(--topnav-h)+1rem)] hidden max-h-[calc(100svh-var(--topnav-h)-2rem)] flex-col items-center justify-between self-start lg:flex"
+            style={{ height: `min(${letterKeys.length * 1.5}rem, calc(100svh - var(--topnav-h) - 2rem))` }}
+          >
             {letterKeys.map((l) => (
               <button
                 key={l}
                 type="button"
                 onClick={() => void jumpTo(l)}
-                className="grid size-6 place-items-center rounded-xs text-2xs font-semibold text-fg-2 hover:bg-bg-3 hover:text-fg-0"
+                className="grid min-h-0 w-6 flex-1 place-items-center rounded-xs text-2xs font-semibold text-fg-2 hover:bg-bg-3 hover:text-fg-0"
                 aria-label={`Jump to ${l}`}
               >
                 {l}

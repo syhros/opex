@@ -1,6 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Bookmark, ListVideo, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Film, ListVideo, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -14,10 +14,12 @@ import { Artwork, TitleFallback } from '@/components/media/Artwork';
 import { POSTER_SIZES, PosterCard, PosterSkeleton } from '@/components/media/Cards';
 import { PlaylistWideCard } from '@/components/media/Playlist';
 import { Button } from '@/components/ui/Button';
-import { Chip, Field, Select } from '@/components/ui/Controls';
+import { Chip, Field } from '@/components/ui/Controls';
 import { Dialog } from '@/components/ui/Sheet';
+import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, DropdownRadioItem, DropdownTrigger } from '@/components/ui/Menu';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { toast } from '@/lib/toast';
+import { PageHeader } from '@/components/shell/PageHeader';
 
 type ListsSearch = { tab?: 'watchlist' | 'playlists'; filter?: WatchlistFilter; sort?: 'added' | 'title' | 'release' };
 
@@ -28,6 +30,8 @@ const FILTERS: { id: WatchlistFilter; label: string }[] = [
   { id: 'notstarted', label: 'Not started' },
   { id: 'inprogress', label: 'In progress' },
 ];
+
+const SORTS = { added: 'Date added', title: 'Title', release: 'Release date' } as const;
 
 const GRID = 'grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8';
 
@@ -42,7 +46,7 @@ export function ListsPage() {
     'relative h-11 px-1 text-md font-semibold text-fg-2 transition-colors data-[state=active]:text-fg-0 after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-pill data-[state=active]:after:bg-accent';
   return (
     <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
-      <h1 className="mb-3 text-2xl font-bold lg:text-3xl">{heading}</h1>
+      <PageHeader title={heading} className="mb-3" />
       <Tabs.Root value={tab} onValueChange={(v) => set({ tab: v as 'watchlist' | 'playlists' })}>
         <Tabs.List className="mb-5 flex gap-6 border-b border-line-1" aria-label="Lists">
           <Tabs.Trigger value="watchlist" className={tabCls}>
@@ -86,6 +90,8 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
     else if (sort === 'release') cells.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
     else cells.sort((a, b) => b.added.localeCompare(a.added));
   }
+  // Nothing saved at all: no filters or sort to show, just how to add something.
+  const empty = filter === 'all' && !q.isPending && !wantedQ.isPending && cells.length === 0;
   const toggle = (id: string) =>
     setSelected((prev) => {
       const n = new Set(prev);
@@ -95,25 +101,36 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
     });
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="no-scrollbar fade-right -mx-4 flex shrink-0 basis-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 sm:mx-0 sm:shrink sm:flex-1 sm:basis-auto sm:px-0" role="group" aria-label="Filter watchlist">
+      {/* One row on a phone too: the chips scroll (with a fade), and sort is a menu beside them. */}
+      <div className={cn('mb-5 flex items-center gap-2', empty && 'hidden')}>
+        <div className="no-scrollbar fade-right -ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 sm:ml-0 sm:pl-0" role="group" aria-label="Filter watchlist">
           {FILTERS.map((f) => (
             <Chip key={f.id} data-testid={`watchlist-filter-${f.id}`} active={filter === f.id} onClick={() => onChange({ filter: f.id === 'all' ? undefined : f.id })}>
               {f.label}
             </Chip>
           ))}
         </div>
-        <label className="sr-only" htmlFor="wl-sort">
-          Sort watchlist
-        </label>
-        <Select id="wl-sort" value={sort} onChange={(e) => onChange({ sort: e.target.value as 'added' | 'title' | 'release' })} uiSize="sm" className="w-auto">
-          <option value="added">Date added</option>
-          <option value="title">Title</option>
-          <option value="release">Release date</option>
-        </Select>
+        <DropdownMenu>
+          <DropdownTrigger asChild>
+            <Button size="sm" variant="secondary" className="shrink-0 max-sm:px-2.5" data-testid="watchlist-sort" aria-label={`Sort watchlist by ${SORTS[sort].toLowerCase()}`} icon={<ArrowUpDown className="size-4" />}>
+              <span className="max-sm:sr-only">{SORTS[sort]}</span>
+            </Button>
+          </DropdownTrigger>
+          <DropdownContent align="end">
+            <DropdownLabel>Sort by</DropdownLabel>
+            <DropdownRadioGroup value={sort} onValueChange={(v) => onChange({ sort: v as 'added' | 'title' | 'release' })}>
+              {Object.entries(SORTS).map(([k, label]) => (
+                <DropdownRadioItem key={k} value={k}>
+                  {label}
+                </DropdownRadioItem>
+              ))}
+            </DropdownRadioGroup>
+          </DropdownContent>
+        </DropdownMenu>
         {cells.length > 0 ? (
           <Button
             size="sm"
+            className="shrink-0"
             variant={editing ? 'primary' : 'secondary'}
             onClick={() => {
               setEditing((e) => !e);
@@ -156,7 +173,17 @@ function WatchlistTab({ filter, sort, onChange }: { filter: WatchlistFilter; sor
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : cells.length === 0 ? (
-        <EmptyState icon={<Bookmark />} title={filter === 'all' ? 'Your Watchlist is empty' : 'Nothing matches this filter'}>
+        <EmptyState
+          icon={<Bookmark />}
+          title={filter === 'all' ? 'Your Watchlist is empty' : 'Nothing matches this filter'}
+          action={
+            filter === 'all' ? (
+              <Link to="/library" className="inline-flex h-10 items-center gap-2 rounded-pill bg-accent px-5 text-sm font-semibold text-accent-fg hover:brightness-110" data-testid="watchlist-browse">
+                <Film className="size-4" /> Browse the library
+              </Link>
+            ) : null
+          }
+        >
           {filter === 'all'
             ? 'Use the bookmark button on a film or show’s page, or long-press a poster and choose “Add to Watchlist”, to save it for later.'
             : 'Try another filter.'}

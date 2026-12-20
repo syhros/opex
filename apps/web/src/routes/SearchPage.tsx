@@ -2,7 +2,8 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { Check, Clock, Download, ExternalLink, Plus, Search as SearchIcon, SearchX, X } from 'lucide-react';
 import type { AnimeSearchResult, DiscoverResult, ItemSummary, PersonSummary, SearchResponse } from '@opex/shared';
 import { useEffect, useRef, useState } from 'react';
-import { itemSubtitle } from '@/lib/format';
+import { formatRuntime, itemSubtitle } from '@/lib/format';
+import { PageHeader } from '@/components/shell/PageHeader';
 import { useDebounced, useDocumentTitle } from '@/lib/hooks';
 import { useSearch as useSearchQuery } from '@/queries/items';
 import { useAnimeDiscover, useDiscover, useToggleWanted } from '@/queries/discover';
@@ -73,6 +74,7 @@ export function SearchPage() {
 
   const setType = (t: SearchType) => void navigate({ to: '/search', search: (p: { q?: string; type?: SearchType }) => ({ ...p, type: t === 'all' ? undefined : t }), replace: true });
   const r = results.data;
+  const capped = type === 'all';
   const showFilms = type === 'all' || type === 'films';
   const showTv = type === 'all' || type === 'tv';
   const showEps = type === 'all' || type === 'episodes';
@@ -95,7 +97,7 @@ export function SearchPage() {
   return (
     <>
       <div className="page-x pt-[calc(var(--safe-top)+1.25rem)] lg:pt-8">
-        <h1 className="mb-4 text-2xl font-bold lg:text-3xl">Search</h1>
+        <PageHeader title="Search" />
         <form
           role="search"
           onSubmit={(e) => {
@@ -163,12 +165,12 @@ export function SearchPage() {
           </EmptyState>
         ) : (
           <div className="flex flex-col gap-8" onClick={remember} aria-live="polite">
-            {showFilms && r.films.length ? <ItemGroup title="Films" count={r.counts.films} items={r.films} /> : null}
-            {showTv && r.shows.length ? <ItemGroup title="TV" count={r.counts.shows} items={r.shows} /> : null}
+            {showFilms && r.films.length ? <ItemGroup title="Films" count={r.counts.films} items={r.films} onAll={capped ? () => setType('films') : undefined} /> : null}
+            {showTv && r.shows.length ? <ItemGroup title="TV" count={r.counts.shows} items={r.shows} onAll={capped ? () => setType('tv') : undefined} /> : null}
             {discoverOn && notInLibrary.length ? <DiscoverGroup results={notInLibrary} anilist={!!fromAnilist} /> : null}
             {discoverOn && anilistOnly.length ? <AnilistGroup results={anilistOnly} /> : null}
-            {showEps && r.episodes.length ? <ItemGroup title="Episodes" count={r.counts.episodes} items={r.episodes} landscape /> : null}
-            {showPeople && r.people.length ? <PeopleGroup people={r.people} count={r.counts.people} /> : null}
+            {showEps && r.episodes.length ? <ItemGroup title="Episodes" count={r.counts.episodes} items={r.episodes} landscape onAll={capped ? () => setType('episodes') : undefined} /> : null}
+            {showPeople && r.people.length ? <PeopleGroup people={r.people} count={r.counts.people} onAll={capped ? () => setType('people') : undefined} /> : null}
           </div>
         )}
       </div>
@@ -191,14 +193,37 @@ function BrowseLists({ films, tv }: { films: boolean; tv: boolean }) {
   );
 }
 
-function ItemGroup({ title, count, items, landscape }: { title: string; count: number; items: ItemSummary[]; landscape?: boolean }) {
+/** On All, each group shows this many, with "See all" for the rest, so films don't bury shows and people. */
+const ALL_CAP = 8;
+
+function GroupHeading({ title, count, onAll }: { title: string; count: number; onAll?: () => void }) {
   return (
-    <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-fg-2">
+    <div className="mb-2 flex items-baseline justify-between gap-3">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-fg-2">
         {title} <span className="tabular">({count})</span>
       </h2>
+      {onAll && count > ALL_CAP ? (
+        <button type="button" onClick={onAll} className="text-sm font-medium text-fg-1 hover:text-fg-0" data-testid="search-see-all">
+          See all {count.toLocaleString()}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** A result's second line without the kind: the group heading already says Films or TV. */
+function groupSubtitle(it: ItemSummary): string {
+  if (it.kind === 'movie') return [it.year, formatRuntime(it.runtimeMin)].filter(Boolean).join(' · ');
+  if (it.kind === 'show') return [it.year, it.episodeCount ? `${it.episodeCount} episodes` : null].filter(Boolean).join(' · ');
+  return itemSubtitle(it);
+}
+
+function ItemGroup({ title, count, items, landscape, onAll }: { title: string; count: number; items: ItemSummary[]; landscape?: boolean; onAll?: () => void }) {
+  return (
+    <section>
+      <GroupHeading title={title} count={count} onAll={onAll} />
       <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
-        {items.map((it) => (
+        {(onAll ? items.slice(0, ALL_CAP) : items).map((it) => (
           <li key={it.id}>
             <ItemLink item={it} testId="search-result" className="flex items-center gap-3 rounded-md p-2 hover:bg-bg-2">
                 <Artwork
@@ -212,7 +237,7 @@ function ItemGroup({ title, count, items, landscape }: { title: string; count: n
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{it.title}</p>
-                  <p className="truncate text-sm text-fg-2">{itemSubtitle(it)}</p>
+                  <p className="truncate text-sm text-fg-2">{groupSubtitle(it)}</p>
                 </div>
             </ItemLink>
           </li>
@@ -331,14 +356,12 @@ function AnilistGroup({ results }: { results: AnimeSearchResult[] }) {
 }
 
 
-function PeopleGroup({ people, count }: { people: PersonSummary[]; count: number }) {
+function PeopleGroup({ people, count, onAll }: { people: PersonSummary[]; count: number; onAll?: () => void }) {
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-fg-2">
-        People <span className="tabular">({count})</span>
-      </h2>
+      <GroupHeading title="People" count={count} onAll={onAll} />
       <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
-        {people.map((p) => (
+        {(onAll ? people.slice(0, ALL_CAP) : people).map((p) => (
           <li key={p.id}>
             <Link to="/person/$id" params={{ id: String(p.id) }} data-testid="search-result" className="flex items-center gap-3 rounded-md p-2 hover:bg-bg-2">
               <Artwork
