@@ -45,6 +45,7 @@ export function useParty(videoRef: RefObject<HTMLVideoElement | null>, initialCo
     retry: false,
   });
   const state = enabled && code ? (q.data ?? null) : null;
+  const refetch = q.refetch;
   useEffect(() => {
     if (q.data) joinedAt.current = Date.now();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per room joined
@@ -110,9 +111,14 @@ export function useParty(videoRef: RefObject<HTMLVideoElement | null>, initialCo
       if (!code) return;
       void timed(() => api.post<PartyState>(`/api/party/${code}/control`, { action, positionS }))
         .then((s) => qc.setQueryData(partyKey(code), s))
-        .catch(() => undefined);
+        .catch(async (err: unknown) => {
+          // Dropped from the room while away: join again, then do what was asked.
+          if (!(err instanceof ApiError) || err.status !== 403) return;
+          const r = await refetch();
+          if (r.data) void api.post<PartyState>(`/api/party/${code}/control`, { action, positionS }).then((s) => qc.setQueryData(partyKey(code), s), () => undefined);
+        });
     },
-    [code, qc, timed],
+    [code, qc, timed, refetch],
   );
 
   const report = useCallback(() => {
@@ -124,9 +130,12 @@ export function useParty(videoRef: RefObject<HTMLVideoElement | null>, initialCo
         if (!prev || s.rev >= prev.rev) qc.setQueryData(partyKey(code), s);
       })
       .catch((err: unknown) => {
-        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) setClosed(true);
+        if (!(err instanceof ApiError)) return; // offline for a moment: the next report tries again
+        if (err.status === 404) setClosed(true);
+        // Dropped after a minute without word (the connection went): the room is still there, so join it again.
+        else if (err.status === 403) void refetch();
       });
-  }, [code, qc, timed, videoRef]);
+  }, [code, qc, timed, videoRef, refetch]);
 
   // Our player's own events: send what the viewer did; report loading.
   useEffect(() => {
