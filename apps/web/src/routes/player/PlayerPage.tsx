@@ -1134,6 +1134,8 @@ function Player({
                     if (seriesShowId && seriesSubs.data) setSeries.mutate(seriesPrefFromPick(session.subtitleTracks.find((t) => t.streamId === id) ?? null));
                   }}
                   autoSync={autoSync}
+                  offset={subOffset}
+                  onOffset={(v) => applyTiming({ offset: v })}
                   onMore={() => {
                     setQuickTracksOpen(false);
                     setTracksOpen(true);

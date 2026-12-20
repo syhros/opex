@@ -60,11 +60,11 @@ export function SettingsPage() {
       {/* At least a screen tall, so the save bar sits at the bottom of the screen even under a short section. */}
       <div className="page-gutter flex min-w-0 flex-1 flex-col lg:min-h-[calc(100dvh-var(--topnav-h))] lg:pt-8">
         <div className="mx-auto flex w-full max-w-[100rem] flex-1 flex-col" data-settings-content>
-          <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <header className="mb-4 flex flex-wrap items-end justify-between gap-3 lg:mb-6">
             <div className="min-w-0">
-              <p className="text-sm text-fg-2">{server ? 'Server · admin' : 'You'}</p>
-              <h1 className="text-2xl font-bold lg:text-3xl">{meta.label}</h1>
-              <p className="mt-1 text-sm text-fg-2">{meta.description}</p>
+              <p className="text-sm text-fg-2 max-lg:hidden">{server ? 'Server · admin' : 'You'}</p>
+              <h1 className="text-xl font-bold sm:text-2xl lg:text-3xl">{meta.label}</h1>
+              <p className="mt-0.5 text-xs text-fg-2 sm:text-sm lg:mt-1">{meta.description}</p>
             </div>
           </header>
           <InstallCard className="mb-6 lg:hidden" />
@@ -280,9 +280,10 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
     <nav
       ref={navRef}
       aria-label="Settings"
-      className="page-gutter mb-6 flex flex-col gap-4 lg:sticky lg:top-[var(--topnav-h)] lg:mb-0 lg:h-[calc(100dvh-var(--topnav-h))] lg:w-[248px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-r lg:border-line-1 lg:bg-bg-1 lg:px-3.5 lg:py-7"
+      className="page-gutter mb-4 flex flex-col gap-3 lg:sticky lg:top-[var(--topnav-h)] lg:mb-0 lg:h-[calc(100dvh-var(--topnav-h))] lg:w-[248px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-r lg:border-line-1 lg:bg-bg-1 lg:px-3.5 lg:py-7"
     >
-      <div className="flex items-center gap-3 lg:px-1.5">
+      {/* On a phone the account line is in Account; the header stays short so the section shows sooner. */}
+      <div className="hidden items-center gap-3 lg:flex lg:px-1.5">
         <span className="grid size-10 shrink-0 place-items-center rounded-pill bg-bg-3 text-lg font-bold uppercase">
           {me.data?.username.slice(0, 1)}
         </span>
@@ -347,7 +348,7 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
       ) : (
         <>
           {/* Phones and tablets: every section as a scrolling row of chips. */}
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:hidden">
+          <div className="no-scrollbar fade-right -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:hidden">
             {USER_SECTIONS.map((x) => chip(x.id, x.label))}
             {isAdmin ? (
               <>

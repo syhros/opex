@@ -307,6 +307,8 @@ export function TracksPopover({
   onAudio,
   onSubtitle,
   autoSync,
+  offset,
+  onOffset,
   onMore,
   container,
   children,
@@ -318,6 +320,9 @@ export function TracksPopover({
   onAudio: (id: number) => void;
   onSubtitle: (id: number | null) => void;
   autoSync?: { busy: boolean; run: () => void } | null;
+  /** The subtitle timing nudge (±0.1 s), shown while subtitles are on. */
+  offset?: number;
+  onOffset?: (v: number) => void;
   onMore: () => void;
   container: HTMLElement | null;
   /** The button it opens from. */
@@ -371,6 +376,22 @@ export function TracksPopover({
             </div>
           </div>
           <div className="mt-1.5 flex flex-col gap-0.5 border-t border-white/10 pt-1.5">
+            {activeSubtitle != null && onOffset && offset != null ? (
+              // A small nudge without opening the full panel: the timing tools there go further.
+              <div className="flex min-h-10 items-center gap-1 px-2.5" role="group" aria-label="Subtitle timing">
+                <span className="mr-auto text-sm text-fg-1">Timing</span>
+                <button type="button" className="grid size-9 place-items-center rounded-md text-sm text-fg-1 hover:bg-white/6" aria-label="Subtitles 0.1 seconds earlier" onClick={() => onOffset(Math.round((offset - 0.1) * 10) / 10)}>
+                  −0.1
+                </button>
+                <output data-testid="quick-subtitle-offset" className="tabular w-14 text-center text-sm font-semibold">
+                  {offset > 0 ? '+' : ''}
+                  {offset.toFixed(1)} s
+                </output>
+                <button type="button" className="grid size-9 place-items-center rounded-md text-sm text-fg-1 hover:bg-white/6" aria-label="Subtitles 0.1 seconds later" onClick={() => onOffset(Math.round((offset + 0.1) * 10) / 10)}>
+                  +0.1
+                </button>
+              </div>
+            ) : null}
             {autoSync ? (
               <button type="button" data-testid="tracks-popover-sync" className={cn(item(false), 'disabled:cursor-wait')} onClick={autoSync.run} disabled={autoSync.busy}>
                 {autoSync.busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <AudioLines className="size-4" aria-hidden />}

@@ -579,6 +579,10 @@ const REASONS: Record<AttentionItem['reason'], string> = {
   subtitle_partial: 'Subtitles stop early',
 };
 
+/** Red for a file that can't be played; amber for everything that's advice (a match to check, subtitles). */
+const SEVERE = new Set<AttentionItem['reason']>(['missing_file', 'probe_failed']);
+const reasonColour = (r: AttentionItem['reason']) => (SEVERE.has(r) ? 'text-danger' : 'text-warning');
+
 const fileName = (p: string | null) => (p ? (p.split(/[\\/]/).pop() ?? p) : 'Unknown file');
 
 export function useRunAdminAction() {
@@ -617,7 +621,7 @@ function AttentionRow({ a, children }: { a: AttentionItem; children: React.React
       <div className="min-w-0 flex-1 basis-56">
         <p className="truncate font-medium">{a.item?.title ?? (a.path ? fileName(a.path) : REASONS[a.reason])}</p>
         <p className="text-xs [overflow-wrap:anywhere]">
-          <span className="text-danger">{REASONS[a.reason]}</span> <span className="text-fg-2">· {a.detail}</span>
+          <span className={reasonColour(a.reason)}>{REASONS[a.reason]}</span> <span className="text-fg-2">· {a.detail}</span>
         </p>
         {a.path ? (
           <p className="truncate font-mono text-2xs text-fg-2" title={a.path}>
@@ -647,7 +651,8 @@ function AttentionGroup({
   return (
     <section data-testid="attention-group" data-reason={reason}>
       <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-sm font-semibold">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <span className={cn('size-2 shrink-0 rounded-full', SEVERE.has(reason) ? 'bg-danger' : 'bg-warning')} aria-hidden />
           {REASONS[reason]} <span className="tabular font-normal text-fg-2">· {rows.length}</span>
         </h3>
         <div className="ml-auto">{action}</div>
