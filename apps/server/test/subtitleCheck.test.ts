@@ -3,7 +3,7 @@ import type { AttentionItem } from '@opex/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { items, libraries, mediaFiles, mediaStreams, subtitleChecks, subtitleTiming } from '../src/db/schema';
-import { classify, describeDrift, uncheckedSubtitles } from '../src/services/subtitleCheck';
+import { classify, cuesPerMinute, describeDrift, uncheckedSubtitles } from '../src/services/subtitleCheck';
 import { createTestEnv, type TestEnv } from './helpers';
 
 const res = (offsetS: number, speed = 1, matched = true) => ({ matched, offsetS, speed, confidence: 0.5 });
@@ -44,6 +44,20 @@ describe('subtitle check: deciding', () => {
     const quiet = { ...res(0, 1, false), reason: 'no_speech' as const };
     expect(classify(quiet, quiet, quiet).state).toBe('unsure');
     expect(classify(unclear(40), unclear(-3)).state).toBe('unsure');
+  });
+
+  it('measures how dense a file is over the stretch it covers', () => {
+    const srt = (n: number, every: number, from = 0) =>
+      Array.from({ length: n }, (_, i) => {
+        const t = from + i * every;
+        const hms = `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+        return `${i + 1}\n${hms},000 --> ${hms},900\nLine.\n`;
+      }).join('\n');
+    expect(cuesPerMinute(srt(121, 5))).toBeCloseTo(12.1, 1);
+    // Half a film, densely (a "CD2" file) is still dense.
+    expect(cuesPerMinute(srt(121, 5, 3600))).toBeCloseTo(12.1, 1);
+    expect(cuesPerMinute(srt(31, 20))).toBeCloseTo(3.1, 1);
+    expect(cuesPerMinute('')).toBeNull();
   });
 
   it('says which way it is out', () => {

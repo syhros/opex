@@ -6,6 +6,7 @@
  * was right all along would be worse than leaving it. Embedded tracks aren't checked: they come
  * with the release and are almost always timed for it.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { isTextSubtitle } from '@opex/shared';
@@ -68,6 +69,30 @@ export function classify(...samples: (SyncResult | null)[]): CheckOutcome {
 
 /** Offsets this far apart across three looks don't describe one shift. */
 const MISMATCH_SPREAD_S = 10;
+/**
+ * Lines a minute below which a file is too sparse to call a mismatch: FTWD S03E04 is mostly
+ * wordless and in Spanish, with 2–5 English lines a minute; a normal episode has 10–15.
+ */
+export const MISMATCH_MIN_CUES_PER_MIN = 6;
+
+/**
+ * Cues a minute in a text subtitle file, over the stretch it covers (a "CD2" file covers half the
+ * film, densely). Null when it can't be read.
+ */
+export function cuesPerMinute(text: string): number | null {
+  const starts = [...text.matchAll(/(\d+):(\d\d):(\d\d)[,.](\d{3})\s*-->/g)].map((m) => +m[1]! * 3600 + +m[2]! * 60 + +m[3]! + +m[4]! / 1000);
+  if (starts.length < 2) return starts.length ? 0 : null;
+  const span = Math.max(...starts) - Math.min(...starts);
+  return span > 0 ? starts.length / (span / 60) : null;
+}
+
+function cuesPerMinuteIn(file: string): number | null {
+  try {
+    return cuesPerMinute(fs.readFileSync(file, 'latin1'));
+  } catch {
+    return null;
+  }
+}
 
 /** Subtitle files with neither timing set (by hand or auto sync) nor a check yet, oldest files first. */
 export function uncheckedSubtitles(ctx: Ctx, limit: number): MediaStream[] {
@@ -137,7 +162,8 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
       const b = await at(2 / 3);
       const first = classify(a, b);
       const timed = (s: SyncResult | null) => !!s && (s.matched || s.reason === 'unclear');
-      const o = first.state === 'unsure' && timed(a) && timed(b) ? classify(a, b, await at(1 / 2)) : first;
+      let o = first.state === 'unsure' && timed(a) && timed(b) ? classify(a, b, await at(1 / 2)) : first;
+      if (o.state === 'mismatch' && (cuesPerMinuteIn(st.externalPath!) ?? 0) < MISMATCH_MIN_CUES_PER_MIN) o = { state: 'unsure', offsetS: 0, speed: 1 };
       if (o.state === 'drift') drift++;
       record(ctx, st, o);
     } catch (err) {
