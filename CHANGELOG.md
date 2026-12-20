@@ -4,6 +4,55 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.17]
+
+Fixes from a long test on a real library, and the design changes from its review.
+
+### Added
+- **Check files** (Settings → Transcoding, off by default): a slow background scan for damaged
+  videos: files with blank (zero-filled) stretches, files that won't open, and files that are black
+  or won't decode every minute. They show under Needs attention as "Looks damaged", with Check again.
+- **Skip recap:** a "previously on" before the intro gets its own Skip, separate from Skip intro.
+- Interlaced video (DVD and broadcast rips) is deinterlaced when it's converted, so moving edges no
+  longer show combing.
+- Show pages get trailers. A timing nudge sits in the player's quick subtitle menu.
+
+### Changed
+- **Title pages:** actions fit one row; Trailer, Download and Add to playlist are under More. On a
+  show page the episodes come first, and the subtitle settings open from a Subtitles button.
+- **New** shows only on Home, for 7 days after a title is added. Episodes read "S1 E7".
+- **Top rated** is TMDB's own list again, so new titles that are popular now show up.
+- One page header everywhere, smaller on phones; Settings on a phone has a smaller header and
+  scrolling section chips. The Home hero is at most 75% of the screen.
+- Needs attention uses amber for advice and red for problems.
+- Ctrl + plus and minus zoom the library grid more smoothly.
+
+### Fixed
+- **Playback:** an episode with two copies plays the one that can be read. A damaged file says where
+  it can't be read instead of spinning. A player that went away frees its transcode slot at once.
+  A seek while copying video no longer stops a second later. Switching audio before playing keeps
+  the start point. After an update, files waiting to be read again are read at start, not overnight.
+- **Subtitles:** files in `Subs` folders are found. Files with no language in their name get one
+  from their text, and a name with the wrong language is caught. Files saved in a Windows code page
+  keep their accented lines. An `.srt`/`.vtt` pair shows once. A replaced file shows its new lines.
+  `hi` in a file name means hearing impaired, not Hindi. The subtitle check names files for another
+  episode, files that stop early, and "forced" files that are really full tracks. Plain subtitles
+  show while styled ones are prepared. Track names no longer repeat themselves.
+- **Downloads to a device:** subtitles keep the timing you set. A full phone stops with "Not enough
+  space on this device" instead of retrying for ever. A damaged file fails with how far it could be
+  copied, instead of making a copy that stops early. The server's copy goes once the phone has it.
+- **Intros and credits:** two releases of the same episode are never compared with each other;
+  credits that use a different song each episode are matched by picture.
+- **Accounts and friends' servers:** accounts with limits get no disk paths or hidden titles, see
+  only allowed titles in playlists, and don't reach friends' servers. Friends never get this
+  server's disk paths. A friend that stops answering no longer hangs pages, and a friend sharing
+  more or less is followed.
+- **Watch together:** after a dropped connection, the player joins the room again instead of saying
+  it closed.
+- Release-group promo clips aren't listed as a second version. A wrong `{tmdb-…}` folder tag says
+  why. SVG title logos from TMDB show. With every Home row off, Home says so. A link with a negative
+  start time plays from the beginning.
+
 ## [1.0.16]
 
 A maintenance release: the code behind playback, ffmpeg, access limits and updates is
