@@ -45,7 +45,11 @@ export function createLibrary(ctx: Ctx, input: LibraryInput) {
 export async function libraryRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
   app.get('/libraries', async (req) => {
     const viewer = requireViewer(ctx, req);
-    return listLibraries(ctx).filter((l) => viewer.canSee({ library: l.id }));
+    const admin = !!req.user?.isAdmin;
+    // Where the folders are on this server's disks is the admin's business.
+    return listLibraries(ctx)
+      .filter((l) => viewer.canSee({ library: l.id }))
+      .map((l) => (admin ? l : { ...l, paths: [] }));
   });
 
   app.get('/libraries/:id', async (req) => {
@@ -53,7 +57,8 @@ export async function libraryRoutes(app: FastifyInstance, ctx: Ctx): Promise<voi
     const { id } = idParam.parse(req.params);
     const row = ctx.db.select().from(libraries).where(eq(libraries.id, id)).get();
     if (!row || !viewer.canSee({ library: id })) throw new HttpError(404, 'not_found', 'Library not found');
-    return libraryDto(ctx, row);
+    const dto = libraryDto(ctx, row);
+    return req.user?.isAdmin ? dto : { ...dto, paths: [] };
   });
 
   app.post('/libraries', async (req, reply) => {

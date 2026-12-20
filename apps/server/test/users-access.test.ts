@@ -141,6 +141,19 @@ describe('per-library access', () => {
     expect((await as('POST', `/api/items/${s.movies.inception}/watched`, { watched: true })).status).toBe(200);
   });
 
+  it('refuses the watchlist for other libraries’ titles', async () => {
+    expect((await call(env, 'PUT', `/api/watchlist/${s.shows.bb}`, undefined, films)).status).toBe(404);
+    expect((await call(env, 'PUT', `/api/watchlist/${s.movies.inception}`, undefined, films)).status).toBe(200);
+  });
+
+  it('never shows where the library folders are on disk', async () => {
+    const mine = (await as<Library[]>('GET', '/api/libraries')).body;
+    expect(mine.every((l) => l.paths.length === 0)).toBe(true);
+    expect((await as<Library>('GET', `/api/libraries/${s.libs.films}`)).body.paths).toEqual([]);
+    // The admin still sees them.
+    expect((await call<Library[]>(env, 'GET', '/api/libraries')).body.every((l) => l.paths.length > 0)).toBe(true);
+  });
+
   it('an empty list shows nothing; switching back to all libraries shows everything again', async () => {
     const kid = (await call<AdminUser[]>(env, 'GET', '/api/admin/users')).body.find((u) => u.username === 'kid')!;
     await call(env, 'PATCH', `/api/admin/users/${kid.id}`, { libraryIds: [] });
