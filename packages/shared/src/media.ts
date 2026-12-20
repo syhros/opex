@@ -16,6 +16,8 @@ export interface ProbedStream {
   width?: number | null;
   height?: number | null;
   fps?: number | null;
+  /** The video is interlaced (ffprobe field_order tt/bb/tb/bt). */
+  interlaced?: boolean | null;
   hdr?: HdrFormat | null;
   dvProfile?: number | null;
   dvBlCompat?: number | null;

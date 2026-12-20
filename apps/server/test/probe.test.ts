@@ -156,6 +156,15 @@ describe('ffprobe mapping', () => {
     expect(r.durationS).toBe(0);
   });
 
+  it('reads interlacing from the field order', () => {
+    const v = (field_order?: string) => mapProbe({ streams: [{ index: 0, codec_type: 'video', codec_name: 'mpeg2video', width: 720, height: 576, field_order }] }).streams[0]!.interlaced;
+    expect(v('tt')).toBe(true);
+    expect(v('tb')).toBe(true);
+    expect(v('progressive')).toBe(false);
+    expect(v('unknown')).toBeNull();
+    expect(v(undefined)).toBeNull();
+  });
+
   it('turns sidecars into external streams', () => {
     const v = '/m/A (2000)/A (2000).mkv';
     const scs = ['A (2000).en.srt', 'A (2000).en.forced.srt', 'A (2000).en.sdh.srt']

@@ -125,6 +125,9 @@ export function buildHlsCommand(spec: HlsCommandSpec): FfmpegCommand {
       // HDR kept (not tone mapped): 10-bit all the way to a Main 10 encode.
       const keepHdr = v.hdr && !v.toneMap;
       const chain: string[] = [];
+      // Interlaced source (D14): one frame out per frame in, so the frame rate and keyframe plan stay.
+      // deint=interlaced leaves any frame the decoder marks progressive alone (mixed broadcasts).
+      if (v.deinterlace) chain.push(`${hwDecode ? 'bwdif_cuda' : 'bwdif'}=mode=send_frame:parity=auto:deint=interlaced`);
       if (hwDecode) {
         if (v.toneMap) {
           chain.push(

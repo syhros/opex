@@ -36,6 +36,7 @@ export interface FfprobeStream {
   color_space?: string;
   avg_frame_rate?: string;
   r_frame_rate?: string;
+  field_order?: string;
   channels?: number;
   channel_layout?: string;
   sample_rate?: string;
@@ -63,6 +64,8 @@ export interface StreamRow {
   width: number | null;
   height: number | null;
   fps: number | null;
+  /** Video only: true when ffprobe reports a field order (tt/bb/tb/bt), false when progressive, null when unknown. */
+  interlaced: boolean | null;
   hdr: HdrFormat | null;
   dvProfile: number | null;
   dvBlCompat: number | null;
@@ -210,6 +213,7 @@ export function mapStream(s: FfprobeStream): StreamRow | null {
     width: type === 'video' ? num(s.width) : null,
     height: type === 'video' ? num(s.height) : null,
     fps: type === 'video' ? (parseRate(s.avg_frame_rate) ?? parseRate(s.r_frame_rate)) : null,
+    interlaced: type === 'video' ? fieldOrderInterlaced(s.field_order) : null,
     hdr: hdrInfo?.hdr ?? null,
     dvProfile: hdrInfo?.dvProfile ?? null,
     dvBlCompat: hdrInfo?.dvBlCompat ?? null,
@@ -223,6 +227,13 @@ export function mapStream(s: FfprobeStream): StreamRow | null {
     externalPath: null,
     bitrate: streamBitrate(s),
   };
+}
+
+/** ffprobe's field_order: tt/bb/tb/bt are interlaced, progressive isn't; anything else is unknown. */
+export function fieldOrderInterlaced(f: string | undefined): boolean | null {
+  if (!f) return null;
+  if (f === 'progressive') return false;
+  return /^(tt|bb|tb|bt)$/.test(f) ? true : null;
 }
 
 export function mapProbe(json: FfprobeJson): ProbeResult {
@@ -259,6 +270,7 @@ export function sidecarStreams(sidecars: SidecarInfo[]): StreamRow[] {
     width: null,
     height: null,
     fps: null,
+    interlaced: null,
     hdr: null,
     dvProfile: null,
     dvBlCompat: null,

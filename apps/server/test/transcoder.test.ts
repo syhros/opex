@@ -170,6 +170,33 @@ describe.skipIf(!hasFfmpeg)('transcoder (real ffmpeg)', () => {
   });
 });
 
+describe('deinterlacing (command only)', () => {
+  const ilace = (): ProbedFile => ({
+    id: 1,
+    container: 'matroska,webm',
+    durationS: 60,
+    bitrate: 8_000_000,
+    hasKeyframeIndex: true,
+    streams: [
+      { id: 1, index: 0, type: 'video', codec: 'h264', bitDepth: 8, width: 1920, height: 1080, fps: 25, interlaced: true, isDefault: true, isForced: false, isSdh: false, external: false },
+      { id: 2, index: 1, type: 'audio', codec: 'ac3', channels: 2, isDefault: true, isForced: false, isSdh: false, external: false },
+    ],
+  });
+  const GPU = { encoders: { h264: true, hevc: true }, decoders: { h264: true, hevc: true, av1: true, vp9: true }, toneMap: true };
+  const vf = (argv: string[]) => argv[argv.indexOf('-vf') + 1] ?? '';
+  it('runs bwdif first, one frame per frame, only on frames marked interlaced', () => {
+    const d = decidePlayback(ilace(), CHROME_DESKTOP_PROFILE, { maxBitrate: null, hw: NO_HW });
+    const argv = buildHlsCommand({ input: 'x.mkv', startS: 0, segmentS: 4, decision: d, videoIndex: 0, sourceHdr: null, sourceFps: 25, preset: 'balanced', toneMap: 'bt2390' }).argv();
+    expect(vf(argv)).toMatch(/^bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=/);
+  });
+  it('uses the CUDA deinterlacer when the GPU decodes', () => {
+    const d = decidePlayback(ilace(), CHROME_DESKTOP_PROFILE, { maxBitrate: null, hw: GPU });
+    const argv = buildHlsCommand({ input: 'x.mkv', startS: 0, segmentS: 4, decision: d, videoIndex: 0, sourceHdr: null, sourceFps: 25, preset: 'balanced', toneMap: 'bt2390' }).argv();
+    expect(d.video?.hwDecode).toBe(true);
+    expect(vf(argv)).toMatch(/^bwdif_cuda=mode=send_frame:parity=auto:deint=interlaced,scale_cuda=/);
+  });
+});
+
 describe('HDR transcodes (command only)', () => {
   const hdrFile = (): ProbedFile => ({
     id: 1,

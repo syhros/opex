@@ -212,6 +212,7 @@ export const mediaStreams = sqliteTable(
     width: integer('width'),
     height: integer('height'),
     fps: real('fps'),
+    interlaced: integer('interlaced', { mode: 'boolean' }),
     hdr: text('hdr', { enum: ['sdr', 'hdr10', 'hdr10plus', 'hlg', 'dv'] }),
     dvProfile: integer('dv_profile'),
     dvBlCompat: integer('dv_bl_compat'),

@@ -304,7 +304,9 @@ export class LibraryService {
           this.ctx.db.delete(mediaStreams).where(and(eq(mediaStreams.fileId, fileId), ne(mediaStreams.idx, -1))).run();
           for (const s of res.streams) this.ctx.db.insert(mediaStreams).values({ ...s, fileId }).run();
         })();
-        if (this.ctx.settings.get().trickplay && res.streams.some((s) => s.type === 'video') && res.durationS > 0) {
+        // A file read again unchanged (same length, an upgrade's re-read) keeps its thumbnails.
+        const sameFile = !!file.trickplay && file.duration != null && Math.abs(file.duration - res.durationS) < 0.5;
+        if (this.ctx.settings.get().trickplay && !sameFile && res.streams.some((s) => s.type === 'video') && res.durationS > 0) {
           this.ctx.jobs.enqueue('trickplay', { fileId }, { dedupeKey: `trickplay:${fileId}`, priority: -10 });
         }
         this.queueIntroFor(file.itemId);

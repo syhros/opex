@@ -25,6 +25,7 @@ export type ReasonCode =
   | 'video_bit_depth'
   | 'video_resolution'
   | 'video_codec_tag'
+  | 'video_interlaced'
   | 'bitrate'
   | 'hdr_tonemap'
   | 'dolby_vision'
@@ -90,6 +91,8 @@ export interface VideoPlan {
   hwDecode: boolean;
   /** Set codec tag hvc1 when copying HEVC into fMP4 (Safari requirement). */
   tagHvc1: boolean;
+  /** Interlaced source: run a deinterlacer before scaling (transcode only). */
+  deinterlace?: boolean;
 }
 
 export interface AudioPlan {
@@ -222,6 +225,15 @@ function checkVideo(
       code: 'video_resolution',
       affects: 'video',
       message: `Resolution ${resolutionLabel(w, h)} (${w}×${h}) is above the ${maxHeightForCopy}p limit for this quality`,
+    });
+  }
+
+  // Browsers show interlaced video as is: every movement combs. A native player deinterlaces itself.
+  if (v.interlaced && !profile.anyFormat) {
+    reasons.push({
+      code: 'video_interlaced',
+      affects: 'video',
+      message: 'Interlaced video; deinterlacing so movement doesn’t show combing',
     });
   }
 
@@ -580,6 +592,7 @@ export function decidePlayback(
       encoder,
       hwDecode,
       tagHvc1: outCodec === 'hevc',
+      deinterlace: !!video.interlaced && !profile.anyFormat,
     },
     audio: audioPlan,
     subtitle,

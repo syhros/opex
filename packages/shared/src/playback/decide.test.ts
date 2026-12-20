@@ -373,3 +373,29 @@ describe('native player profile (desktop app, mpv)', () => {
     expect(decidePlayback(chroma, CHROME_DESKTOP_PROFILE, orig).mode).not.toBe('direct');
   });
 });
+
+describe('interlaced video (D14)', () => {
+  const broadcast = file(MKV, 8_000_000, [
+    s({ type: 'video', codec: 'h264', profile: 'High', bitDepth: 8, width: 1920, height: 1080, fps: 25, interlaced: true, isDefault: true }),
+    s({ type: 'audio', codec: 'aac', channels: 2, isDefault: true }),
+  ]);
+  it('a browser gets it deinterlaced, not copied', () => {
+    const d = decidePlayback(broadcast, CHROME_DESKTOP_PROFILE, orig);
+    expect(d.mode).toBe('transcode');
+    expect(codes(d)).toContain('video_interlaced');
+    expect(d.video?.deinterlace).toBe(true);
+  });
+  it('a native player deinterlaces itself, so it plays the file as is', () => {
+    const d = decidePlayback(broadcast, NATIVE_MPV_PROFILE, orig);
+    expect(codes(d)).not.toContain('video_interlaced');
+    expect(d.video?.action).toBe('copy');
+  });
+  it('progressive and unknown files are left alone', () => {
+    for (const interlaced of [false, null, undefined]) {
+      const f = file(MKV, 8_000_000, [s({ ...broadcast.streams[0]!, interlaced }), broadcast.streams[1]!]);
+      const d = decidePlayback(f, CHROME_DESKTOP_PROFILE, orig);
+      expect(codes(d)).not.toContain('video_interlaced');
+      expect(d.video?.deinterlace ?? false).toBe(false);
+    }
+  });
+});
