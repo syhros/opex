@@ -344,11 +344,35 @@ export function regroupShows(ctx: Ctx, libraryId: number): number[] {
 // ── Sidecars ─────────────────────────────────────────────────────────────
 
 function sidecarsFor(file: string, subs: string[]): SidecarInfo[] {
-  return subs
+  return dropVttCopies(subs)
     .map((s) => matchSidecar(file, s))
     .filter((s): s is SidecarInfo => s !== null)
     .map((s) => (s.language ? s : { ...s, language: guessSidecarLanguage(s.path, s.codec) }))
     .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * Some releases ship every subtitle twice, as `X.en.srt` and `X.en.vtt` with the same lines. Both
+ * would show as tracks (and be checked twice): a `.vtt` with an `.srt` of the same name and about
+ * the same size beside it is left out.
+ */
+export function dropVttCopies(subs: string[]): string[] {
+  const size = (p: string) => {
+    try {
+      return fs.statSync(p).size;
+    } catch {
+      return -1;
+    }
+  };
+  const srt = new Map(subs.filter((s) => /\.srt$/i.test(s)).map((s) => [s.slice(0, -4).toLowerCase(), s]));
+  return subs.filter((s) => {
+    if (!/\.vtt$/i.test(s)) return true;
+    const twin = srt.get(s.slice(0, -4).toLowerCase());
+    if (!twin) return true;
+    const a = size(s);
+    const b = size(twin);
+    return !(a > 0 && b > 0 && Math.abs(a - b) <= Math.max(a, b) * 0.05);
+  });
 }
 
 /** Replace external subtitle streams when the sidecar set changed. Returns true if changed. */
