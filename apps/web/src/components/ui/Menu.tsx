@@ -47,15 +47,17 @@ export function DropdownItem({
   icon,
   danger,
   disabled,
+  testId,
 }: {
   children: ReactNode;
   onSelect?: () => void;
   icon?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
+  testId?: string;
 }) {
   return (
-    <DM.Item className={cn(item, danger && 'text-danger [&_svg]:text-danger')} onSelect={onSelect} disabled={disabled}>
+    <DM.Item className={cn(item, danger && 'text-danger [&_svg]:text-danger')} onSelect={onSelect} disabled={disabled} data-testid={testId}>
       {icon}
       <span className="flex-1">{children}</span>
     </DM.Item>

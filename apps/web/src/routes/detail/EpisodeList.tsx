@@ -4,7 +4,7 @@ import type { ItemDetail, ItemSummary } from '@opex/shared';
 import { memo, useEffect, useRef } from 'react';
 import { cn } from '@/lib/cn';
 import { chipClass } from '@/components/ui/Controls';
-import { formatDate, formatRuntime, isInProgress, plural, remainingSeconds, formatLeft, seasonLabel } from '@/lib/format';
+import { episodeCode, formatDate, formatRuntime, isInProgress, plural, remainingSeconds, formatLeft, seasonLabel } from '@/lib/format';
 import { useEpisodes, useSetWatched } from '@/queries/items';
 import { Artwork } from '@/components/media/Artwork';
 import { ProgressBar, WatchedTick } from '@/components/media/Bits';
@@ -82,11 +82,10 @@ export function EpisodeSection({ show, season, pathname }: { show: ItemDetail; s
               onClick={() => select(s.seasonNumber)}
               className={cn(
                 chipClass(s.seasonNumber === current),
-                'h-10 px-4 font-semibold',
-                s.seasonNumber !== 0 && 'min-w-10 px-0',
+                'h-10 min-w-12 justify-center px-3.5 font-semibold',
               )}
             >
-              {s.seasonNumber === 0 ? 'Specials' : s.seasonNumber}
+              {s.seasonNumber === 0 ? 'Specials' : `S${s.seasonNumber}`}
               {s.unwatchedCount === 0 && s.episodeCount > 0 ? <span className="sr-only"> (watched)</span> : null}
             </button>
           ))}
@@ -148,7 +147,7 @@ const EpisodeRow = memo(function EpisodeRow({ ep }: { ep: ItemSummary }) {
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold">
-              {num != null ? <span className="tabular text-fg-2">{num}. </span> : null}
+              {num != null ? <span className="tabular text-fg-2">{episodeCode(ep.seasonNumber, ep.episodeNumber, ep.episodeEnd)} · </span> : null}
               <ScopedLink to="/episode/$id" params={{ id: String(ep.id) }} className="hover:underline">
                 {ep.title}
               </ScopedLink>

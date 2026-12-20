@@ -86,7 +86,7 @@ export function Hero({ items }: { items: ItemSummary[] }) {
       {/* Content is anchored to the artwork box, not the section, so the in-flow
           dots row below never ends up under the buttons on phones. */}
       <div className="relative">
-        <div className="relative aspect-[4/5] w-full overflow-hidden sm:aspect-[16/9] lg:aspect-[21/9] lg:max-h-[85vh] lg:min-h-[32rem]">
+        <div className="relative aspect-[4/5] w-full overflow-hidden sm:aspect-[16/9] lg:aspect-[21/9] lg:max-h-[75vh] lg:min-h-[32rem]">
           {items.map((it, i) => (
             // Other slides only fetch artwork once rotation can actually reach them (stacked in the
           // viewport, loading="lazy" would not defer them and they'd compete with the first image).
@@ -266,7 +266,7 @@ function HeroBlurb({ overview, tagline }: { overview: string | null; tagline?: s
 
 export function HeroSkeleton() {
   return (
-    <div className="relative mb-6 aspect-[4/5] w-full sm:aspect-[16/9] lg:aspect-[21/9] lg:max-h-[85vh] lg:min-h-[32rem]" aria-hidden>
+    <div className="relative mb-6 aspect-[4/5] w-full sm:aspect-[16/9] lg:aspect-[21/9] lg:max-h-[75vh] lg:min-h-[32rem]" aria-hidden>
       <div className="skeleton absolute inset-0 rounded-none" />
       <div className="page-gutter absolute inset-x-0 bottom-6 lg:bottom-[14%]">
         <div className="skeleton mb-4 h-14 w-64" />

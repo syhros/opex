@@ -80,6 +80,8 @@ test('subtitles turned on for a series apply to its episodes', async ({ page }) 
   await page.request.delete(`/api/shows/${show.id}/subtitles`);
   try {
     await page.goto(`/show/${show.id}`);
+    // The series' subtitle choice opens from the Subtitles button.
+    await page.getByTestId('series-subtitles-button').click();
     const select = page.getByTestId('series-subtitles');
     await expect(select).toBeVisible();
     await select.selectOption('always');

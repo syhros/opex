@@ -28,6 +28,8 @@ test('build a mixed playlist (2 films, a full season, 3 episodes), reorder it an
   // Add a film through the detail page's "Add to playlist" sheet.
   const bigBuck = await findItem(request, 'Big Buck Test');
   await page.goto(`/movie/${bigBuck.id}`);
+  // Add to playlist is in the title page's More menu.
+  await page.getByTestId('more-actions').click();
   await page.getByTestId('add-to-playlist').click();
   await page.getByRole('button', { name: new RegExp(name) }).click();
   await expect.poll(async () => (await getJson<Detail>(request, `/api/playlists/${pl.id}`)).entries.length).toBe(1);

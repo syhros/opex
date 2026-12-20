@@ -56,10 +56,28 @@ export function entryStatus(e: OfflineEntry): string {
 const canOffer = (item: ItemSummary) => offlineSupported() && currentScope() === null && !item.remote && (item.kind === 'movie' || item.kind === 'episode');
 
 /** A film's page: next to Watchlist and Watched. */
-export function OfflineButton({ item }: { item: ItemSummary }) {
+/**
+ * A title page's Download button, with its progress. `onlyWhenStarted`: nothing until a download
+ * exists (starting one is in the page's More menu, which opens this button's dialog through
+ * `open`/`onOpenChange`).
+ */
+export function OfflineButton({
+  item,
+  onlyWhenStarted,
+  open: openProp,
+  onOpenChange,
+}: {
+  item: ItemSummary;
+  onlyWhenStarted?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const entry = useOfflineEntry(item.id);
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = onOpenChange ?? setOpenState;
   if (!canOffer(item)) return null;
+  if (onlyWhenStarted && !entry) return <OfflineDialog open={open} onOpenChange={setOpen} items={[item]} entry={entry} />;
   const icon = !entry ? (
     <ArrowDownToLine className="size-5" />
   ) : entry.state === 'done' ? (
@@ -80,6 +98,12 @@ export function OfflineButton({ item }: { item: ItemSummary }) {
       <OfflineDialog open={open} onOpenChange={setOpen} items={[item]} entry={entry} />
     </>
   );
+}
+
+/** Whether More should offer "Download to this device": it can be offered and hasn't been started. */
+export function useOfferOffline(item: ItemSummary): boolean {
+  const entry = useOfflineEntry(item.id);
+  return canOffer(item) && !entry;
 }
 
 /** An episode row: a small download button by its menu. */

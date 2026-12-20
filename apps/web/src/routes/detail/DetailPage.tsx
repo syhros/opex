@@ -1,6 +1,6 @@
 import { useParams, useRouterState, useSearch } from '@tanstack/react-router';
 import { BackButton } from '@/components/shell/BackButton';
-import { Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Download, Info, ListPlus, MoreHorizontal, Play, RefreshCw, Server, Wrench } from 'lucide-react';
+import { ArrowDownToLine, Bookmark, BookmarkCheck, Captions, Check, CircleCheck, Clapperboard, Download, Info, ListPlus, MoreHorizontal, Play, RefreshCw, Server, Wrench } from 'lucide-react';
 import type { ItemDetail, PersonCredit, TitleSource } from '@opex/shared';
 import { imageSrcSet, imageUrl } from '@/lib/images';
 import { onePerPerson } from '@/lib/people';
@@ -30,10 +30,10 @@ import { DownloadStatus, playGate } from '@/components/downloads/DownloadStatus'
 import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog';
 import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
 import { SubtitlesPanel } from '@/components/subtitles/SubtitlesPanel';
-import { SeriesSubtitles } from './SeriesSubtitles';
+import { SeriesSubtitlesButton } from './SeriesSubtitles';
 import { ActionButton } from './ActionButton';
-import { TrailerButton } from '@/components/Trailer';
-import { OfflineButton } from '@/components/offline/OfflineControls';
+import { TrailerDialog, useTrailer } from '@/components/Trailer';
+import { OfflineButton, useOfferOffline } from '@/components/offline/OfflineControls';
 import { ScopedLink, useScopedNavigate } from '@/components/ScopedLink';
 import { useServerScope } from '@/components/ScopedLink';
 
@@ -69,9 +69,13 @@ function Detail({ item }: { item: ItemDetail }) {
   const [fixOpen, setFixOpen] = useState(false);
   const [releasesOpen, setReleasesOpen] = useState(false);
   const [subsOpen, setSubsOpen] = useState(false);
+  const [trailerOpen, setTrailerOpen] = useState(false);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const offerOffline = useOfferOffline(item) && item.kind === 'movie';
   const [expanded, setExpanded] = useState(false);
   const logo = useImageOk(item.logo ? imageUrl(item.logo.id, 640) : null);
   const isShow = item.kind === 'show';
+  const trailer = useTrailer(item.kind === 'movie' || isShow ? item.tmdbId : null, isShow ? 'show' : 'movie').data?.key ?? null;
   const target = item.playTarget ?? (isShow ? null : item);
   const canDownload = (item.kind === 'movie' || isShow) && !!item.tmdbId && !remote;
   const downloads = useDownloadFor(isShow ? 'show' : 'movie', canDownload ? item.tmdbId : null);
@@ -110,8 +114,8 @@ function Detail({ item }: { item: ItemDetail }) {
   return (
     <article className="relative lg:-mt-[var(--topnav-h)]">
       <BackButton />
-      {/* Full-bleed backdrop */}
-      <div className="absolute inset-x-0 top-0 -z-0 h-[72vh] max-h-[52rem] min-h-[26rem] overflow-hidden lg:h-[100svh] lg:max-h-none" aria-hidden>
+      {/* Full-bleed backdrop. Shorter on phones, so the overview and episodes start sooner. */}
+      <div className="absolute inset-x-0 top-0 -z-0 h-[50vh] max-h-[52rem] min-h-[20rem] overflow-hidden sm:h-[72vh] sm:min-h-[26rem] lg:h-[100svh] lg:max-h-none" aria-hidden>
         <div
           className="hero-art absolute inset-0"
           style={placeholder ? { backgroundImage: `url(${placeholder})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
@@ -135,7 +139,7 @@ function Detail({ item }: { item: ItemDetail }) {
 
       {/* Large screens: the title, synopsis and credits fill the first screen and sit at
           its bottom; cast and the rest start below the fold. */}
-      <div className="page-x relative pt-[42vh] lg:flex lg:min-h-[100svh] lg:flex-col lg:justify-end lg:pt-[calc(var(--topnav-h)+6rem)] lg:pb-12">
+      <div className="page-x relative pt-[28vh] sm:pt-[42vh] lg:flex lg:min-h-[100svh] lg:flex-col lg:justify-end lg:pt-[calc(var(--topnav-h)+6rem)] lg:pb-12">
         <div className="max-w-3xl">
           {item.logo && logo.ok ? (
             <h1 data-testid="detail-title" className="mb-4">
@@ -216,7 +220,6 @@ function Detail({ item }: { item: ItemDetail }) {
                 }}
               />
             ) : null}
-            {item.kind === 'movie' && item.tmdbId ? <TrailerButton tmdbId={item.tmdbId} title={item.title} /> : null}
             <ActionButton
               testId="watched-toggle"
               label="Watched"
@@ -225,21 +228,30 @@ function Detail({ item }: { item: ItemDetail }) {
               icon={isWatched ? <CircleCheck className="size-5 text-accent-text" /> : <Check className="size-5" />}
               onClick={() => watched.mutate({ itemId: item.id, watched: !isWatched })}
             />
-            {!remote ? (
-              <ActionButton
-                testId="add-to-playlist"
-                label="Playlist"
-                fullLabel="Add to playlist"
-                icon={<ListPlus className="size-5" />}
-                onClick={() => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind })}
-              />
-            ) : null}
-            {item.kind === 'movie' && !remote ? <OfflineButton item={item} /> : null}
+            {isShow && !remote ? <SeriesSubtitlesButton showId={item.id} isAdmin={localAdmin} onDetails={() => setSubsOpen(true)} /> : null}
+            {/* A download under way (or done) stays in the row with its progress; starting one is in More. */}
+            {item.kind === 'movie' && !remote ? <OfflineButton item={item} onlyWhenStarted open={offlineOpen} onOpenChange={setOfflineOpen} /> : null}
+            {/* One row: Trailer, Playlist and Download live in More. */}
             <DropdownMenu>
               <DropdownTrigger asChild>
-                <ActionButton label="More" fullLabel="More actions" icon={<MoreHorizontal className="size-5" />} />
+                <ActionButton testId="more-actions" label="More" fullLabel="More actions" icon={<MoreHorizontal className="size-5" />} />
               </DropdownTrigger>
               <DropdownContent align="start">
+                {trailer ? (
+                  <DropdownItem icon={<Clapperboard />} onSelect={() => setTrailerOpen(true)} testId="watch-trailer">
+                    Watch trailer
+                  </DropdownItem>
+                ) : null}
+                {!remote ? (
+                  <DropdownItem icon={<ListPlus />} onSelect={() => openAddToPlaylist({ itemIds: [item.id], label: item.title, kind: item.kind })} testId="add-to-playlist">
+                    Add to playlist
+                  </DropdownItem>
+                ) : null}
+                {offerOffline ? (
+                  <DropdownItem icon={<ArrowDownToLine />} onSelect={() => setOfflineOpen(true)} testId="offline-button">
+                    Download to this device
+                  </DropdownItem>
+                ) : null}
                 <DropdownItem icon={<Info />} onSelect={() => setInfoOpen(true)}>
                   Media info
                 </DropdownItem>
@@ -322,7 +334,7 @@ function Detail({ item }: { item: ItemDetail }) {
       {isShow ? (
         <EpisodeSection key={item.id} show={item} season={search.season ?? null} pathname={pathname} />
       ) : null}
-      {isShow && !remote ? <SeriesSubtitles showId={item.id} isAdmin={localAdmin} onDetails={() => setSubsOpen(true)} /> : null}
+      {trailer ? <TrailerDialog open={trailerOpen} onOpenChange={setTrailerOpen} videoKey={trailer} title={item.title} /> : null}
 
       {item.cast.length ? (
         <div className="mt-10">

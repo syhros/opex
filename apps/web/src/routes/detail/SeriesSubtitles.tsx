@@ -10,6 +10,9 @@ import { useSeriesSubtitles, useSetSeriesSubtitles } from '@/queries/series';
 import { useItemSubtitles } from '@/queries/subtitles';
 import { Select } from '@/components/ui/Controls';
 import { Spinner } from '@/components/ui/Button';
+import { Sheet } from '@/components/ui/Sheet';
+import { cn } from '@/lib/cn';
+import { ActionButton } from './ActionButton';
 
 type Mode = 'off' | 'forced' | 'always';
 
@@ -38,10 +41,49 @@ export function seriesCoverage(files: ItemSubtitlesFile[]): Map<string, { episod
 }
 
 /**
- * The series' subtitles: how its episodes start (your default, or a choice for this series in
- * a language of its own) and which languages its episodes have.
+ * The show page's Subtitles button: the series' subtitle choice and coverage open in a panel, so
+ * the page goes straight from the title to its episodes. Pressed when the series has a choice of
+ * its own.
  */
-export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number; isAdmin: boolean; onDetails: () => void }) {
+export function SeriesSubtitlesButton({ showId, isAdmin, onDetails }: { showId: number; isAdmin: boolean; onDetails: () => void }) {
+  const [open, setOpen] = useState(false);
+  const q = useSeriesSubtitles(showId);
+  const prefs = usePrefs();
+  const pref = q.data ?? null;
+  const sentence = pref
+    ? modeSentence(pref.mode, normalizeLang(pref.language ?? prefs.subtitleLanguage))
+    : `your default, ${modeSentence(prefs.subtitleMode, normalizeLang(prefs.subtitleLanguage))}`;
+  return (
+    <>
+      <ActionButton
+        testId="series-subtitles-button"
+        label="Subtitles"
+        fullLabel={`Subtitles for this series: ${sentence}`}
+        pressed={!!pref}
+        icon={<Captions className="size-5" />}
+        onClick={() => setOpen(true)}
+      />
+      <Sheet open={open} onOpenChange={setOpen} title="Subtitles" description="How this series' episodes start, and which languages they have." width="lg">
+        <SeriesSubtitles
+          showId={showId}
+          isAdmin={isAdmin}
+          bare
+          onDetails={() => {
+            setOpen(false);
+            onDetails();
+          }}
+        />
+      </Sheet>
+    </>
+  );
+}
+
+/**
+ * The series' subtitles: how its episodes start (your default, or a choice for this series in
+ * a language of its own) and which languages its episodes have. `bare`: inside a panel, which
+ * has its own title and frame.
+ */
+export function SeriesSubtitles({ showId, isAdmin, onDetails, bare }: { showId: number; isAdmin: boolean; onDetails: () => void; bare?: boolean }) {
   const q = useSeriesSubtitles(showId);
   const have = useItemSubtitles(showId);
   const set = useSetSeriesSubtitles(showId);
@@ -105,14 +147,21 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
   const short = mode !== 'off' && total > 0 && (cov.get(lang)?.episodes ?? 0) < total;
 
   return (
-    <section className="page-x relative mt-8" aria-labelledby="series-subs-h" data-testid="series-subtitles-section">
+    <section className={cn(!bare && 'page-x relative mt-8')} aria-labelledby={bare ? undefined : 'series-subs-h'} data-testid="series-subtitles-section">
       {/* Two columns from laptop width up, like Settings: how episodes start on the left,
-          what the series has on the right. */}
-      <div className="grid max-w-5xl grid-cols-1 gap-4 rounded-lg border border-line-2 bg-bg-1/70 p-4 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-line-1 lg:p-0">
-        <div className="min-w-0 lg:p-5">
-          <h2 id="series-subs-h" className="text-lg font-semibold">
-            Subtitles
-          </h2>
+          what the series has on the right. In a panel, one column. */}
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-4',
+          !bare && 'max-w-5xl rounded-lg border border-line-2 bg-bg-1/70 p-4 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-line-1 lg:p-0',
+        )}
+      >
+        <div className={cn('min-w-0', !bare && 'lg:p-5')}>
+          {bare ? null : (
+            <h2 id="series-subs-h" className="text-lg font-semibold">
+              Subtitles
+            </h2>
+          )}
           <p className="text-sm text-fg-2" data-testid="series-subtitles-summary">
             {pref
               ? `Episodes start with ${modeSentence(pref.mode, lang)}.`
@@ -165,7 +214,7 @@ export function SeriesSubtitles({ showId, isAdmin, onDetails }: { showId: number
         </div>
 
         {total ? (
-          <div className="min-w-0 border-t border-line-1 pt-3 lg:border-t-0 lg:p-5">
+          <div className={cn('min-w-0 border-t border-line-1 pt-3', !bare && 'lg:border-t-0 lg:p-5')}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-2">In this series</h3>
               {isAdmin ? (
