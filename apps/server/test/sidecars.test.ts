@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dropVttCopies } from '../src/library/scanner';
+import { matchSidecar } from '../src/library/parser';
+import { dropSameFiles, dropVttCopies, sidecarsFor } from '../src/library/scanner';
 
 describe('dropVttCopies', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecars-'));
@@ -25,5 +26,65 @@ describe('dropVttCopies', () => {
     const longer = sub('Cut.en.vtt', 30_000);
     const fr = sub('Cut.fr.vtt', 10_000);
     expect(dropVttCopies([alone, srt, longer, fr])).toEqual([alone, srt, longer, fr]);
+  });
+});
+
+describe('subtitle files named their own way', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loose-'));
+  const put = (rel: string, text = '') => {
+    const p = path.join(root, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+    return p;
+  };
+  const cues = (n: number, line: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => `${i + 1}\n00:00:${String(i % 60).padStart(2, '0')},000 --> 00:00:${String(i % 60).padStart(2, '0')},900\n${line(i)}\n`).join('\n');
+
+  it('reads a lone film’s Subs folder (YTS, RARBG), by the last language word', () => {
+    const film = put('Lift (2024)/Lift.2024.1080p.mkv');
+    const subs = [put('Lift (2024)/Subs/hun.srt'), put('Lift (2024)/Subs/European.spa.srt'), put('Lift (2024)/Subs/English.eng.srt'), put('Lift (2024)/No.Time.en.srt')];
+    const got = subs.map((s) => matchSidecar(film, s, { alone: true }));
+    expect(got.map((g) => g?.language)).toEqual(['hun', 'spa', 'eng', 'eng']);
+    expect(got[1]?.title).toBe('European');
+    expect(got[2]?.title).toBeNull();
+    // Not the only video in the folder: a name that isn't the video's isn't taken.
+    expect(matchSidecar(film, subs[0]!)).toBeNull();
+  });
+
+  it('reads Subs/<episode>/ in a season folder (RARBG TV)', () => {
+    const ep = put('Show/Season 01/Show.S01E01.1080p-RARBG.mp4');
+    const own = put('Show/Season 01/Subs/Show.S01E01.1080p-RARBG/4_English.srt');
+    const other = put('Show/Season 01/Subs/Show.S01E02.1080p-RARBG/4_English.srt');
+    expect(matchSidecar(ep, own)?.language).toBe('eng');
+    expect(matchSidecar(ep, other)).toBeNull();
+  });
+
+  it('tells a forced and an SDH file from the full one by their lines', () => {
+    const film = put('Room/Room.mp4');
+    const full = put('Room/Subs/2_English.srt', cues(400, (i) => `Line ${i} of what they say.`));
+    const sdh = put('Room/Subs/3_English.srt', cues(420, (i) => (i % 5 ? `Line ${i}.` : '[door slams]')));
+    const forced = put('Room/Subs/4_English.srt', cues(30, (i) => `Foreign line ${i}.`));
+    const got = sidecarsFor(film, [full, sdh, forced], true);
+    expect(got.map((g) => [path.basename(g.path), g.forced, g.sdh])).toEqual([
+      ['2_English.srt', false, false],
+      ['3_English.srt', false, true],
+      ['4_English.srt', true, false],
+    ]);
+  });
+});
+
+describe('a subtitle file kept twice', () => {
+  it('is one track, the copy named after the video', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'twice-'));
+    const ep = path.join(root, 'Show.S01E01.mp4');
+    fs.writeFileSync(ep, '');
+    fs.mkdirSync(path.join(root, 'Subs', 'Show.S01E01'), { recursive: true });
+    const named = path.join(root, 'Show.S01E01.eng.srt');
+    const copy = path.join(root, 'Subs', 'Show.S01E01', '4_English.srt');
+    const other = path.join(root, 'Subs', 'Show.S01E01', '5_English.srt');
+    fs.writeFileSync(copy, '1\n00:00:01,000 --> 00:00:02,000\nHello.\n');
+    fs.writeFileSync(named, '1\n00:00:01,000 --> 00:00:02,000\nHello.\n');
+    fs.writeFileSync(other, '1\n00:00:01,000 --> 00:00:02,000\nHullo.\n');
+    expect(dropSameFiles([copy, named, other], ep)).toEqual([named, other]);
   });
 });

@@ -516,8 +516,12 @@ export function languageToken(t: string): string | null {
 /**
  * Match a subtitle file against its video: `Name.srt`, `Name.en.srt`, `Name.en.forced.srt`,
  * `Name.en.sdh.srt` (`.cc`, `.hi`), `Name.eng.srt`, `Name.English.srt`…
+ *
+ * Also, read loosely (any name, the last language word in it): a file in `Subs/<video name>/`
+ * (RARBG's TV releases), and, when `alone` (the only video in its folder), any subtitle file
+ * beside it or in its Subs folder (`Subs/English.srt`, `Subs/2_English.srt`).
  */
-export function matchSidecar(videoFile: string, subFile: string): SidecarInfo | null {
+export function matchSidecar(videoFile: string, subFile: string, opts: { alone?: boolean } = {}): SidecarInfo | null {
   const vName = path.basename(videoFile);
   const vStem = vName.slice(0, vName.length - path.extname(vName).length).toLowerCase();
   const sName = path.basename(subFile);
@@ -528,6 +532,7 @@ export function matchSidecar(videoFile: string, subFile: string): SidecarInfo | 
   let tokens: string[];
   if (sStem.toLowerCase() === vStem) tokens = [];
   else if (sStem.toLowerCase().startsWith(`${vStem}.`)) tokens = sStem.slice(vStem.length + 1).split('.').filter(Boolean);
+  else if (opts.alone || inOwnSubsFolder(subFile, vStem)) return looseSidecar(subFile, codec, sStem);
   else return null;
   const info: SidecarInfo = { path: subFile, codec, language: null, forced: false, sdh: false, isDefault: false, title: null };
   const extra: string[] = [];
@@ -543,5 +548,34 @@ export function matchSidecar(videoFile: string, subFile: string): SidecarInfo | 
     }
   }
   if (extra.length) info.title = extra.join(' ');
+  return info;
+}
+
+/** Folders of subtitle files next to a video: `Subs/`, `Subtitles/`. */
+export const SUBS_DIR = /^(subs?|subtitles?)$/i;
+
+/** `…/Subs/<video name>/x.srt`: RARBG puts each episode's subtitles in a folder of its own. */
+function inOwnSubsFolder(subFile: string, vStem: string): boolean {
+  const dir = path.dirname(subFile);
+  return path.basename(dir).toLowerCase() === vStem && SUBS_DIR.test(path.basename(path.dirname(dir)));
+}
+
+/** A sidecar whose name isn't the video's: `2_English`, `European.spa`, `Show - 1x07 - Title.WEB.en`. */
+function looseSidecar(subFile: string, codec: string, stem: string): SidecarInfo {
+  const info: SidecarInfo = { path: subFile, codec, language: null, forced: false, sdh: false, isDefault: false, title: null };
+  const tokens = stem.split(/[._]/).filter(Boolean);
+  // The last language word: "No.Time.To.Die.en" is English, not Norwegian.
+  let langAt = -1;
+  for (let i = tokens.length - 1; i >= 0 && langAt < 0; i--) if (languageToken(tokens[i]!)) langAt = i;
+  if (langAt >= 0) info.language = languageToken(tokens[langAt]!);
+  const extra: string[] = [];
+  tokens.forEach((t, i) => {
+    const l = t.toLowerCase();
+    if (l === 'forced' || l === 'foreign') info.forced = true;
+    else if (l === 'sdh' || l === 'cc' || l === 'hi' || l === 'hoh') info.sdh = true;
+    else if (i !== langAt && !/^\d+$/.test(t) && !languageToken(t)) extra.push(t);
+  });
+  // A word or two ("European") says something; a whole release name doesn't.
+  if (extra.length && extra.length <= 2) info.title = extra.join(' ');
   return info;
 }

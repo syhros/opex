@@ -278,3 +278,11 @@ describe('specials in file names', () => {
     expect(r).toMatchObject({ season: 1, episode: 4 });
   });
 });
+
+describe('sidecars: a folder named like the video', () => {
+  it('is not a Subs folder', () => {
+    const v = '/m/Big Buck Test (2008)/Big Buck Test (2008).mp4';
+    expect(matchSidecar(v, '/m/Big Buck Test (2008)/Other.en.srt')).toBeNull();
+    expect(matchSidecar(v, '/m/Big Buck Test (2008)/Subs/Big Buck Test (2008)/2_English.srt')).toMatchObject({ language: 'eng' });
+  });
+});

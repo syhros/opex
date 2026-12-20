@@ -23,6 +23,7 @@ import {
   isSubtitleFile,
   isVideoFile,
   matchSidecar,
+  SUBS_DIR,
   normalizeTitleKey,
   parseMediaPath,
   parseName,
@@ -35,6 +36,7 @@ import {
 import { isWithin, relPath, safeRealpath } from './paths';
 import { sidecarStreams } from './probe';
 import { sidecarLanguage } from './subtitleLanguage';
+import { withContentFlags } from './sidecarFlags';
 
 export interface ScanProgress {
   seen: number;
@@ -65,6 +67,26 @@ interface WalkedFile {
   path: string;
   root: string;
   subs: string[];
+  /** The only video in its folder: every subtitle file there is its own. */
+  alone: boolean;
+}
+
+/** Subtitle files in a Subs folder (and one level inside it). */
+async function subtitleFilesIn(dir: string, depth: number): Promise<string[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    if (SKIP_NAMES.test(e.name)) continue;
+    const full = path.join(dir, e.name);
+    if (e.isFile() && isSubtitleFile(e.name)) out.push(full);
+    else if (e.isDirectory() && depth > 0) out.push(...(await subtitleFilesIn(full, depth - 1)));
+  }
+  return out;
 }
 
 const SKIP_NAMES = /^(?:\..*|@eadir|\$recycle\.bin|system volume information|#recycle|lost\+found)$/i;
@@ -118,8 +140,9 @@ async function walkRoot(root: string, signal: AbortSignal | undefined, unreadabl
       if (isDir && depth < MAX_DEPTH) stack.push({ dir: full, depth: depth + 1 });
       else if (isFile && isVideoFile(e.name)) videos.push(full);
       else if (isFile && isSubtitleFile(e.name)) subs.push(full);
+      if (isDir && !e.isSymbolicLink() && SUBS_DIR.test(e.name)) subs.push(...(await subtitleFilesIn(full, 1)));
     }
-    for (const v of videos) out.push({ path: v, root, subs });
+    for (const v of videos) out.push({ path: v, root, subs, alone: videos.length === 1 });
   }
   return out;
 }
@@ -343,12 +366,13 @@ export function regroupShows(ctx: Ctx, libraryId: number): number[] {
 
 // ── Sidecars ─────────────────────────────────────────────────────────────
 
-function sidecarsFor(file: string, subs: string[]): SidecarInfo[] {
-  return dropVttCopies(subs)
-    .map((s) => matchSidecar(file, s))
+export function sidecarsFor(file: string, subs: string[], alone = false): SidecarInfo[] {
+  const found = dropSameFiles(dropVttCopies(subs), file)
+    .map((s) => matchSidecar(file, s, { alone }))
     .filter((s): s is SidecarInfo => s !== null)
     .map((s) => ({ ...s, language: sidecarLanguage(s.path, s.codec, s.language) }))
     .sort((a, b) => a.path.localeCompare(b.path));
+  return withContentFlags(found);
 }
 
 /**
@@ -356,6 +380,36 @@ function sidecarsFor(file: string, subs: string[]): SidecarInfo[] {
  * would show as tracks (and be checked twice): a `.vtt` with an `.srt` of the same name and about
  * the same size beside it is left out.
  */
+/**
+ * One track for a subtitle file kept twice: RARBG releases often have `Name.eng.srt` beside the
+ * video and the same bytes (a hard link or copy) as `Subs/Name/4_English.srt`. The copy named
+ * after the video is kept, since its name says the language and SDH.
+ */
+export function dropSameFiles(subs: string[], videoFile: string): string[] {
+  const v = path.basename(videoFile, path.extname(videoFile)).toLowerCase();
+  const named = (s: string) => path.basename(s).toLowerCase().startsWith(v);
+  const ordered = [...subs].sort((a, b) => Number(named(b)) - Number(named(a)));
+  const bySize = new Map<number, string[]>();
+  const keep: string[] = [];
+  for (const s of ordered) {
+    let size: number;
+    try {
+      size = fs.statSync(s).size;
+    } catch {
+      keep.push(s);
+      continue;
+    }
+    const same = bySize.get(size) ?? [];
+    if (same.length && size <= 5 * 1024 * 1024) {
+      const bytes = fs.readFileSync(s);
+      if (same.some((o) => bytes.equals(fs.readFileSync(o)))) continue;
+    }
+    bySize.set(size, [...same, s]);
+    keep.push(s);
+  }
+  return subs.filter((s) => keep.includes(s));
+}
+
 export function dropVttCopies(subs: string[]): string[] {
   const size = (p: string) => {
     try {
@@ -565,7 +619,7 @@ export async function scanLibrary(
     }
     const size = st.size;
     const mtime = Math.floor(st.mtimeMs);
-    const sidecars = sidecarsFor(w.path, w.subs);
+    const sidecars = sidecarsFor(w.path, w.subs, w.alone);
     const prev = existing.get(w.path);
     const media: ParsedMovie | ParsedEpisode = parsed;
 

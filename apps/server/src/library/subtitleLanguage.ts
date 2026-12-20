@@ -91,10 +91,20 @@ export function guessSidecarLanguage(file: string, codec: string, bytes = 64 * 1
  * A sidecar's language: its name's tag, checked against its text. With no tag, the text decides.
  * A tag in a language the guess knows is overruled only when the text clearly says another (a
  * Spanish file named `.en.srt`); tags in other languages are trusted (the guess has no Norwegian,
- * so it would read Norwegian as Swedish). The check reads 16 kB: it runs on every scan.
+ * so it would read Norwegian as Swedish). Scans run often: a file is read again only when it
+ * changes, and a tagged one only in part (16 kB).
  */
 export function sidecarLanguage(file: string, codec: string, tagged: string | null): string | null {
-  if (!tagged) return guessSidecarLanguage(file, codec);
-  if (!(tagged in STOPWORDS)) return tagged;
-  return guessSidecarLanguage(file, codec, 16 * 1024) ?? tagged;
+  if (tagged && !(tagged in STOPWORDS)) return tagged;
+  let key: string;
+  try {
+    const st = fs.statSync(file);
+    key = `${file}|${st.size}|${st.mtimeMs}|${tagged ?? ''}`;
+  } catch {
+    return tagged;
+  }
+  if (!guessed.has(key)) guessed.set(key, tagged ? guessSidecarLanguage(file, codec, 16 * 1024) : guessSidecarLanguage(file, codec));
+  return guessed.get(key) ?? tagged;
 }
+
+const guessed = new Map<string, string | null>();
