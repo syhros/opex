@@ -8,7 +8,7 @@
  * repackaged (seconds); anything else is converted, one copy at a time.
  */
 import crypto from 'node:crypto';
-import type { ChildProcess } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -56,6 +56,28 @@ interface Job {
   users: Set<number>;
   subtitles: MediaStream[];
   proc: ChildProcess | null;
+}
+
+const COPY_FAILED = 'The copy couldn’t be made: the file on the server may be damaged, or in a form opex can’t convert.';
+
+/** How long a media file plays (s), or null if ffprobe can't tell. */
+export function mediaDuration(ffprobe: string, file: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    execFile(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30_000, windowsHide: true }, (err, out) => {
+      const d = Number(String(out).trim());
+      resolve(err || !Number.isFinite(d) || d <= 0 ? null : d);
+    });
+  });
+}
+
+/**
+ * Why a finished copy can't be used: it plays for well under the source's length (the source is
+ * damaged part-way, so ffmpeg stopped at the damage). Null when it's fine or can't be told.
+ */
+export function shortCopy(sourceS: number, copyS: number | null): string | null {
+  if (!sourceS || sourceS < 120 || copyS === null || copyS >= sourceS * 0.9) return null;
+  const min = (s: number) => Math.max(1, Math.round(s / 60));
+  return `Only the first ${min(copyS)} of ${min(sourceS)} minutes could be copied: the file on the server looks damaged from there on.`;
 }
 
 export class OfflineService {
@@ -295,7 +317,7 @@ export class OfflineService {
       proc.on('close', (code) => {
         job.proc = null;
         if (code !== 0 && !job.error) {
-          job.error = `ffmpeg exited ${code}`;
+          job.error = COPY_FAILED;
           log.warn({ code, stderr: tail.slice(-1500) }, 'offline copy failed');
         }
         resolve(code === 0);
@@ -315,6 +337,15 @@ export class OfflineService {
       }
       job.state = 'failed';
       job.error = job.error ?? 'The copy could not be made';
+      return;
+    }
+    // A damaged file can convert "fine" and just stop early: don't hand over a film that ends at minute 3.
+    const short = shortCopy(job.durationS, await mediaDuration(this.ctx.config.ffprobePath, tmp));
+    if (short) {
+      fs.rmSync(tmp, { force: true });
+      log.warn({ durationS: job.durationS }, short);
+      job.state = 'failed';
+      job.error = short;
       return;
     }
     fs.renameSync(tmp, out);

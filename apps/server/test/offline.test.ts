@@ -9,7 +9,7 @@ import { hashPassword } from '../src/auth/auth';
 import { mediaFiles, mediaStreams, users } from '../src/db/schema';
 import { setTiming } from '../src/services/subtitleTiming';
 import { retimeVtt } from '../src/playback/subtitles';
-import { planCopy } from '../src/offline/service';
+import { planCopy, shortCopy } from '../src/offline/service';
 import { startFakeTmdb, type FakeTmdb } from './fake-tmdb';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -44,6 +44,15 @@ describe('retimeVtt', () => {
     expect(retimeVtt(vtt, -5, 1)).not.toContain('One');
     expect(retimeVtt(vtt, 0, 1)).toBe(vtt);
     expect(out.startsWith('WEBVTT')).toBe(true);
+  });
+});
+
+describe('shortCopy', () => {
+  it('flags a copy well short of the source, in minutes', () => {
+    expect(shortCopy(6544, 190)).toBe('Only the first 3 of 109 minutes could be copied: the file on the server looks damaged from there on.');
+    expect(shortCopy(6544, 6500)).toBeNull();
+    expect(shortCopy(6544, null)).toBeNull(); // can't tell
+    expect(shortCopy(60, 5)).toBeNull(); // too short to judge
   });
 });
 
@@ -87,6 +96,7 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
   let tmdb: FakeTmdb;
   let itemId: number;
   let convertId: number;
+  let damagedId: number;
   let otherCookie: string;
 
   beforeAll(async () => {
@@ -122,6 +132,21 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
       '-c:v', 'mpeg4', '-c:a', 'libmp3lame', old,
     ]);
     expect(r2.status, r2.stderr?.toString()).toBe(0);
+    // Damaged like a download that broke part-way: the header says 150 s, but past the first
+    // third the file is all zeros.
+    const whole = path.join(env.dir, 'whole.mkv');
+    const r3 = spawnSync(cfg.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=10:d=150',
+      '-f', 'lavfi', '-i', 'sine=f=440:d=150',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '20', '-c:a', 'aac', whole,
+    ]);
+    expect(r3.status, r3.stderr?.toString()).toBe(0);
+    const bytes = fs.readFileSync(whole);
+    bytes.fill(0, Math.floor(bytes.length / 3));
+    const damaged = path.join(env.dir, 'media', 'Movies', 'Damaged Test (2022)', 'Damaged Test (2022).mkv');
+    fs.mkdirSync(path.dirname(damaged), { recursive: true });
+    fs.writeFileSync(damaged, bytes);
     const lib = await env.app.inject({ method: 'POST', url: '/api/libraries', headers: { cookie: env.cookie }, payload: { name: 'Films', type: 'movies', paths: [path.dirname(dir)] } });
     expect(lib.statusCode, lib.body).toBe(201);
     const t0 = Date.now();
@@ -129,9 +154,11 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
       const c = env.ctx.jobs.counts();
       const offline = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Offline Test%')).get();
       const convert = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Convert Test%')).get();
-      if (offline?.itemId && convert?.itemId && offline.probeState === 'done' && convert.probeState === 'done' && c.queued === 0 && c.running === 0) {
+      const broken = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Damaged Test%')).get();
+      if (offline?.itemId && convert?.itemId && broken?.itemId && offline.probeState === 'done' && convert.probeState === 'done' && broken.probeState === 'done' && c.queued === 0 && c.running === 0) {
         itemId = offline.itemId;
         convertId = convert.itemId;
+        damagedId = broken.itemId;
         break;
       }
       if (Date.now() - t0 > 60_000) throw new Error('scan did not finish');
@@ -210,6 +237,15 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
     expect(timed).toContain('Hello offline');
     setTiming(env.ctx, sub.fileId, sub, { offsetS: 0, speed: 1, source: 'manual' });
     expect(firstStart(await fetchVtt())).toBeCloseTo(plain, 3);
+  }, 90_000);
+
+  it('won’t hand over a copy that stops early because the file is damaged', async () => {
+    const res = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId: damagedId, quality: 'saver' } });
+    expect(res.statusCode, res.body).toBe(200);
+    const job = await waitReady(res.json<OfflineJob>().key);
+    expect(job.state).toBe('failed');
+    expect(job.error).toMatch(/^Only the first \d of 3 minutes could be copied/);
+    expect(fs.readdirSync(env.ctx.offline.dir()).filter((f) => f.startsWith(job.key))).toEqual([]);
   }, 90_000);
 
   it('a finished copy the phone has goes within the hour, not after three days', async () => {
