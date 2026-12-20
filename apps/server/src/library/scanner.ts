@@ -34,7 +34,7 @@ import {
 } from './parser';
 import { isWithin, relPath, safeRealpath } from './paths';
 import { sidecarStreams } from './probe';
-import { guessSidecarLanguage } from './subtitleLanguage';
+import { sidecarLanguage } from './subtitleLanguage';
 
 export interface ScanProgress {
   seen: number;
@@ -347,7 +347,7 @@ function sidecarsFor(file: string, subs: string[]): SidecarInfo[] {
   return dropVttCopies(subs)
     .map((s) => matchSidecar(file, s))
     .filter((s): s is SidecarInfo => s !== null)
-    .map((s) => (s.language ? s : { ...s, language: guessSidecarLanguage(s.path, s.codec) }))
+    .map((s) => ({ ...s, language: sidecarLanguage(s.path, s.codec, s.language) }))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 

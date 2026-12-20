@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dialogueText, guessLanguage, guessSidecarLanguage } from '../src/library/subtitleLanguage';
+import { dialogueText, guessLanguage, guessSidecarLanguage, sidecarLanguage } from '../src/library/subtitleLanguage';
 
 /** An SRT built from lines of dialogue, repeated so there's enough to read. */
 function srt(lines: string[], times = 12): string {
@@ -61,5 +61,16 @@ describe('guessSidecarLanguage', () => {
   it('leaves image subtitles and unreadable files alone', () => {
     expect(guessSidecarLanguage(write('c.sup', 'PG'), 'hdmv_pgs_subtitle')).toBeNull();
     expect(guessSidecarLanguage(path.join(dir, 'missing.srt'), 'subrip')).toBeNull();
+  });
+
+  it('checks a name tag against the text, for languages it knows', () => {
+    // Real: National Treasure's ".en.srt" is Spanish.
+    expect(sidecarLanguage(write('nt.en.srt', srt(ES)), 'subrip', 'eng')).toBe('spa');
+    expect(sidecarLanguage(write('ok.en.srt', srt(EN)), 'subrip', 'eng')).toBe('eng');
+    expect(sidecarLanguage(write('x.srt', srt(DE)), 'subrip', null)).toBe('ger');
+    // Real: Requiem for a Dream's ".no.srt" reads as Swedish (no Norwegian here): the tag stands.
+    expect(sidecarLanguage(write('r.no.srt', srt(DE)), 'subrip', 'nor')).toBe('nor');
+    // Too little text to tell: the tag stands.
+    expect(sidecarLanguage(write('short.en.srt', srt(ES, 1)), 'subrip', 'eng')).toBe('eng');
   });
 });

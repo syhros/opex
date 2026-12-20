@@ -66,13 +66,13 @@ export function guessLanguage(raw: string): string | null {
 
 const TEXT_CODECS = new Set(['subrip', 'webvtt', 'ass', 'ssa']);
 
-/** Reads the start of a text sidecar (64 kB) and guesses its language; null for image subtitles or on any error. */
-export function guessSidecarLanguage(file: string, codec: string): string | null {
+/** Reads the start of a text sidecar (64 kB by default) and guesses its language; null for image subtitles or on any error. */
+export function guessSidecarLanguage(file: string, codec: string, bytes = 64 * 1024): string | null {
   if (!TEXT_CODECS.has(codec)) return null;
   let fd: number | null = null;
   try {
     fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(64 * 1024);
+    const buf = Buffer.alloc(bytes);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     let raw = decodeSubtitle(buf.subarray(0, n), null);
     // UTF-16 subtitles (some Windows tools write them): every other byte is zero.
@@ -85,4 +85,16 @@ export function guessSidecarLanguage(file: string, codec: string): string | null
   } finally {
     if (fd !== null) fs.closeSync(fd);
   }
+}
+
+/**
+ * A sidecar's language: its name's tag, checked against its text. With no tag, the text decides.
+ * A tag in a language the guess knows is overruled only when the text clearly says another (a
+ * Spanish file named `.en.srt`); tags in other languages are trusted (the guess has no Norwegian,
+ * so it would read Norwegian as Swedish). The check reads 16 kB: it runs on every scan.
+ */
+export function sidecarLanguage(file: string, codec: string, tagged: string | null): string | null {
+  if (!tagged) return guessSidecarLanguage(file, codec);
+  if (!(tagged in STOPWORDS)) return tagged;
+  return guessSidecarLanguage(file, codec, 16 * 1024) ?? tagged;
 }
