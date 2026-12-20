@@ -24,7 +24,9 @@ export function contentSecurityPolicy(opts: { scriptHashes: readonly string[]; n
     `script-src ${script.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     ["img-src 'self' data: blob:", ...(opts.imageOrigins ?? [])].join(' '),
-    "media-src 'self' blob:",
+    // data: for hls.js, which gives each subtitle <track> an empty "data:,WEBVTT" source (Safari
+    // drops cues from a track without one). Media can't run script.
+    "media-src 'self' blob: data:",
     "worker-src 'self' blob:",
     "connect-src 'self'",
     "font-src 'self' data: blob:",

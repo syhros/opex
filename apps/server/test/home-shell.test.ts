@@ -108,6 +108,8 @@ describe('home shell', () => {
       const res = await env.app.inject({ method: 'GET', url, headers: { cookie: env.cookie } });
       const img = String(res.headers['content-security-policy']).split('; ').find((d) => d.startsWith('img-src'));
       expect(img).toBe("img-src 'self' data: blob: https://image.tmdb.org https://s4.anilist.co");
+      // hls.js gives subtitle tracks a "data:,WEBVTT" source.
+      expect(String(res.headers['content-security-policy'])).toContain("media-src 'self' blob: data:");
     }
   });
 

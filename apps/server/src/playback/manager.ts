@@ -131,9 +131,27 @@ export function trackLabel(s: MediaStream): string {
     if (s.isForced) l += ' (Forced)';
     else if (s.isSdh) l += ' (SDH)';
     bits.push(l, friendlyCodec(s.codec));
+    const extra = subtitleTitleExtra(s.title, lang);
+    if (extra) bits.push(extra);
     if (s.externalPath) bits.push('External');
   }
   return bits.join(' · ');
+}
+
+/**
+ * What a subtitle track's own title says beyond its language and SDH/forced flags, so two
+ * English SDH tracks ("SDH | Positional", "SDH | Tonemapped") don't look the same.
+ */
+export function subtitleTitleExtra(title: string | null | undefined, lang: string): string | null {
+  if (!title) return null;
+  const words = new Set(['sdh', 'cc', 'hi', 'forced', 'full', 'subtitles', 'subs', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', lang.toLowerCase()]);
+  const parts = title
+    .split(/\s*[|/,;()[\]]\s*|\s+-\s+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !p.split(/\s+/).every((w) => words.has(w.toLowerCase())));
+  const rest = parts.map((p) => p.split(/\s+/).filter((w) => !words.has(w.toLowerCase())).join(' ')).filter(Boolean);
+  const out = rest.join(', ');
+  return out && out.length <= 40 ? out : null;
 }
 
 function codecString(decision: Decision, video: MediaStream | undefined): string {
