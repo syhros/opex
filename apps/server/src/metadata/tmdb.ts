@@ -240,6 +240,12 @@ export interface TmdbClientOptions {
   maxRetries?: number;
 }
 
+/**
+ * TMDB's own /top_rated list ranks by average alone, so a new release with a few hundred
+ * fans' 9s sits above The Godfather. Ask for the best-rated titles with a vote floor instead.
+ */
+const TOP_RATED_QUERY = { sort_by: 'vote_average.desc', include_adult: 'false', without_genres: '10767,10763' } as const;
+
 export class TmdbClient {
   readonly bucket: TokenBucket;
   constructor(private readonly opts: TmdbClientOptions) {
@@ -343,9 +349,11 @@ export class TmdbClient {
   }
   /** TMDB's lists to browse: what's trending this week, popular now, or top rated. */
   movieList(list: 'trending' | 'popular' | 'top_rated', signal?: AbortSignal) {
+    if (list === 'top_rated') return this.get<TmdbPaged<TmdbSearchMovie>>('/discover/movie', { ...TOP_RATED_QUERY, 'vote_count.gte': '5000', language: this.lang() }, { signal });
     return this.get<TmdbPaged<TmdbSearchMovie>>(list === 'trending' ? '/trending/movie/week' : `/movie/${list}`, { language: this.lang() }, { signal });
   }
   tvList(list: 'trending' | 'popular' | 'top_rated', signal?: AbortSignal) {
+    if (list === 'top_rated') return this.get<TmdbPaged<TmdbSearchTv>>('/discover/tv', { ...TOP_RATED_QUERY, 'vote_count.gte': '1500', language: this.lang() }, { signal });
     return this.get<TmdbPaged<TmdbSearchTv>>(list === 'trending' ? '/trending/tv/week' : `/tv/${list}`, { language: this.lang() }, { signal });
   }
   searchTv(query: string, year?: number | null, signal?: AbortSignal) {

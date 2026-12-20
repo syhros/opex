@@ -95,6 +95,8 @@ describe('discover (TMDB search) and wanted titles', () => {
     expect(trending[0]).toMatchObject({ kind: 'movie', tmdbId: 990001, year: 2026, inLibraryItemId: null, wanted: false, rating: 7.5 });
     expect((await get('popular', 'movie'))[0]!.title).toBe('Orbit');
     expect((await get('top_rated', 'show')).map((r) => [r.kind, r.title])).toEqual([['show', 'Night Ferry'], ['show', 'Signal Lost'], ['show', 'Harbour Lights']]);
+    // Top rated asks for the best-rated titles with enough votes, not TMDB's raw list.
+    expect(tmdb.requests.some((r) => r.startsWith('/discover/tv?') && r.includes('sort_by=vote_average.desc') && r.includes('vote_count.gte=1500'))).toBe(true);
     const asked = tmdb.lists.length;
     await get('trending', 'movie');
     expect(tmdb.lists.length).toBe(asked);

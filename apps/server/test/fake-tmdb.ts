@@ -153,10 +153,10 @@ export async function startFakeTmdb(validKeys = ['good-key', 'eyJgood.token'], o
         }));
         return send(200, { page: 1, results, total_results: results.length, total_pages: 1 });
       }
-      if ((m = /^\/(?:trending\/(movie|tv)\/week|(movie|tv)\/(popular|top_rated))$/.exec(p))) {
+      if ((m = /^\/(?:trending\/(movie|tv)\/week|(movie|tv)\/(popular|top_rated)|discover\/(movie|tv))$/.exec(p))) {
         state.lists.push(p);
-        const kind = m[1] ?? m[2];
-        const which = m[3] ?? 'trending';
+        const kind = m[1] ?? m[2] ?? m[4];
+        const which = m[4] ? (url.searchParams.get('sort_by') === 'vote_average.desc' ? 'top_rated' : 'discover') : (m[3] ?? 'trending');
         // Each list: a title nobody has, then fixtures (reversed for popular, so the lists differ).
         const movies = [{ id: 990001, title: 'Paper Moons', year: 2026 }, ...MOVIES.slice(0, 3)];
         const shows = [{ id: 991001, name: 'Night Ferry', year: 2026 }, ...SHOWS.slice(0, 2)];
