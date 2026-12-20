@@ -4,6 +4,7 @@ import { memo, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { useItemDownload } from '@/queries/downloads';
 import { imageUrl } from '@/lib/images';
+import { useImageOk } from '@/lib/hooks';
 import { ItemScope } from './ItemScope';
 import { continueLabel, episodeCode, isInProgress, plural } from '@/lib/format';
 import { Artwork, TitleFallback } from './Artwork';
@@ -150,6 +151,7 @@ export const LandscapeCard = memo(function LandscapeCard({
   const inProgress = isInProgress(item);
   const image = splash ? (item.backdrop ?? item.still ?? item.poster) : (item.still ?? item.backdrop ?? item.poster);
   const logo = splash ? item.logo : null;
+  const logoOk = useImageOk(logo ? imageUrl(logo.id, 480, 'webp', item.remote ? item.remote.serverId : undefined) : null);
   const heading = title ?? (item.kind === 'episode' ? (item.showTitle ?? item.title) : item.title);
   const sub = subtitle ?? continueLabel(item);
   const art = (
@@ -164,9 +166,10 @@ export const LandscapeCard = memo(function LandscapeCard({
         fallback={<TitleFallback title={heading} />}
       />
       <div className={cn('pointer-events-none absolute inset-0 rounded-md bg-gradient-to-t from-black/60 via-transparent to-transparent', logo && 'bg-gradient-to-tr from-black/75 via-black/10')} />
-      {logo ? (
+      {logo && logoOk.ok ? (
         <img
           src={imageUrl(logo.id, 480, 'webp', item.remote ? item.remote.serverId : undefined)}
+          onError={logoOk.onError}
           alt=""
           loading="lazy"
           decoding="async"

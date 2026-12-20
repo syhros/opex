@@ -135,7 +135,9 @@ export function SeasonDownloadButton({ episodes, label }: { episodes: ItemSummar
       >
         {missing.length === playable.length ? (
           <>
-            Download<span className="hidden sm:inline">&nbsp;season</span>
+            <span>
+              Download<span className="hidden sm:inline"> season</span>
+            </span>
           </>
         ) : (
           `Download ${missing.length} more`

@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/cn';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { formatRuntime, plural } from '@/lib/format';
-import { useDocumentTitle } from '@/lib/hooks';
+import { useDocumentTitle, useImageOk } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { useTmdbTitle, useToggleWanted } from '@/queries/discover';
 import { ErrorState, Skeleton } from '@/components/ui/States';
@@ -46,6 +46,7 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
   const downloads = useDownloadFor(t.kind, t.tmdbId);
   const [releasesOpen, setReleasesOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const logo = useImageOk(t.logoUrl);
   const meta = [
     t.year,
     t.kind === 'show' ? (t.seasonCount ? plural(t.seasonCount, 'season') : 'TV') : formatRuntime(t.runtimeMin),
@@ -76,10 +77,11 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
           its bottom; cast and the rest start below the fold. */}
       <div className="page-x relative pt-[42vh] lg:flex lg:min-h-[100svh] lg:flex-col lg:justify-end lg:pt-[calc(var(--topnav-h)+6rem)] lg:pb-12">
         <div className="max-w-3xl">
-          {t.logoUrl ? (
+          {t.logoUrl && logo.ok ? (
             <h1 data-testid="detail-title" className="mb-4">
               <img
                 src={t.logoUrl}
+                onError={logo.onError}
                 alt={t.title}
                 referrerPolicy="no-referrer"
                 className="h-auto max-h-28 w-auto max-w-[80%] object-contain object-left drop-shadow-[0_2px_16px_rgba(0,0,0,0.6)] lg:max-h-40"

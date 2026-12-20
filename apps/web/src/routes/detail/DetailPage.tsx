@@ -9,7 +9,7 @@ import { blurhashToDataUrl } from '@/lib/blurhash';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 import { formatRuntime, playButtonLabel, plural } from '@/lib/format';
-import { useDocumentTitle } from '@/lib/hooks';
+import { useDocumentTitle, useImageOk } from '@/lib/hooks';
 import { useItem, useRefreshItem, useSetWatched } from '@/queries/items';
 import { useToggleWatchlist } from '@/queries/lists';
 import { Artwork } from '@/components/media/Artwork';
@@ -70,6 +70,7 @@ function Detail({ item }: { item: ItemDetail }) {
   const [releasesOpen, setReleasesOpen] = useState(false);
   const [subsOpen, setSubsOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const logo = useImageOk(item.logo ? imageUrl(item.logo.id, 640) : null);
   const isShow = item.kind === 'show';
   const target = item.playTarget ?? (isShow ? null : item);
   const canDownload = (item.kind === 'movie' || isShow) && !!item.tmdbId && !remote;
@@ -136,10 +137,11 @@ function Detail({ item }: { item: ItemDetail }) {
           its bottom; cast and the rest start below the fold. */}
       <div className="page-x relative pt-[42vh] lg:flex lg:min-h-[100svh] lg:flex-col lg:justify-end lg:pt-[calc(var(--topnav-h)+6rem)] lg:pb-12">
         <div className="max-w-3xl">
-          {item.logo ? (
+          {item.logo && logo.ok ? (
             <h1 data-testid="detail-title" className="mb-4">
               <img
                 src={imageUrl(item.logo.id, 640)}
+                onError={logo.onError}
                 alt={item.title}
                 width={item.logo.width ?? 640}
                 height={item.logo.height ?? 240}

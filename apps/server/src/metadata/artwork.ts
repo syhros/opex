@@ -88,7 +88,9 @@ async function doEnsure(ctx: Ctx, imageId: number, signal?: AbortSignal): Promis
   let file = row.localPath && fs.existsSync(row.localPath) ? row.localPath : null;
   if (!file) {
     if (!row.sourcePath.startsWith('/')) return null; // uploads must already be local
-    const url = `${ctx.config.tmdbImageBase.replace(/\/$/, '')}/original${row.sourcePath}`;
+    // Some logos are SVG (WALL·E, Severance): TMDB draws them as PNG when asked for .png.
+    const fetchPath = /\.svg$/i.test(row.sourcePath) ? row.sourcePath.replace(/\.svg$/i, '.png') : row.sourcePath;
+    const url = `${ctx.config.tmdbImageBase.replace(/\/$/, '')}/original${fetchPath}`;
     const signals = [AbortSignal.timeout(30_000)];
     if (signal) signals.push(signal);
     const res = await fetch(url, { signal: AbortSignal.any(signals) });
@@ -99,7 +101,7 @@ async function doEnsure(ctx: Ctx, imageId: number, signal?: AbortSignal): Promis
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 25 * 1024 * 1024) throw new Error('image too large');
     if (!sniffImage(buf)) throw new Error(`image download for ${row.sourcePath} is not a JPEG, PNG, GIF, WebP or AVIF`);
-    const ext = (path.extname(row.sourcePath).toLowerCase() || '.jpg').replace(/[^.a-z0-9]/g, '');
+    const ext = (path.extname(fetchPath).toLowerCase() || '.jpg').replace(/[^.a-z0-9]/g, '');
     const hash = crypto.createHash('sha1').update(`${row.type}:${row.sourcePath}`).digest('hex');
     const dir = artworkDir(ctx);
     fs.mkdirSync(dir, { recursive: true });

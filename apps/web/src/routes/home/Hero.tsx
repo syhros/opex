@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
 import { ItemLink } from '@/components/media/ItemLink';
 import { ItemScope, titleKey } from '@/components/media/ItemScope';
 import { formatRuntime, playButtonLabel } from '@/lib/format';
-import { useReducedMotion } from '@/lib/hooks';
+import { useImageOk, useReducedMotion } from '@/lib/hooks';
 import { Button } from '@/components/ui/Button';
 import { ScopedLink, useScopedNavigate, useServerScope } from '@/components/ScopedLink';
 import { usePlayBest } from '@/queries/sources';
@@ -161,6 +161,8 @@ function HeroContent({ item }: { item: ItemSummary }) {
   const navigate = useScopedNavigate();
   const playBest = usePlayBest();
   const { verb, detail } = playButtonLabel(item);
+  const logoSrc = item.logo ? imageUrl(item.logo.id, 640, 'webp', item.remote ? item.remote.serverId : undefined) : null;
+  const logo = useImageOk(logoSrc);
   const meta = [item.year, item.kind === 'show' ? 'TV' : formatRuntime(item.runtimeMin), item.certification, item.genres.slice(0, 2).join(', ')].filter(Boolean);
   const detailLink =
     item.kind === 'show' ? (
@@ -176,9 +178,10 @@ function HeroContent({ item }: { item: ItemSummary }) {
     <div className="animate-fade-in">
       {/* The title opens the info page (Play starts it). */}
       <ItemLink item={item} className="block w-fit max-w-full" aria-label={`${item.title}, more info`}>
-        {item.logo ? (
+        {item.logo && logo.ok ? (
           <img
-            src={imageUrl(item.logo.id, 640, 'webp', item.remote ? item.remote.serverId : undefined)}
+            src={logoSrc!}
+            onError={logo.onError}
             alt={item.title}
             width={item.logo.width ?? 640}
             height={item.logo.height ?? 240}

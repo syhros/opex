@@ -39,3 +39,12 @@ export function useDocumentTitle(title: string | null | undefined): void {
     if (title) document.title = `${title} · opex`;
   }, [title]);
 }
+
+/**
+ * Whether an image can be shown: false once it fails to load (a logo the server can't fetch), so
+ * the caller shows text instead of a broken-image icon. A new src gets a fresh try.
+ */
+export function useImageOk(src: string | null | undefined): { ok: boolean; onError: () => void } {
+  const [broken, setBroken] = useState<string | null>(null);
+  return { ok: !!src && broken !== src, onError: () => setBroken(src ?? null) };
+}

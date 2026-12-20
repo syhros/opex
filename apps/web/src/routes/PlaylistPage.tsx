@@ -42,7 +42,7 @@ import { imageSrcSet, imageUrl } from '@/lib/images';
 import { cn } from '@/lib/cn';
 import { chipClass } from '@/components/ui/Controls';
 import { episodeCode, formatDuration, itemSubtitle, plural, seasonLabel } from '@/lib/format';
-import { useDebounced, useDocumentTitle } from '@/lib/hooks';
+import { useDebounced, useDocumentTitle, useImageOk } from '@/lib/hooks';
 import { entryFirstItemId, moveId, queueIndexForEntry } from '@/lib/reorder';
 import { useEpisodes, useSearch as useSearchQuery, useSeasons } from '@/queries/items';
 import {
@@ -91,6 +91,7 @@ export function PlaylistPage() {
 function Playlist({ playlist }: { playlist: PlaylistDetail }) {
   const navigate = useNavigate();
   const reorder = useReorderPlaylist(playlist.id);
+  const logo = useImageOk(playlist.logo ? imageUrl(playlist.logo.id, 640, 'webp') : null);
   const removeEntries = useRemoveEntries(playlist.id);
   const update = useUpdatePlaylist(playlist.id);
   const del = useDeletePlaylist();
@@ -209,11 +210,12 @@ function Playlist({ playlist }: { playlist: PlaylistDetail }) {
             </div>
           ) : (
             <>
-              {playlist.logo ? (
+              {playlist.logo && logo.ok ? (
                 <h1 className="mt-2 mb-1">
                   <img
                     data-testid="playlist-logo"
                     src={imageUrl(playlist.logo.id, 640, 'webp')}
+                    onError={logo.onError}
                     alt={playlist.name}
                     width={playlist.logo.width ?? 640}
                     height={playlist.logo.height ?? 240}
