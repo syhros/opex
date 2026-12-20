@@ -18,6 +18,17 @@ describe('subtitle check: deciding', () => {
     expect(classify(res(2), res(2, 1, false)).state).toBe('unsure');
   });
 
+  it('settles with a third sample, and calls samples within a second fine even when they differ', () => {
+    // Real: Desperate Measures (1998) — 1/3 and 1/2 agree, 2/3 lands in music.
+    expect(classify(res(-0.29), res(-23.57, 1, false), res(-0.41))).toEqual({ state: 'ok', offsetS: -0.35, speed: 1 });
+    expect(classify(res(3.1), res(9), res(3.3)).state).toBe('drift');
+    // Real: Fear the Walking Dead S07E01 — -0.31 and +0.34.
+    expect(classify(res(-0.31), res(0.34))).toEqual({ state: 'ok', offsetS: 0.015, speed: 1 });
+    // Not when one of them is a second or more out, or at another speed.
+    expect(classify(res(-0.3), res(1.2)).state).toBe('unsure');
+    expect(classify(res(-0.3), res(0.3, 1.001)).state).toBe('unsure');
+  });
+
   it('says which way it is out', () => {
     expect(describeDrift(-2.4, 1)).toBe('shows 2.4 s late');
     expect(describeDrift(1.5, 1)).toBe('shows 1.5 s early');

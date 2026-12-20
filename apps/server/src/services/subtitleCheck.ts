@@ -28,13 +28,32 @@ export interface CheckOutcome {
   speed: number;
 }
 
-/** What two samples of one subtitle say. */
-export function classify(a: SyncResult, b: SyncResult | null): CheckOutcome {
-  if (!b || !agree(a, b)) return { state: 'unsure', offsetS: 0, speed: 1 };
-  const offsetS = Math.round(((a.offsetS + b.offsetS) / 2) * 1000) / 1000;
-  const speed = a.speed ?? 1;
-  if (Math.abs(offsetS) < DRIFT_MIN_S && speed === 1) return { state: 'ok', offsetS, speed };
-  return { state: 'drift', offsetS, speed };
+const mean = (xs: number[]) => Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 1000) / 1000;
+
+/**
+ * What the samples of one subtitle say (two, or three when the first two disagree). A fix is
+ * offered only when two samples agree on it. Samples that all land within a second at normal
+ * speed say it's fine even when they don't agree with each other closely (-0.3 s and +0.3 s):
+ * there's nothing to fix either way.
+ */
+export function classify(...samples: (SyncResult | null)[]): CheckOutcome {
+  const got = samples.filter((s): s is SyncResult => !!s);
+  for (let i = 0; i < got.length; i++) {
+    for (let j = i + 1; j < got.length; j++) {
+      const a = got[i]!;
+      const b = got[j]!;
+      if (!agree(a, b)) continue;
+      const offsetS = mean([a.offsetS, b.offsetS]);
+      const speed = a.speed ?? 1;
+      if (Math.abs(offsetS) < DRIFT_MIN_S && speed === 1) return { state: 'ok', offsetS, speed };
+      return { state: 'drift', offsetS, speed };
+    }
+  }
+  const matched = got.filter((s) => s.matched);
+  if (matched.length >= 2 && matched.every((s) => (s.speed ?? 1) === 1 && Math.abs(s.offsetS) < DRIFT_MIN_S)) {
+    return { state: 'ok', offsetS: mean(matched.map((s) => s.offsetS)), speed: 1 };
+  }
+  return { state: 'unsure', offsetS: 0, speed: 1 };
 }
 
 /** Subtitle files with neither timing set (by hand or auto sync) nor a check yet, oldest files first. */
@@ -100,9 +119,11 @@ async function runCheck(ctx: Ctx, jc: JobContext): Promise<void> {
     const input = ctx.downloads?.inputFor(file.path) ?? file.path;
     const at = (f: number) => syncSubtitle(ctx, { input, audioIndex: audio.idx, subtitle: st, positionS: file.duration! * f, durationS: file.duration! });
     try {
+      // A third look, halfway, when the first two don't settle it (a quiet stretch, music).
       const a = await at(1 / 3);
-      const b = a.matched ? await at(2 / 3) : null;
-      const o = classify(a, b);
+      const b = await at(2 / 3);
+      const first = classify(a, b);
+      const o = first.state === 'unsure' && (a.matched || b.matched) ? classify(a, b, await at(1 / 2)) : first;
       if (o.state === 'drift') drift++;
       record(ctx, st, o);
     } catch (err) {
