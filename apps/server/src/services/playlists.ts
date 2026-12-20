@@ -17,6 +17,7 @@ import type {
   ProgressInput,
   QueueItem,
 } from '@opex/shared';
+import { viewerOf } from '../access/viewer';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { loadItemSummaries } from '../dto/items';
@@ -100,8 +101,19 @@ interface Expansion {
 }
 
 /** Expand the entries of several playlists in a fixed number of queries. */
+/** Of these ids, the items this user may see (their libraries and age limit). */
+function seeable(ctx: PlCtx, userId: number, ids: number[]): Set<number> {
+  if (!ids.length) return new Set();
+  const a = viewerOf(ctx, userId).itemsSql('i');
+  return new Set(rows<{ id: number }>(ctx, `SELECT i.id FROM items i WHERE i.id IN ${IN_IDS}${a.sql}`, idsJson(ids), ...a.args).map((r) => r.id));
+}
+
 function expand(ctx: PlCtx, userId: number, playlistIds: number[]): Expansion {
-  const entryRows = loadEntries(ctx, playlistIds);
+  // Titles the user can no longer see (limits set after they were added) don't count
+  // towards anything: not the list, the totals, the cover or Resume.
+  const all = loadEntries(ctx, playlistIds);
+  const ok = seeable(ctx, userId, [...new Set(all.map((e) => e.itemId))]);
+  const entryRows = all.filter((e) => ok.has(e.itemId));
   const itemRows = loadItemRows(ctx, entryRows.map((e) => e.itemId));
   const showIds = new Set<number>();
   for (const it of itemRows.values()) {
@@ -379,7 +391,8 @@ export function deletePlaylist(ctx: PlCtx, userId: number, playlistId: number): 
 export function addEntries(ctx: PlCtx, userId: number, playlistId: number, itemIds: number[], collapsed = false): PlaylistDetail {
   getOwned(ctx, userId, playlistId);
   const found = loadItemRows(ctx, itemIds);
-  const missing = itemIds.filter((id) => !found.has(id));
+  const ok = seeable(ctx, userId, [...found.keys()]);
+  const missing = itemIds.filter((id) => !found.has(id) || !ok.has(id));
   if (missing.length) throw new HttpError(400, 'unknown_items', 'Some items do not exist', { itemIds: missing });
   ctx.db.$client.transaction(() => {
     let pos = row<{ p: number | null }>(ctx, `SELECT MAX(position) AS p FROM playlist_entries WHERE playlist_id = ?`, playlistId)?.p ?? 0;
@@ -404,7 +417,11 @@ export function addEntries(ctx: PlCtx, userId: number, playlistId: number, itemI
 
 export function reorderEntries(ctx: PlCtx, userId: number, playlistId: number, entryIds: number[]): PlaylistDetail {
   getOwned(ctx, userId, playlistId);
-  const current = loadEntries(ctx, [playlistId]).map((e) => e.id);
+  const all = loadEntries(ctx, [playlistId]);
+  // The user orders what they can see; entries hidden from them keep their place after those.
+  const ok = seeable(ctx, userId, [...new Set(all.map((e) => e.itemId))]);
+  const current = all.filter((e) => ok.has(e.itemId)).map((e) => e.id);
+  const hidden = all.filter((e) => !ok.has(e.itemId)).map((e) => e.id);
   const given = new Set(entryIds);
   const valid = given.size === entryIds.length && entryIds.length === current.length && current.every((id) => given.has(id));
   if (!valid) {
@@ -413,7 +430,7 @@ export function reorderEntries(ctx: PlCtx, userId: number, playlistId: number, e
     });
   }
   ctx.db.$client.transaction(() => {
-    entryIds.forEach((id, i) => run(ctx, `UPDATE playlist_entries SET position = ? WHERE id = ? AND playlist_id = ?`, i + 1, id, playlistId));
+    [...entryIds, ...hidden].forEach((id, i) => run(ctx, `UPDATE playlist_entries SET position = ? WHERE id = ? AND playlist_id = ?`, i + 1, id, playlistId));
   })();
   touch(ctx, userId, playlistId);
   return getPlaylist(ctx, userId, playlistId);

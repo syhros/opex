@@ -4,7 +4,7 @@ import type { PlaylistDetail, PlaylistQueue, PlaylistSummary, ServerEvent } from
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { images, mediaFiles } from '../src/db/schema';
+import { images, mediaFiles, users } from '../src/db/schema';
 import { addUser, call, seedBrowseLibrary, type SeededLibrary } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -242,6 +242,30 @@ describe('playlists', () => {
     expect(cleared.body.cover.mosaic).toHaveLength(4);
     expect(fs.existsSync(img.localPath!)).toBe(false);
     expect(env.ctx.db.select().from(images).where(eq(images.id, img.id)).get()).toBeUndefined();
+  });
+
+  it('leaves out titles the user may not see, from the list, the totals and the cover', async () => {
+    const kid = addUser(env, 'kid');
+    const p = (await call<PlaylistDetail>(env, 'POST', '/api/playlists', { name: 'Kid' }, kid.cookie)).body;
+    const ok = await call<PlaylistDetail>(env, 'POST', `/api/playlists/${p.id}/entries`, { itemIds: [s.movies.inception, s.shows.bb] }, kid.cookie);
+    expect(ok.status).toBe(200);
+    const before = ok.body;
+    // Then the admin limits them to films: Breaking Bad is hidden, but stays on the list.
+    env.ctx.db.update(users).set({ libraryIds: [s.libs.films] }).where(eq(users.id, kid.id)).run();
+    const after = (await call<PlaylistDetail>(env, 'GET', `/api/playlists/${p.id}`, undefined, kid.cookie)).body;
+    expect(after.entries.map((e) => e.item.id)).toEqual([s.movies.inception]);
+    expect(after.itemCount).toBe(1);
+    expect(after.totalRuntimeS).toBeLessThan(before.totalRuntimeS);
+    expect(after.cover.mosaic).toHaveLength(1);
+    // Hidden titles can't be added, and reordering only needs the entries they can see.
+    const add = await call(env, 'POST', `/api/playlists/${p.id}/entries`, { itemIds: [s.shows.sev] }, kid.cookie);
+    expect(add.status).toBe(400);
+    const re = await call<PlaylistDetail>(env, 'POST', `/api/playlists/${p.id}/entries/reorder`, { entryIds: after.entries.map((e) => e.id) }, kid.cookie);
+    expect(re.status).toBe(200);
+    // Lifting the limit brings it back, still in its place.
+    env.ctx.db.update(users).set({ libraryIds: null }).where(eq(users.id, kid.id)).run();
+    const back = (await call<PlaylistDetail>(env, 'GET', `/api/playlists/${p.id}`, undefined, kid.cookie)).body;
+    expect(back.entries.map((e) => e.item.id)).toEqual([s.movies.inception, s.shows.bb]);
   });
 
   it("isolates users: another user's playlists are 404", async () => {
