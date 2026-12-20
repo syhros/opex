@@ -165,7 +165,7 @@ describe.skipIf(!hasFfmpeg)('transcoder (real ffmpeg)', () => {
     const d = decidePlayback(f, IOS_SAFARI_PROFILE, { maxBitrate: null, hw: NO_HW });
     const argv = buildHlsCommand({ input: src, startS: 8, segmentS: 4, decision: d, videoIndex: 0, sourceHdr: null, sourceFps: 24, preset: 'balanced', toneMap: 'bt2390' }).argv();
     expect(argv).toEqual(expect.arrayContaining(['-c:v', 'copy', '-tag:v', 'hvc1', '-c:a', 'copy']));
-    expect(argv[argv.indexOf('-ss') + 1]).toBe('8.005');
+    expect(argv[argv.indexOf('-ss') + 1]).toBe('8.180');
     expect(argv.join(' ')).toContain('frag_keyframe+empty_moov+delay_moov+default_base_moof+negative_cts_offsets');
   });
 });
@@ -247,6 +247,69 @@ describe('a stopped transcoder', () => {
     expect(builds).toBe(0);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+});
+
+describe.skipIf(!hasFfmpeg)('copying the video from a point in the middle', () => {
+  it('shows what is at that point, not the keyframe ffmpeg started reading from', async () => {
+    // With B-frames, ffmpeg seeks a moment before what -ss asks, so a seek to the planned keyframe
+    // itself began at the keyframe before it. The picture gets brighter with time (8 levels a second), so a segment's first
+    // frame says which moment it really is.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opex-tc-preroll-'));
+    const src = path.join(dir, 'ramp.mkv');
+    const made = spawnSync(cfg.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', "nullsrc=s=64x64:r=25:d=30,geq=lum='8*T':cb=128:cr=128",
+      '-f', 'lavfi', '-i', 'sine=f=440:d=30',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-bf', '2',
+      '-c:a', 'ac3', src,
+    ]);
+    expect(made.status).toBe(0);
+    const keyframes = (await extractKeyframes(src, 30, cfg.ffprobePath)) ?? [];
+    const plan = planKeyframeSegments(keyframes, 30);
+    const file: ProbedFile = {
+      id: 1,
+      container: 'matroska,webm',
+      durationS: 30,
+      bitrate: 500_000,
+      hasKeyframeIndex: true,
+      streams: [
+        { id: 1, index: 0, type: 'video', codec: 'h264', profile: 'High', bitDepth: 8, width: 64, height: 64, fps: 25, isDefault: true, isForced: false, isSdh: false, external: false },
+        { id: 2, index: 1, type: 'audio', codec: 'ac3', channels: 2, language: 'eng', isDefault: true, isForced: false, isSdh: false, external: false },
+      ],
+    };
+    const decision = decidePlayback(file, CHROME_DESKTOP_PROFILE, { maxBitrate: null, hw: NO_HW });
+    expect(decision.mode).toBe('remux');
+    const tc = new Transcoder({
+      dir: path.join(dir, 'out'),
+      plan,
+      ffmpegPath: cfg.ffmpegPath,
+      log,
+      usesGpu: false,
+      buildArgs: (seg, forceCpu) =>
+        buildHlsCommand({ input: src, startS: plan.starts[seg] ?? 0, segmentS: 4, decision, videoIndex: 0, sourceHdr: null, sourceFps: 25, forceCpu, preset: 'fast', toneMap: 'bt2390' }).argv(),
+    });
+    try {
+      const mid = plan.starts.findIndex((t) => t >= 12);
+      expect(mid).toBeGreaterThan(0);
+      // The middle first, so this run starts there (asking for the init first would start at 0).
+      const first = fs.readFileSync(await tc.getSegment(mid));
+      const init = fs.readFileSync(await tc.getInit());
+      for (const n of [mid, mid + 1]) {
+        // Asked for in order from the middle: the next segment comes from the same run, and comes at all.
+        // Decoded as a browser's MSE does, without the init's edit list (which would hide a pre-roll).
+        const seg = n === mid ? first : fs.readFileSync(await tc.getSegment(n));
+        const joined = path.join(dir, `seg${n}.mp4`);
+        fs.writeFileSync(joined, Buffer.concat([init, seg]));
+        expect(segmentStartPts(init, seg).video!).toBeCloseTo(plan.starts[n]!, 1);
+        const frame = spawnSync(cfg.ffmpegPath, ['-v', 'error', '-ignore_editlist', '1', '-i', joined, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+        const luma = frame.stdout.reduce((a, b) => a + b, 0) / frame.stdout.length;
+        expect(luma / 8, `segment ${n} shows second`).toBeCloseTo(plan.starts[n]!, 0);
+      }
+    } finally {
+      tc.stop();
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+  }, 60_000);
 });
 
 describe.skipIf(!hasFfmpeg)('a part of the file ffmpeg finds nothing in', () => {

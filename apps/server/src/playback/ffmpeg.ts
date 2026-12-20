@@ -67,12 +67,24 @@ function transferFor(hdr: HdrFormat | null): string {
 }
 
 /**
- * The input seek a run uses for a planned start. Remux nudges past float rounding so the
- * demuxer lands on the planned keyframe. Side-output subtitle times count from this.
+ * ffmpeg seeks an input this much before what -ss asks when a stream has B-frames (and the
+ * format doesn't seek by presentation time, as Matroska doesn't): 3/23 s, in ffmpeg_demux.
+ */
+const FFMPEG_DTS_HEURISTIC_S = 3 / 23;
+
+/**
+ * The input seek a run uses for a planned start. Copying the video, the demuxer must land on
+ * the planned keyframe itself: asked for just that keyframe, ffmpeg's B-frame allowance took it
+ * to the one before, so the run began a whole keyframe interval early, every segment of it held
+ * the wrong part of the film, and where intervals differ a planned segment never came and
+ * playback stopped (finding #53). So ask that much later, plus a margin (ffmpeg 7 needed a few ms
+ * more than 8 did); the frames from the keyframe up to the asked time come out first, and the
+ * run is anchored on the first.
+ * Side-output subtitle times count from this.
  */
 export function runSeekS(startS: number, transcodeVideo: boolean): number {
   if (startS <= 0) return 0;
-  return Number((transcodeVideo ? startS : startS + 0.005).toFixed(3));
+  return Number((transcodeVideo ? startS : startS + FFMPEG_DTS_HEURISTIC_S + 0.05).toFixed(3));
 }
 
 export function buildHlsCommand(spec: HlsCommandSpec): FfmpegCommand {

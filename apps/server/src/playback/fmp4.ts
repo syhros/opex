@@ -11,6 +11,12 @@ export interface TrackInfo {
   handler: string; // 'vide' | 'soun' | ...
   timescale: number;
   defaultSampleDuration: number;
+  /**
+   * Where presentation starts, in the track's timescale (the edit list's media_time): ffmpeg's
+   * time 0. Usually just the first frame's own offset; much more when a stream-copy seek began
+   * at an earlier keyframe and the frames before the requested point came out first.
+   */
+  editStart?: number;
 }
 
 export interface TrafTiming {
@@ -93,6 +99,22 @@ export function parseMoov(buf: Buffer, start: number, end: number): TrackInfo[] 
     let id = 0;
     let handler = '';
     let timescale = 0;
+    let editStart = 0;
+    const edts = find(buf, c.payload, c.end, 'edts');
+    const elst = edts ? find(buf, edts.payload, edts.end, 'elst') : null;
+    if (elst) {
+      const v = buf.readUInt8(elst.payload);
+      const n = buf.readUInt32BE(elst.payload + 4);
+      let p = elst.payload + 8;
+      for (let i = 0; i < n && p + (v === 1 ? 20 : 12) <= elst.end; i++) {
+        const mediaTime = v === 1 ? Number(buf.readBigInt64BE(p + 8)) : buf.readInt32BE(p + 4);
+        p += v === 1 ? 20 : 12;
+        if (mediaTime >= 0) {
+          editStart = mediaTime; // the first edit that isn't an empty one
+          break;
+        }
+      }
+    }
     const tkhd = find(buf, c.payload, c.end, 'tkhd');
     if (tkhd) {
       const v = buf.readUInt8(tkhd.payload);
@@ -108,7 +130,7 @@ export function parseMoov(buf: Buffer, start: number, end: number): TrackInfo[] 
       const hdlr = find(buf, mdia.payload, mdia.end, 'hdlr');
       if (hdlr) handler = buf.toString('latin1', hdlr.payload + 8, hdlr.payload + 12);
     }
-    tracks.push({ id, handler, timescale, defaultSampleDuration: 0 });
+    tracks.push({ id, handler, timescale, defaultSampleDuration: 0, editStart });
   }
   for (const t of tracks) t.defaultSampleDuration = trexDefaults.get(t.id) ?? 0;
   return tracks;

@@ -264,7 +264,16 @@ export class Transcoder {
     // segment start and every other track moves by the same time. Snapping each track to
     // the start on its own threw away the audio's offset from the video on every restart,
     // so after a seek or two the sound (and the subtitles, timed to the picture) drifted.
-    if (run.shiftS === null) run.shiftS = runShift(f, run.tracks, plan.starts[run.startSeg] ?? 0);
+    if (run.shiftS === null) {
+      run.shiftS = runShift(f, run.tracks, plan.starts[run.startSeg] ?? 0);
+      // The first frame should be the planned keyframe, a moment before ffmpeg's time 0 (see
+      // runSeekS). Far before it, the seek landed on an earlier keyframe: the run's segments
+      // then hold the wrong part of the file. Worth knowing in the log.
+      const first = video && f.trafs.find((x) => x.trackId === video.id);
+      if (first && video.timescale && (video.editStart ?? 0) - (first.baseDecodeTime + first.firstCto) > video.timescale) {
+        this.o.log.warn({ seg: run.startSeg, earlyS: ((video.editStart ?? 0) - first.baseDecodeTime - first.firstCto) / video.timescale }, 'ffmpeg started before the planned keyframe');
+      }
+    }
     for (const t of f.trafs) {
       if (run.offsets.has(t.trackId)) continue;
       const track = run.tracks.find((x) => x.id === t.trackId);
