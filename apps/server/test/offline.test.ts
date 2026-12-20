@@ -182,6 +182,21 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
     const out = path.join(env.ctx.offline.dir(), `${job.key}.mp4`);
     const probe = spawnSync(cfg.ffprobePath, ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', out]);
     expect(probe.stdout.toString().split(/\s+/).filter(Boolean).sort()).toEqual(['aac', 'h264']);
+    // Made another way (here, another encoder preset), it's another copy with another key: a
+    // phone halfway through the first starts over rather than join two encodes into one file.
+    const before = env.ctx.settings.get().encoderPreset;
+    env.ctx.settings.update({ encoderPreset: before === 'fast' ? 'quality' : 'fast' });
+    try {
+      const other = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId: convertId, quality: 'saver' } });
+      expect(other.json<OfflineJob>().key).not.toBe(job.key);
+      // A repackaged copy (video copied) doesn't depend on the encoder: same key whatever the preset.
+      const plain = (await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId, quality: 'standard' } })).json<OfflineJob>().key;
+      env.ctx.settings.update({ encoderPreset: before });
+      const plainAgain = (await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId, quality: 'standard' } })).json<OfflineJob>().key;
+      expect(plainAgain === plain).toBe(true);
+    } finally {
+      env.ctx.settings.update({ encoderPreset: before });
+    }
   }, 90_000);
 
   it('each quality is its own copy, kept from people who can’t see the film', async () => {

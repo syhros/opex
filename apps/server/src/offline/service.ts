@@ -108,20 +108,27 @@ export class OfflineService {
     };
     const prefs = prefsForItem(this.ctx, user.id, item.kind === 'episode' ? item.showId : null);
     const audio = chooseAudioTrack(probedStreams, prefs.audioLanguage);
-    const key = crypto.createHash('sha1').update(`${file.id}:${file.mtime}:${file.size}:${quality}:${audio?.id ?? 0}`).digest('hex').slice(0, 20);
-
-    const existing = this.jobs.get(key);
-    if (existing && existing.state !== 'failed') {
-      existing.users.add(user.id);
-      return this.describe(existing);
-    }
-
     await this.ctx.hw.ready();
     const settings = this.ctx.settings.get();
     const decision = planCopy(probed, quality, audio?.id ?? null, {
       hw: this.ctx.hw.caps(),
       hwEnabled: settings.hardwareAcceleration,
     });
+    // A phone resumes a half-fetched copy from its byte count, even after this server made the
+    // copy again (it keeps copies 3 days). So the key names everything that shapes the bytes:
+    // made another way (the encoder, its preset, tone mapping, another ffmpeg with an update),
+    // the copy gets a new key and the phone starts it over, instead of joining two encodes into
+    // one broken file without a word (finding #55).
+    const encodes = decision.video?.action === 'transcode';
+    const maker =
+      decision.mode === 'direct' ? '' : `:${this.ctx.config.version}${encodes ? `:${decision.summary}:${settings.encoderPreset}:${settings.toneMapping}` : ''}`;
+    const key = crypto.createHash('sha1').update(`${file.id}:${file.mtime}:${file.size}:${quality}:${audio?.id ?? 0}${maker}`).digest('hex').slice(0, 20);
+
+    const existing = this.jobs.get(key);
+    if (existing && existing.state !== 'failed') {
+      existing.users.add(user.id);
+      return this.describe(existing);
+    }
     const job: Job = {
       key,
       itemId: item.id,
