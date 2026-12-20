@@ -6,7 +6,7 @@ import type { ItemSummary, Library } from '@opex/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { items, libraries, type Item, type Library as LibraryRow } from '../db/schema';
-import { loadItemSummaries } from '../dto/items';
+import { loadItemSummaries, NEW_WINDOW_MS } from '../dto/items';
 
 export function basicSummary(row: Item, showTitle: string | null = null): ItemSummary {
   const added = new Date(row.addedAt);
@@ -27,7 +27,7 @@ export function basicSummary(row: Item, showTitle: string | null = null): ItemSu
     genres: row.genres ?? [],
     overview: row.overview,
     addedAt: row.addedAt,
-    isNew: Date.now() - added.getTime() < 14 * 86400_000,
+    isNew: Date.now() - added.getTime() <= NEW_WINDOW_MS,
     inWatchlist: false,
     state: null,
     unwatchedCount: null,

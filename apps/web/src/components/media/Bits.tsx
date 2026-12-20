@@ -83,11 +83,12 @@ export function FriendBadge({ name, className }: { name: string; className?: str
 
 /**
  * Corner badges for a poster: the friend badge or New, then the rating (top left), and the
- * watched tick (top right). `rating={false}` leaves the rating off (Recently added).
+ * watched tick (top right). `rating={false}` leaves the rating off (Recently added). New shows
+ * only where `showNew` asks for it (Home rows).
  */
-export function CardBadges({ item, rating = true }: { item: ItemSummary; rating?: boolean }) {
+export function CardBadges({ item, rating = true, showNew = false }: { item: ItemSummary; rating?: boolean; showNew?: boolean }) {
   const watched = item.state?.watched;
-  const isNew = !item.remote && item.isNew && !watched && !(item.state && item.state.positionS > 0);
+  const isNew = showNew && !item.remote && item.isNew && !watched && !(item.state && item.state.positionS > 0);
   const showRating = rating && (item.kind === 'movie' || item.kind === 'show') && !!item.rating;
   return (
     <>

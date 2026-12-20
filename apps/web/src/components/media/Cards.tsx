@@ -26,6 +26,8 @@ interface PosterCardProps {
   subtitle?: string;
   /** Leave the rating badge off (Recently added). */
   noRating?: boolean;
+  /** Mark titles added in the last week as New. Home only: in a library grid it's on nearly every poster after a scan. */
+  showNew?: boolean;
 }
 
 /**
@@ -40,7 +42,7 @@ function CardFrame({ item, children }: { item: ItemSummary; children: ReactNode 
   );
 }
 
-export const PosterCard = memo(function PosterCard({ item, className, priority, finished, bare, subtitle, noRating }: PosterCardProps) {
+export const PosterCard = memo(function PosterCard({ item, className, priority, finished, bare, subtitle, noRating, showNew }: PosterCardProps) {
   const inProgress = isInProgress(item);
   const download = useItemDownload(item);
   const dl = item.remote ? null : download;
@@ -70,7 +72,7 @@ export const PosterCard = memo(function PosterCard({ item, className, priority, 
               fallback={<TitleFallback title={item.title} year={item.year} />}
               className="shadow-card"
             />
-            <CardBadges item={item} rating={!noRating} />
+            <CardBadges item={item} rating={!noRating} showNew={showNew} />
             {dl ? (
               <DownloadingStrip progress={dl.progress} />
             ) : inProgress ? (

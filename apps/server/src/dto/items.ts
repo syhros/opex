@@ -19,7 +19,8 @@ import type { Item } from '../db/schema';
 import { compareEpisodes, isInProgress, loadBestFiles, loadImages, loadItemRows, loadShowCounts, loadShowEpisodes, loadStates, loadWatchlistIds, row, rows, showIdOf, type DbCtx, type EpisodeRef, type StateRow } from './queries';
 import { viewerOf } from '../access/viewer';
 
-const NEW_WINDOW_MS = 14 * 86400_000;
+/** "New" on Home: added in the last week. */
+export const NEW_WINDOW_MS = 7 * 86400_000;
 
 type SummaryCtx = Pick<Ctx, 'db' | 'settings'>;
 

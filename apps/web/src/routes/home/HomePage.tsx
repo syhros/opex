@@ -85,7 +85,7 @@ export function HomePage() {
   );
 }
 
-function HomeRowView({ row }: { row: HomeRow }) {
+export function HomeRowView({ row }: { row: HomeRow }) {
   if (row.kind === 'playlists') {
     if (!row.playlists?.length) return null;
     return (
@@ -118,7 +118,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
     >
       {row.items.map((item) => (
         <RowItem key={titleKey(item)} layout={layout}>
-          {layout === 'landscape' ? <LandscapeCard item={item} /> : <PosterCard item={item} noRating={row.kind === 'recent-movies'} />}
+          {layout === 'landscape' ? <LandscapeCard item={item} /> : <PosterCard item={item} noRating={row.kind === 'recent-movies'} showNew />}
         </RowItem>
       ))}
     </Row>
