@@ -51,6 +51,14 @@ describe('subtitle files named their own way', () => {
     expect(matchSidecar(film, subs[0]!)).toBeNull();
   });
 
+  it('reads "hi" as hearing impaired, not Hindi, in a loosely named file', () => {
+    const film = put('Heat (1995)/Heat.1995.1080p.mkv');
+    const enHi = matchSidecar(film, put('Heat (1995)/Subs/Heat.en.hi.srt'), { alone: true });
+    expect([enHi?.language, enHi?.sdh]).toEqual(['eng', true]);
+    const hindi = matchSidecar(film, put('Heat (1995)/Subs/14_Hindi.srt'), { alone: true });
+    expect([hindi?.language, hindi?.sdh]).toEqual(['hin', false]);
+  });
+
   it('reads Subs/<episode>/ in a season folder (RARBG TV)', () => {
     const ep = put('Show/Season 01/Show.S01E01.1080p-RARBG.mp4');
     const own = put('Show/Season 01/Subs/Show.S01E01.1080p-RARBG/4_English.srt');

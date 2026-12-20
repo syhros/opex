@@ -83,7 +83,8 @@ function subtitleTags(name: string): string {
     .filter(Boolean);
   let lang: string | null = null;
   // The language is usually the last recognisable token ("Movie.2019.English.srt", "2_Eng.srt").
-  for (let i = tokens.length - 1; i >= 0 && !lang; i--) lang = languageToken(tokens[i]!);
+  // "hi" is hearing impaired ("Movie.en.hi.srt"), as the library scanner reads it, not Hindi.
+  for (let i = tokens.length - 1; i >= 0 && !lang; i--) lang = tokens[i]!.toLowerCase() === 'hi' ? null : languageToken(tokens[i]!);
   const lower = name.toLowerCase();
   const forced = /(^|[^a-z])forced([^a-z]|$)/.test(lower);
   const sdh = /(^|[^a-z])(sdh|hi|cc)([^a-z]|$)/.test(lower);

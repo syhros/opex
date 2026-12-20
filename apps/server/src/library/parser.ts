@@ -566,7 +566,8 @@ function looseSidecar(subFile: string, codec: string, stem: string): SidecarInfo
   const tokens = stem.split(/[._]/).filter(Boolean);
   // The last language word: "No.Time.To.Die.en" is English, not Norwegian.
   let langAt = -1;
-  for (let i = tokens.length - 1; i >= 0 && langAt < 0; i--) if (languageToken(tokens[i]!)) langAt = i;
+  // "hi" is hearing impaired here (as in exact-name sidecars), not Hindi: "Movie.en.hi.srt".
+  for (let i = tokens.length - 1; i >= 0 && langAt < 0; i--) if (tokens[i]!.toLowerCase() !== 'hi' && languageToken(tokens[i]!)) langAt = i;
   if (langAt >= 0) info.language = languageToken(tokens[langAt]!);
   const extra: string[] = [];
   tokens.forEach((t, i) => {

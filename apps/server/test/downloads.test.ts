@@ -252,6 +252,8 @@ describe('planning library names', () => {
         { index: 3, name: 'Orbit.2022.2160p/Subs/3_French.forced.srt', size: 20e3 },
         { index: 4, name: 'Orbit.2022.2160p/RARBG.txt', size: 100 },
         { index: 5, name: 'Orbit.2022.2160p/setup.exe', size: 2e6 },
+        { index: 6, name: 'Orbit.2022.2160p/Orbit.2022.en.hi.srt', size: 80e3 },
+        { index: 7, name: 'Orbit.2022.2160p/Subs/14_Hindi.srt', size: 80e3 },
       ],
     );
     expect(plan.folderName).toBe('Orbit - Part One (2022) {tmdb-900003}');
@@ -259,6 +261,9 @@ describe('planning library names', () => {
       [0, 'Orbit - Part One (2022).mkv'],
       [2, 'Orbit - Part One (2022).eng.srt'],
       [3, 'Orbit - Part One (2022).fre.forced.srt'],
+      // "hi" after a language is hearing impaired; Hindi is spelt out.
+      [6, 'Orbit - Part One (2022).eng.sdh.srt'],
+      [7, 'Orbit - Part One (2022).hin.srt'],
     ]);
     expect(plan.skip.sort()).toEqual([1, 4, 5]);
     expect(safeName('What?: A/B "Story". ')).toBe('What - A B Story');
