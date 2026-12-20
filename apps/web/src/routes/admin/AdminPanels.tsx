@@ -331,15 +331,21 @@ function ScansSection({
     progress: number | null;
   }[];
 }) {
-  if (!scans.length) return null;
+  const libs = useLibraries(true, { local: true });
+  // Only scans that are doing something: idle ones were listed as "Idle 0", with no library name.
+  const busy = scans.filter((s) => s.state !== 'idle');
+  if (!busy.length) return null;
+  const nameOf = (id: number) => libs.data?.find((l) => l.id === id)?.name ?? 'Library';
   return (
     <div className="mt-4">
       <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-fg-2">Scans</p>
       <ul className="flex flex-col gap-3">
-        {scans.map((s) => (
+        {busy.map((s) => (
           <li key={s.libraryId} className="text-sm">
-            <div className="flex justify-between">
-              <span className="capitalize">{s.state}</span>
+            <div className="flex justify-between gap-3">
+              <span>
+                {nameOf(s.libraryId)} <span className="text-fg-2">· {s.state}</span>
+              </span>
               <span className="tabular text-fg-2">
                 {s.filesSeen}
                 {s.filesTotal ? ` / ${s.filesTotal}` : ''}
@@ -419,7 +425,8 @@ export function Libraries() {
               ) : (
                 <Tv className="size-5 text-fg-2" />
               )}
-              <div className="min-w-0 flex-1">
+              {/* basis: on a phone the buttons wrap under the name instead of crushing it */}
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="font-semibold">{l.name}</p>
                 <p className="truncate font-mono text-xs text-fg-2">{l.paths.join(' · ')}</p>
                 <p className="text-xs text-fg-2">
@@ -598,7 +605,8 @@ const GROUP_PREVIEW = 20;
 
 function AttentionRow({ a, children }: { a: AttentionItem; children: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 p-3" data-testid="attention-row" data-reason={a.reason}>
+    // Wraps on a phone: the buttons go under the text instead of squeezing it to a word a line.
+    <li className="flex flex-wrap items-center gap-3 p-3" data-testid="attention-row" data-reason={a.reason}>
       {a.item ? (
         <Artwork image={a.item.poster} alt="" aspect="poster" sizes="40px" width={160} widths={[160]} className="w-10 shrink-0" />
       ) : (
@@ -606,7 +614,7 @@ function AttentionRow({ a, children }: { a: AttentionItem; children: React.React
           <FileQuestion className="size-4" />
         </span>
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         <p className="truncate font-medium">{a.item?.title ?? (a.path ? fileName(a.path) : REASONS[a.reason])}</p>
         <p className="text-xs [overflow-wrap:anywhere]">
           <span className="text-danger">{REASONS[a.reason]}</span> <span className="text-fg-2">· {a.detail}</span>
@@ -617,7 +625,7 @@ function AttentionRow({ a, children }: { a: AttentionItem; children: React.React
           </p>
         ) : null}
       </div>
-      {children}
+      <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>
     </li>
   );
 }

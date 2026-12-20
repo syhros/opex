@@ -213,8 +213,8 @@ export function BackupsSection({ d }: { d: ServerDraft }) {
                 : 'No backups yet.'}{' '}
               {info!.nextBackupAt ? `Next ${formatUntil(info!.nextBackupAt)} (${when(info!.nextBackupAt)}).` : 'Scheduled backups are off.'}
             </p>
-            <p className="text-xs break-all text-fg-3" data-testid="backup-dir">
-              Saved in <span className="font-mono">{info!.dir}</span>
+            <p className="text-xs text-fg-3" data-testid="backup-dir">
+              Saved in <span className="font-mono break-all">{info!.dir}</span>
               {info!.freeBytes != null ? ` · ${formatBytes(info!.freeBytes)} free` : ''}
             </p>
             {info!.files.length ? (

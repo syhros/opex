@@ -57,7 +57,7 @@ export function OfflinePage() {
 
   return (
     <div className="min-h-dvh bg-bg-0 pt-[env(safe-area-inset-top)] pb-[calc(env(safe-area-inset-bottom)+2rem)]" data-testid="offline-page">
-      <header className="page-x flex items-center gap-2 py-4">
+      <header className="page-x mx-auto flex max-w-3xl items-center gap-2 py-4">
         <Link to="/" className="-ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-fg-1 hover:text-fg-0">
           <ArrowLeft className="size-4" /> opex
         </Link>
@@ -65,7 +65,7 @@ export function OfflinePage() {
       <div className="page-x mx-auto max-w-3xl">
         <h1 className="text-2xl font-semibold">Downloads</h1>
         <p className="mt-1 text-sm text-fg-2">
-          {entries.length > 0 ? `${plural(entries.length, 'title')} on this device · ${formatBytes(total)}` : 'Films and episodes saved on this device.'}
+          {entries.length > 0 ? `${plural(entries.length, 'title')} on this device · ${formatBytes(total)}` : `Films and episodes saved on this device${storage && storage.quota > 0 ? '' : '.'}`}
           {storage && storage.quota > 0 ? ` · ${formatBytes(Math.max(0, storage.quota - storage.used))} free for opex` : ''}
         </p>
 

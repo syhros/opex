@@ -3,6 +3,7 @@
  * (Settings → Account), or any user's for admins (Users → Edit).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { AppWindow, LogOut, Monitor, Smartphone, Tablet, Tv } from 'lucide-react';
 import type { DeviceSession } from '@opex/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -20,9 +21,13 @@ const ICONS: Record<DeviceSession['kind'], typeof Monitor> = {
   unknown: Monitor,
 };
 
+/** Devices listed before "Show all": every browser that ever signed in stays until it's signed out. */
+const PREVIEW = 6;
+
 /** userId: an admin looking at someone's devices; omitted: your own. */
 export function DeviceList({ userId, compact = false }: { userId?: number; compact?: boolean }) {
   const qc = useQueryClient();
+  const [all, setAll] = useState(false);
   const base = userId === undefined ? '/api/me/sessions' : `/api/admin/users/${userId}/sessions`;
   const key = ['sessions', userId ?? 'me'];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<DeviceSession[]>(base) });
@@ -46,14 +51,16 @@ export function DeviceList({ userId, compact = false }: { userId?: number; compa
 
   if (q.isPending) return <Skeleton className="h-24" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const rows = q.data;
+  // This device first, then the most recently used.
+  const rows = [...q.data].sort((a, b) => Number(b.current) - Number(a.current) || (Date.parse(b.lastSeenAt ?? '') || 0) - (Date.parse(a.lastSeenAt ?? '') || 0));
+  const shown = all ? rows : rows.slice(0, PREVIEW);
   const others = rows.filter((r) => !r.current);
   if (!rows.length) return <p className="text-sm text-fg-2">Not signed in anywhere.</p>;
 
   return (
     <div className="flex flex-col gap-3" data-testid="device-list">
       <ul className="flex flex-col divide-y divide-line-1 rounded-lg border border-line-2 bg-bg-1">
-        {rows.map((s) => {
+        {shown.map((s) => {
           const Icon = ICONS[s.kind];
           return (
             <li key={s.id} className={compact ? 'flex items-center gap-3 px-3 py-2' : 'flex items-center gap-3 px-4 py-3'} data-testid="device-row">
@@ -78,6 +85,13 @@ export function DeviceList({ userId, compact = false }: { userId?: number; compa
           );
         })}
       </ul>
+      {rows.length > shown.length ? (
+        <div>
+          <Button size="sm" variant="ghost" onClick={() => setAll(true)} data-testid="devices-show-all">
+            Show all {rows.length}
+          </Button>
+        </div>
+      ) : null}
       {others.length > 1 || (userId !== undefined && rows.length > 1) ? (
         <div>
           <Button size="sm" icon={<LogOut className="size-4" />} loading={signOutOthers.isPending} onClick={() => signOutOthers.mutate()} data-testid="sign-out-others">

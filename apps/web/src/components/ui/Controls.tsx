@@ -120,7 +120,7 @@ export function SettingRow({ title, description, children, htmlFor }: { title: s
   return (
     // Wraps on narrow screens: the control drops under its label rather than squeezing it.
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5" data-setting-row>
-      <div className="min-w-0 flex-1 basis-28">
+      <div className="min-w-0 flex-1 basis-52">
         <label htmlFor={htmlFor} className="block text-base font-medium">
           {title}
         </label>

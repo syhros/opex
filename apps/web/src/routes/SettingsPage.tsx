@@ -215,6 +215,21 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // The list is taller than a laptop screen (and a row of chips on a phone): keep the open
+  // section's link in sight, or on Backups, Usage or Logs nothing showed which page this was.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    for (const el of nav.querySelectorAll<HTMLElement>('[aria-current="page"]')) {
+      if (el.offsetParent === null) continue; // the chips on a laptop, the list on a phone
+      const box = el.parentElement;
+      if (box && box.scrollWidth > box.clientWidth) box.scrollLeft = el.offsetLeft - box.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
+      const r = el.getBoundingClientRect();
+      const n = nav.getBoundingClientRect();
+      if (nav.scrollHeight > nav.clientHeight && (r.top < n.top || r.bottom > n.bottom)) nav.scrollTop += r.top - n.top - n.height / 2;
+    }
+  }, [current]);
   const hits = useMemo(() => searchSettings(q, isAdmin), [q, isAdmin]);
   const searching = q.trim().length > 0;
 
@@ -263,6 +278,7 @@ function SettingsNav({ current, isAdmin }: { current: SectionId; isAdmin: boolea
   const groupLabel = 'px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-2';
   return (
     <nav
+      ref={navRef}
       aria-label="Settings"
       className="page-gutter mb-6 flex flex-col gap-4 lg:sticky lg:top-[var(--topnav-h)] lg:mb-0 lg:h-[calc(100dvh-var(--topnav-h))] lg:w-[248px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-r lg:border-line-1 lg:bg-bg-1 lg:px-3.5 lg:py-7"
     >
