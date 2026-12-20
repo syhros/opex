@@ -22,6 +22,8 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: true,
       retry: (count, err) => {
         if (isApiError(err) && err.status >= 400 && err.status < 500) return false;
+        // This server already waited for the friend's (up to 20 s); asking again only keeps the skeleton up.
+        if (isApiError(err) && (err.code === 'friend_timeout' || err.code === 'friend_unreachable')) return false;
         return count < 2;
       },
     },

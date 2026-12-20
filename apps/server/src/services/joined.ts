@@ -15,7 +15,7 @@ import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { libraries, type RemoteServer } from '../db/schema';
-import { noteRemoteResult, remotesFor } from '../federation/service';
+import { friendResting, noteRemoteResult, remotesFor, unreachable } from '../federation/service';
 import { fetchForRemote } from '../federation/remoteFetch';
 import { getHome, listLibraryItems } from './browse';
 import { fetchRemoteJson, markRemoteWatchlist } from './remoteWatchlist';
@@ -151,7 +151,7 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
   if (!lib) throw new HttpError(404, 'not_found', 'Library not found');
   const local = listLibraryItems(ctx, user.id, libraryId, { ...q, cursor: undefined, letter: undefined, limit: 1_000_000 });
 
-  const remotes = remotesFor(ctx, user.id);
+  const remotes = remotesFor(ctx, user.id).filter((r) => !friendResting(r.id));
   const fetched = await Promise.all(
     remotes.flatMap((r) =>
       r.libraries
@@ -163,7 +163,7 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
             return out;
           } catch (err) {
             ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend library left out of the joined list');
-            noteRemoteResult(ctx, r.id, `Unreachable: ${(err as Error).message}`);
+            noteRemoteResult(ctx, r.id, unreachable(err));
             return null;
           }
         }),
@@ -280,7 +280,7 @@ export function libraryTitles(ctx: Ctx): TitleLike[] {
 
 export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher = fetch): Promise<HomeResponse> {
   const local = getHome(ctx, user.id);
-  const remotes = remotesFor(ctx, user.id);
+  const remotes = remotesFor(ctx, user.id).filter((r) => !friendResting(r.id));
   const friends = (
     await Promise.all(
       remotes.map(async (remote) => {
@@ -290,7 +290,7 @@ export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher
           return { remote, home: markRemoteWatchlist(ctx, user.id, remote.id, structuredClone(home)) };
         } catch (err) {
           ctx.log.warn({ server: remote.name, err: (err as Error).message }, 'friend left out of the joined Home');
-          noteRemoteResult(ctx, remote.id, `Unreachable: ${(err as Error).message}`);
+          noteRemoteResult(ctx, remote.id, unreachable(err));
           return null;
         }
       }),
@@ -332,7 +332,7 @@ export async function findTitleSources(ctx: Ctx, user: AuthUser, want: TitleLike
   const local = summariesInOrder(ctx, user.id, ids.filter((id) => visible.has(id)));
 
   const libType = want.kind === 'movie' ? 'movies' : 'shows';
-  const remotes = remotesFor(ctx, user.id).filter((r) => r.libraries.some((l) => l.type === libType));
+  const remotes = remotesFor(ctx, user.id).filter((r) => !friendResting(r.id) && r.libraries.some((l) => l.type === libType));
   const found = await Promise.all(
     remotes.map(async (r) => {
       try {
@@ -341,6 +341,7 @@ export async function findTitleSources(ctx: Ctx, user: AuthUser, want: TitleLike
         return items.filter((i) => sameTitle(i, want));
       } catch (err) {
         ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend left out of a title’s copies');
+        noteRemoteResult(ctx, r.id, unreachable(err));
         return [];
       }
     }),

@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { HttpError, requireUser } from '../auth/auth';
 import type { Ctx } from '../context';
 import { fetchForRemote } from './remoteFetch';
-import { getRemote, getRemoteFor, noteRemoteResult } from './service';
+import { getRemote, getRemoteFor, noteRemoteResult, unreachable } from './service';
 import { markRemoteWatchlist } from '../services/remoteWatchlist';
 import { forgetJoinedHome } from '../services/joined';
 
@@ -85,6 +85,9 @@ export function safeRemoteType(type: string | null): string {
 /** On every proxied answer that isn't JSON: nothing in it may run, even opened as a page. */
 const REMOTE_CSP = "sandbox; default-src 'none'";
 
+/** How long a friend's server has to start answering (ms): anything but a stream, and a stream. */
+export const proxyWaits = { answer: 20_000, stream: 100_000 };
+
 const params = z.object({ serverId: z.coerce.number().int().positive(), '*': z.string().max(2000) });
 
 export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl: typeof fetch = fetch): Promise<void> {
@@ -119,12 +122,23 @@ export async function remoteProxyRoutes(app: FastifyInstance, ctx: Ctx, fetchImp
     req.raw.on('close', () => {
       if (!reply.raw.writableEnded) abort.abort();
     });
+    // A friend's server that takes the connection and then says nothing would otherwise hold
+    // the request for as long as the browser waits (finding #51). Their stream may itself wait
+    // up to 90 s for a segment, so streams get longer. Once the answer starts, no limit.
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abort.abort();
+    }, isStream ? proxyWaits.stream : proxyWaits.answer);
     let res: Response;
     try {
       res = await fetchForRemote(remote, fetchImpl)(`${remote.url}${target}${qs}`, { method: req.method, headers, body, signal: abort.signal, redirect: 'manual' });
     } catch (err) {
-      noteRemoteResult(ctx, serverId, `Unreachable: ${(err as Error).message}`);
+      noteRemoteResult(ctx, serverId, timedOut ? 'Unreachable: no answer in time' : unreachable(err));
+      if (timedOut) throw new HttpError(504, 'friend_timeout', `${remote.name} didn’t answer in time`);
       throw new HttpError(502, 'friend_unreachable', `${remote.name} isn’t reachable right now`);
+    } finally {
+      clearTimeout(timer);
     }
     noteRemoteResult(ctx, serverId, res.status === 401 || res.status === 403 ? 'Your access was removed by their server' : null);
     // Progress, watched or Continue Watching changed there: the joined Home asks again.

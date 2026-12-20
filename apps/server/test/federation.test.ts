@@ -3,8 +3,9 @@ import type { CreatedInvite, Library, RemoteServerInfo, SharingOverview } from '
 import { parseInvite } from '@opex/shared';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { federationLinks, remoteServers, shareInvites, userItemState, users } from '../src/db/schema';
-import { linkMayCall, rewriteUrls } from '../src/federation/proxy';
+import { federationLinks, libraries, remoteServers, shareInvites, userItemState, users } from '../src/db/schema';
+import { linkMayCall, proxyWaits, rewriteUrls } from '../src/federation/proxy';
+import { unreachable } from '../src/federation/service';
 import { addUser, call, seedBrowseLibrary, type SeededLibrary } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -253,5 +254,51 @@ describe('a friend’s server can’t run script on yours', () => {
     } finally {
       await new Promise((done) => evil.close(done));
     }
+  });
+});
+
+describe('a friend’s server that says nothing', () => {
+  it('gives up on a request, then leaves them out of lists for a while', async () => {
+    const r = await link();
+    // The friend's server takes the connection and never answers.
+    const net = await import('node:net');
+    const sockets: { destroy: () => void }[] = [];
+    const mute = net.createServer((sock) => void sockets.push(sock.on('error', () => undefined)));
+    await new Promise<void>((done) => mute.listen(0, '127.0.0.1', done));
+    const was = { ...proxyWaits };
+    proxyWaits.answer = 300;
+    try {
+      b.ctx.db.update(remoteServers).set({ url: `http://127.0.0.1:${(mute.address() as AddressInfo).port}` }).where(eq(remoteServers.id, r.id)).run();
+      const started = Date.now();
+      const res = await b.app.inject({ method: 'GET', url: `/api/remote/${r.id}/items/${s.movies.inception}`, headers: { cookie: b.cookie } });
+      expect(res.statusCode).toBe(504);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(b.ctx.db.select().from(remoteServers).get()!.lastError).toBe('Unreachable: no answer in time');
+
+      // Lists no longer wait on them: the joined library comes back at once, with only this server's titles.
+      const lib = b.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [b.dir] }).returning().get();
+      const t0 = Date.now();
+      const list = await b.app.inject({ method: 'GET', url: `/api/joined/libraries/${lib.id}/items?limit=5`, headers: { cookie: b.cookie } });
+      expect(list.statusCode).toBe(200);
+      expect(Date.now() - t0).toBeLessThan(2_000);
+    } finally {
+      Object.assign(proxyWaits, was);
+      for (const sock of sockets) sock.destroy();
+      await new Promise((done) => mute.close(done));
+    }
+  });
+});
+
+describe('why a friend can’t be reached, in plain words', () => {
+  it('names the usual network failures', () => {
+    const net = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+    expect(unreachable(net('ECONNREFUSED'))).toBe('Unreachable: nothing is answering at that address (is their opex running?)');
+    expect(unreachable(net('ENOTFOUND'))).toBe('Unreachable: their address can’t be found');
+    expect(unreachable(net('ECONNRESET'))).toBe('Unreachable: the connection dropped');
+    expect(unreachable(net('UND_ERR_CONNECT_TIMEOUT'))).toBe('Unreachable: no answer in time');
+    expect(unreachable(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))).toBe('Unreachable: no answer in time');
+    expect(unreachable(new DOMException('This operation was aborted', 'AbortError'))).toBe('Unreachable: no answer in time');
+    expect(unreachable(new Error('timed out'))).toBe('Unreachable: no answer in time');
+    expect(unreachable(new Error('something odd'))).toBe('Unreachable: something odd');
   });
 });

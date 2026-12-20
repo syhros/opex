@@ -250,7 +250,41 @@ export async function removeRemoteServer(ctx: Ctx, id: number, fetchImpl: typeof
   await fetchForRemote(r, fetchImpl)(`${r.url}/api/federation/leave`, { method: 'POST', headers: { authorization: `Bearer ${r.token}` }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
 }
 
+/**
+ * Why a friend's server couldn't be reached, in words for the Friends page and the banner on
+ * their server ("Unreachable: …"), not fetch's own ("fetch failed", "This operation was aborted").
+ */
+export function unreachable(err: unknown): string {
+  const e = err as { name?: string; message?: string; code?: string; cause?: { code?: string; message?: string } };
+  const code = e?.cause?.code ?? e?.code ?? '';
+  let why: string;
+  if (e?.name === 'AbortError' || e?.name === 'TimeoutError' || /timed? ?out|aborted/i.test(e?.message ?? '') || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT')
+    why = 'no answer in time';
+  else if (code === 'ECONNREFUSED') why = 'nothing is answering at that address (is their opex running?)';
+  else if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') why = 'their address can’t be found';
+  else if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') why = 'the connection dropped';
+  else if (/certificate|cert/i.test(`${code} ${e?.message ?? ''} ${e?.cause?.message ?? ''}`)) why = 'their server’s certificate has changed';
+  else why = e?.cause?.message ?? e?.message ?? 'unknown error';
+  return `Unreachable: ${why}`;
+}
+
+/** Friends that just failed to answer, until when: lists leave them out meanwhile. */
+const resting = new Map<number, number>();
+const REST_MS = 60_000;
+
+/**
+ * Did this friend fail to answer in the last minute? The joined library, Home and a title's
+ * copies then go without them rather than wait out a timeout on every page (finding #51). A
+ * request made for one of their titles still tries, and any answer ends the rest.
+ */
+export function friendResting(id: number): boolean {
+  const until = resting.get(id);
+  return until !== undefined && until > Date.now();
+}
+
 export function noteRemoteResult(ctx: Ctx, id: number, error: string | null): void {
+  if (error === null) resting.delete(id);
+  else if (error.startsWith('Unreachable')) resting.set(id, Date.now() + REST_MS);
   touch(`remote:${id}:${error ?? ''}`, () =>
     ctx.db
       .update(remoteServers)
@@ -272,7 +306,8 @@ export async function refreshRemote(ctx: Ctx, id: number, fetchImpl: typeof fetc
     const row = ctx.db.update(remoteServers).set({ libraries: info.libraries, version, lastSeenAt: new Date().toISOString(), lastError: null }).where(eq(remoteServers.id, id)).returning().get();
     return remoteDto(row);
   } catch (err) {
-    const msg = (err as Error).message;
+    const m = (err as Error).message;
+    const msg = /^(Your access|Their server answered)/.test(m) ? m : unreachable(err);
     const row = ctx.db.update(remoteServers).set({ lastError: msg }).where(eq(remoteServers.id, id)).returning().get();
     return remoteDto(row);
   }
