@@ -15,7 +15,7 @@ import { toast } from '@/lib/toast';
 type Title = Pick<ItemSummary, 'id' | 'kind' | 'title' | 'year' | 'sources'> & { tmdbId?: number | null };
 
 /** Every copy of a film or show (yours and friends'), with joined libraries on. */
-export function useTitleSources(item: Title | undefined) {
+export function useTitleSources(item: Pick<Title, 'kind' | 'title' | 'year' | 'tmdbId'> | undefined) {
   const joined = usePrefs().joinedLibraries;
   const enabled = !!item && joined && (item.kind === 'movie' || item.kind === 'show');
   return useQuery({

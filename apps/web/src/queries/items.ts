@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import type {
   ArtworkOption,
   HomeResponse,
@@ -93,12 +93,38 @@ export function useLibraries(enabled = true, opts: { local?: boolean } = {}) {
 export type LibraryParams = Omit<Partial<LibraryItemsQuery>, 'cursor' | 'limit'>;
 
 /** `joined`: this server's titles together with friends' libraries of the same kind. */
+const libraryItemsKey = (libraryId: number, params: LibraryParams, joined: boolean) => [...qk.libraryItems(libraryId, params as Record<string, unknown>), joined ? 'joined' : 'own'];
+const libraryItemsUrl = (libraryId: number, joined: boolean) => `${joined ? '/api/joined' : '/api'}/libraries/${libraryId}/items`;
+
+/**
+ * A–Z jump: load a library's list as far as `index`, in pages of up to 500 titles, onto the same
+ * list the grid scrolls through. Jumping to Z in 6,000 titles took 49 requests one after another
+ * at the grid's 120 a page; this takes 12.
+ */
+export async function loadLibraryThrough(qc: QueryClient, libraryId: number, params: LibraryParams, joined: boolean, index: number, pageSize = 120): Promise<void> {
+  const key = libraryItemsKey(libraryId, params, joined);
+  for (;;) {
+    const data = qc.getQueryData<InfiniteData<LibraryItemsResponse, string | null>>(key);
+    if (!data) return;
+    const loaded = data.pages.reduce((n, p) => n + p.items.length, 0);
+    const cursor = data.pages[data.pages.length - 1]?.nextCursor;
+    if (loaded > index || !cursor) return;
+    // A page the grid is loading meanwhile would land twice.
+    await qc.cancelQueries({ queryKey: key });
+    const limit = Math.min(500, Math.ceil((index + 1 - loaded) / pageSize + 1) * pageSize);
+    const page = await api.get<LibraryItemsResponse>(libraryItemsUrl(libraryId, joined), { query: { ...params, cursor, limit } });
+    qc.setQueryData<InfiniteData<LibraryItemsResponse, string | null>>(key, (d) =>
+      d && d.pages[d.pages.length - 1]?.nextCursor === cursor ? { pages: [...d.pages, page], pageParams: [...d.pageParams, cursor] } : d,
+    );
+  }
+}
+
 export function useLibraryItems(libraryId: number, params: LibraryParams, pageSize = 120, joined = false) {
   return useInfiniteQuery({
-    queryKey: [...qk.libraryItems(libraryId, params as Record<string, unknown>), joined ? 'joined' : 'own'],
+    queryKey: libraryItemsKey(libraryId, params, joined),
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
-      api.get<LibraryItemsResponse>(`${joined ? '/api/joined' : '/api'}/libraries/${libraryId}/items`, {
+      api.get<LibraryItemsResponse>(libraryItemsUrl(libraryId, joined), {
         query: { ...params, cursor: pageParam ?? undefined, limit: pageSize },
         signal,
       }),

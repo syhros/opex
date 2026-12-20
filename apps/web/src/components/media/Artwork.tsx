@@ -32,6 +32,11 @@ interface ArtworkProps {
   fallback?: ReactNode;
   widths?: readonly number[];
   rounded?: boolean;
+  /**
+   * Fade the picture in once it loads. Off in the library grid: a fast scroll loads dozens at
+   * once, and each fade is a layer for the browser to composite, which made scrolling stutter.
+   */
+  fade?: boolean;
 }
 
 export const Artwork = memo(function Artwork({
@@ -46,6 +51,7 @@ export const Artwork = memo(function Artwork({
   fallback,
   widths,
   rounded = true,
+  fade = true,
 }: ArtworkProps) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -74,8 +80,9 @@ export const Artwork = memo(function Artwork({
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
           className={cn(
-            'absolute inset-0 size-full object-cover transition-opacity duration-[var(--dur-slow)] ease-out',
-            loaded || priority ? 'opacity-100' : 'opacity-0',
+            'absolute inset-0 size-full object-cover',
+            fade && 'transition-opacity duration-[var(--dur-slow)] ease-out',
+            !fade || loaded || priority ? 'opacity-100' : 'opacity-0',
             imgClassName,
           )}
         />

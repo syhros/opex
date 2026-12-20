@@ -28,6 +28,8 @@ interface PosterCardProps {
   noRating?: boolean;
   /** Mark titles added in the last week as New. Home only: in a library grid it's on nearly every poster after a scan. */
   showNew?: boolean;
+  /** Fade the poster in as it loads (off in the library grid, see Artwork). */
+  fade?: boolean;
 }
 
 /**
@@ -42,7 +44,7 @@ function CardFrame({ item, children }: { item: ItemSummary; children: ReactNode 
   );
 }
 
-export const PosterCard = memo(function PosterCard({ item, className, priority, finished, bare, subtitle, noRating, showNew }: PosterCardProps) {
+export const PosterCard = memo(function PosterCard({ item, className, priority, finished, bare, subtitle, noRating, showNew, fade }: PosterCardProps) {
   const inProgress = isInProgress(item);
   const download = useItemDownload(item);
   const dl = item.remote ? null : download;
@@ -69,6 +71,7 @@ export const PosterCard = memo(function PosterCard({ item, className, priority, 
               aspect="poster"
               sizes={POSTER_SIZES}
               priority={priority}
+              fade={fade}
               fallback={<TitleFallback title={item.title} year={item.year} />}
               className="shadow-card"
             />

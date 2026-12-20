@@ -41,7 +41,8 @@ export function HomePage() {
         <>
           {home.data.hero.length > 0 ? <Hero items={home.data.hero} /> : <div className="h-[calc(var(--safe-top)+1.5rem)] lg:h-8" />}
           <HomeUpdateCard />
-          {home.data.rows.every((r) => r.items.length === 0 && !(r.playlists?.length)) ? (
+          {/* Playlists don't count: they hold library titles, so without a library they're empty too. */}
+          {home.data.rows.every((r) => r.items.length === 0) ? (
             <EmptyState
               icon={<Clapperboard />}
               title="Your library is empty"
@@ -53,7 +54,9 @@ export function HomePage() {
                 ) : null
               }
             >
-              Once a scan finishes, films and shows appear here.
+              {me.data?.isAdmin
+                ? 'Once a scan finishes, films and shows appear here.'
+                : 'Films and shows appear here once the person who runs this opex adds them, or gives you a library.'}
             </EmptyState>
           ) : layout.every((r) => !r.on) ? (
             <EmptyState

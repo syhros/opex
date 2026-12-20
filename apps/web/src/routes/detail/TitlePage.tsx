@@ -5,7 +5,7 @@
  */
 import { Link, Navigate, useParams } from '@tanstack/react-router';
 import { BackButton } from '@/components/shell/BackButton';
-import { Bookmark, BookmarkCheck, Download, ExternalLink } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Download, ExternalLink, Play, Server } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/cn';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -19,6 +19,7 @@ import { ReleaseSearchDialog } from '@/components/downloads/ReleaseSearchDialog'
 import { useMe } from '@/queries/auth';
 import { TrailerButton } from '@/components/Trailer';
 import { useDownloadFor, useDownloadsReady } from '@/queries/downloads';
+import { useOpenSource, usePlayBest, useTitleSources } from '@/queries/sources';
 
 export function TitlePage() {
   const { kind, tmdbId } = useParams({ strict: false }) as { kind: string; tmdbId: string };
@@ -55,6 +56,13 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
     t.rating ? `★ ${t.rating.toFixed(1)}` : null,
   ].filter(Boolean);
   const onWatchlist = t.wanted;
+  // Joined libraries: a title only a friend has (a Trending card, say) plays from their copy.
+  const copies = useTitleSources(t).data ?? [];
+  const playBest = usePlayBest();
+  const openSource = useOpenSource();
+  const where = copies.length === 1 ? copies[0]!.serverName : null;
+  const badge = copies.some((s) => s.serverId === null) ? 'In library' : where ? `On ${where}` : 'On friends’ servers';
+  const playCopy = () => (copies.length === 1 ? openSource(t.kind, copies[0]!) : void playBest({ id: copies[0]!.itemId, kind: t.kind }, copies));
   const flip = () =>
     toggle.mutate(
       { add: !onWatchlist, input: { kind: t.kind, tmdbId: t.tmdbId, title: t.title, year: t.year, overview: t.overview, posterPath: t.posterPath } },
@@ -93,14 +101,27 @@ function Title({ t }: { t: NonNullable<ReturnType<typeof useTmdbTitle>['data']> 
             </h1>
           )}
           <p className="text-base text-fg-1">{meta.join(' · ')}</p>
-          <span className="glass mt-3 inline-block rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wider text-fg-0">Not in library</span>
+          <span className="glass mt-3 inline-flex items-center gap-1 rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wider text-fg-0">
+            {copies.length ? (
+              <>
+                <Server className="size-3" aria-hidden /> {badge}
+              </>
+            ) : (
+              'Not in library'
+            )}
+          </span>
 
           <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            {copies.length ? (
+              <Button data-testid="title-friend-copy" onClick={playCopy} variant="primary" size="lg" className="min-w-[10rem]" icon={<Play className="size-5 fill-current" />}>
+                {t.kind === 'show' ? (where ? `Open on ${where}` : 'Open') : 'Play'}
+              </Button>
+            ) : null}
             <Button
               data-testid="wanted-toggle"
               onClick={flip}
               aria-pressed={onWatchlist}
-              variant={onWatchlist ? 'glass' : 'primary'}
+              variant={onWatchlist || copies.length ? 'glass' : 'primary'}
               size="lg"
               className="min-w-[10rem]"
               icon={onWatchlist ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}

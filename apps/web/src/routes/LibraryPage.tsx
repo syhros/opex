@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Film, Home, SlidersHorizontal, Tv, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -7,7 +8,7 @@ import { anchoredScroll, autoCols, gridCols, indexAt, maxCols, MIN_COLS, readZoo
 import { topOfView, useGridZoom } from '@/lib/useGridZoom';
 import { cn } from '@/lib/cn';
 import { useDocumentTitle, useIsDesktop } from '@/lib/hooks';
-import { useContinue, useLibraries, useLibraryItems, type LibraryParams } from '@/queries/items';
+import { loadLibraryThrough, useContinue, useLibraries, useLibraryItems, type LibraryParams } from '@/queries/items';
 import type { LibrarySearch } from '@/router';
 import { LandscapeCard, PosterCard, PosterSkeleton } from '@/components/media/Cards';
 import { Row, RowItem } from '@/components/media/Row';
@@ -105,6 +106,7 @@ export function LibraryPage() {
   const prefs = usePrefs();
   const joined = scope === null && prefs.joinedLibraries && friendLibs.some((l) => l.type === library?.type);
   const q = useLibraryItems(libraryId, params, 120, joined);
+  const qc = useQueryClient();
   const first = q.data?.pages[0];
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const total = first?.total ?? items.length;
@@ -215,13 +217,9 @@ export function LibraryPage() {
   const jumpTo = async (letter: string) => {
     const idx = letters[letter];
     if (idx == null) return;
-    let loaded = items.length;
-    let hasNext = q.hasNextPage;
-    while (loaded <= idx && hasNext) {
-      const res = await q.fetchNextPage();
-      loaded = res.data?.pages.reduce((n, p) => n + p.items.length, 0) ?? loaded;
-      hasNext = res.hasNextPage;
-    }
+    // Load first (the screen's worth after the letter too), then scroll: while the grid sits
+    // still it doesn't start loading pages of its own alongside these.
+    await loadLibraryThrough(qc, libraryId, params, joined, idx + cols * 6);
     virtualizer.scrollToIndex(Math.floor(idx / cols), { align: 'start' });
   };
 
@@ -426,7 +424,7 @@ export function LibraryPage() {
                     const item = items[i];
                     return (
                       <div key={item ? `${item.remote?.serverId ?? 'l'}:${item.id}` : `s${i}`} className="min-w-0" data-grid-index={i}>
-                        {item ? <PosterCard item={item} /> : <PosterSkeleton />}
+                        {item ? <PosterCard item={item} fade={false} /> : <PosterSkeleton />}
                       </div>
                     );
                   })}

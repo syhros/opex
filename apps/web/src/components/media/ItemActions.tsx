@@ -128,7 +128,9 @@ export function QuickActions({ item }: { item: ItemSummary }) {
   const a = useItemActions(item);
   const watched = !!item.state?.watched;
   const btn =
-    'pointer-events-none grid size-9 place-items-center rounded-pill glass border border-line-2 text-fg-0 hover:bg-accent hover:text-accent-fg transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto [&_svg]:size-4';
+    // The glass blur only while the buttons show: hidden, it still cost every poster a layer,
+    // which made scrolling and zooming a large library stutter.
+    'pointer-events-none grid size-9 place-items-center rounded-pill bg-[var(--glass)] group-hover:backdrop-blur-[20px] group-hover:backdrop-saturate-[1.6] group-focus-within:backdrop-blur-[20px] group-focus-within:backdrop-saturate-[1.6] border border-line-2 text-fg-0 hover:bg-accent hover:text-accent-fg transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto [&_svg]:size-4';
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent p-2 pt-8 opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-within:opacity-100 max-lg:hidden">
       <button type="button" className={btn} aria-label={`Play ${item.title}`} title="Play" onClick={stop(a.play)}>
