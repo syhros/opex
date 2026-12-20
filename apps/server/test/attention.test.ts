@@ -131,6 +131,14 @@ describe('Needs attention: a file cut short', () => {
   });
 });
 
+describe('unmatchedDetail', () => {
+  it('names a {tmdb-…} folder tag that TMDB does not know', async () => {
+    const { unmatchedDetail } = await import('../src/routes/metadata');
+    expect(unmatchedDetail({ title: 'Flight 462', year: 2015, kind: 'show', hints: { tmdbId: 250854 } })).toMatch(/folder says \{tmdb-250854\}, but TMDB has no show with that id \(a film’s id/);
+    expect(unmatchedDetail({ title: 'Plain', year: null, kind: 'movie', hints: {} })).toBe('No confident TMDB match for "Plain"');
+  });
+});
+
 describe('explainProbeError', () => {
   it('turns ffprobe errors into plain words', async () => {
     const { explainProbeError } = await import('../src/routes/metadata');

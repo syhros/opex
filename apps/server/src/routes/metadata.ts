@@ -51,6 +51,15 @@ export function explainProbeError(raw: string | null): string {
   return e ? `${why} (ffprobe: ${e})` : why;
 }
 
+/** Why a film or show is unmatched. A `{tmdb-…}` tag that worked would have matched it, so a tag here didn't. */
+export function unmatchedDetail(it: Pick<Item, 'title' | 'year' | 'kind' | 'hints'>): string {
+  const base = `No confident TMDB match for "${it.title}"${it.year ? ` (${it.year})` : ''}`;
+  const tag = (it.hints as { tmdbId?: number } | null)?.tmdbId;
+  if (!tag) return base;
+  const what = it.kind === 'movie' ? 'film' : 'show';
+  return `${base}. Its folder says {tmdb-${tag}}, but TMDB has no ${what} with that id (a ${what === 'film' ? 'show' : 'film'}’s id, or a typo?). Fix the tag, or use Fix match.`;
+}
+
 function loadItem(ctx: Ctx, id: number): Item {
   const row = ctx.db.select().from(items).where(eq(items.id, id)).get();
   if (!row) throw new HttpError(404, 'not_found', 'Item not found');
@@ -363,7 +372,7 @@ export async function metadataRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
           it.kind === 'episode'
             ? `S${String(it.seasonNumber ?? 0).padStart(2, '0')}E${String(it.episodeNumber ?? 0).padStart(2, '0')} wasn't found on TMDB.` +
               (it.seasonNumber === 0 ? '' : ' If it’s a special, name it S00E… or put it in a "Specials" folder; otherwise check its season and episode numbers.')
-            : `No confident TMDB match for "${it.title}"${it.year ? ` (${it.year})` : ''}`,
+            : unmatchedDetail(it),
         path: firstPath(it.id, it.kind),
       });
     }
