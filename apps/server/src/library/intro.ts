@@ -19,7 +19,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { items, libraries, mediaFiles, mediaStreams, type IntroMarker, type MarkerSource } from '../db/schema';
 import { isInsideRoots } from './paths';
-import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickIntro, sharedWith, type Candidate } from './printMatch';
+import { audioStretches, AUDIO_MIN_S, groupCandidates, MAX_MARKER_S, pickCredits, pickRecapAndIntro, sharedWith, type Candidate, type Found } from './printMatch';
 import { loadPrints, partSpan, POINT_S, readPrints, savePrints, type PrintPart, type Prints } from './prints';
 import { guardedInput, runMediaTool } from '../playback/mediaTool';
 
@@ -39,6 +39,18 @@ export const SCAN_LIMIT_S = 600;
 export const KEPT_SOURCES: MarkerSource[] = ['chapter', 'manual', 'template'];
 
 const CHAPTER_RE = /^\s*(intro(duction)?|opening( credits| titles| theme)?|op|title sequence|main titles?|theme song)\s*$/i;
+
+const RECAP_CHAPTER_RE = /^\s*(recap|previously( on\b.*)?|the story so far|last time( on\b.*)?|previous(ly)? episode)\s*:?\s*$/i;
+
+/** A chapter named "Recap" or "Previously on…" near the start (D9). */
+export function recapFromChapters(chapters: { start: number; end: number; title: string | null }[] | null | undefined): IntroRange | null {
+  for (const c of chapters ?? []) {
+    if (!c.title || !RECAP_CHAPTER_RE.test(c.title)) continue;
+    const len = c.end - c.start;
+    if (c.start < 5 * 60 && len >= 5 && len <= 5 * 60) return { start: c.start, end: c.end };
+  }
+  return null;
+}
 
 export function introFromChapters(chapters: { start: number; end: number; title: string | null }[] | null | undefined): IntroRange | null {
   for (const c of chapters ?? []) {
@@ -73,6 +85,7 @@ export interface EpisodeFile {
   season: number;
   chapters: { start: number; end: number; title: string | null }[] | null;
   intro: IntroMarker | null;
+  recap?: IntroMarker | null;
   creditsSource: MarkerSource | null;
   /** Checked for an intro before (intro_checked_at set). */
   checked: boolean;
@@ -114,7 +127,7 @@ export function seasonsNeedingIntro(ctx: Ctx): number[] {
 function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }): EpisodeFile[] {
   const rows = ctx.db.$client
     .prepare(
-      `SELECT f.id, f.item_id AS episode, f.path, f.duration, f.chapters, f.intro, f.credits, f.intro_checked_at AS checkedAt, e.season_number AS season, e.library_id AS libraryId FROM media_files f
+      `SELECT f.id, f.item_id AS episode, f.path, f.duration, f.chapters, f.intro, f.recap, f.credits, f.intro_checked_at AS checkedAt, e.season_number AS season, e.library_id AS libraryId FROM media_files f
        JOIN items e ON e.id = f.item_id
        WHERE ${'showId' in where ? 'e.show_id' : 'e.parent_id'} = ? AND e.kind = 'episode' AND f.probe_state = 'done'
          AND f.missing_since IS NULL AND f.duration > 0
@@ -127,6 +140,7 @@ function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }
     duration: number;
     chapters: string | null;
     intro: string | null;
+    recap: string | null;
     credits: string | null;
     checkedAt: string | null;
     season: number | null;
@@ -151,6 +165,7 @@ function episodeFiles(ctx: Ctx, where: { showId: number } | { seasonId: number }
       season: r.season ?? 0,
       chapters: r.chapters ? (JSON.parse(r.chapters) as EpisodeFile['chapters']) : null,
       intro: r.intro ? (JSON.parse(r.intro) as IntroMarker) : null,
+      recap: r.recap ? (JSON.parse(r.recap) as IntroMarker) : null,
       creditsSource: r.credits ? ((JSON.parse(r.credits) as { source: MarkerSource }).source ?? null) : null,
       checked: r.checkedAt !== null,
       hasAudio: kinds.get(r.id)?.has('audio') ?? false,
@@ -219,16 +234,22 @@ type PrintsOf = (fileId: number, part: PrintPart) => Prints | null;
 
 /** Episode `i`'s intro from its head prints and its neighbours', or null. */
 export function introFromPrints(eps: EpisodeFile[], i: number, prints: PrintsOf): IntroMarker | null {
+  return markersFromPrints(eps, i, prints).intro;
+}
+
+/** Episode `i`'s intro, and a recap before it (D9), from its head prints and its neighbours'. */
+export function markersFromPrints(eps: EpisodeFile[], i: number, prints: PrintsOf): { intro: IntroMarker | null; recap: IntroMarker | null } {
   const e = eps[i]!;
   const mine = prints(e.id, 'head');
-  if (!mine) return null;
+  if (!mine) return { intro: null, recap: null };
   const cands: Candidate[] = [];
   for (const k of neighbours(eps, i)) {
     const theirs = prints(eps[k]!.id, 'head');
     if (theirs) cands.push(...sharedWith(mine, theirs, k));
   }
-  const best = pickIntro(groupCandidates(cands).filter((f) => f.end <= e.duration / 2));
-  return best ? { start: round(best.start), end: round(best.end), source: best.source } : null;
+  const { intro, recap } = pickRecapAndIntro(groupCandidates(cands).filter((f) => f.end <= e.duration / 2));
+  const marker = (f: Found | null): IntroMarker | null => (f ? { start: round(f.start), end: round(f.end), source: f.source } : null);
+  return { intro: marker(intro), recap: marker(recap) };
 }
 
 /** Where episode `i`'s end credits start, from its tail prints and its neighbours', or null. */
@@ -264,9 +285,20 @@ function detectFromPrints(ctx: Ctx, eps: EpisodeFile[], which: Set<number>): num
     const e = eps[i]!;
     if (!which.has(e.id)) continue;
     const set: Partial<typeof mediaFiles.$inferInsert> = { introCheckedAt: now };
-    if (!e.intro || !KEPT_SOURCES.includes(e.intro.source)) {
+    const keepIntro = !!e.intro && KEPT_SOURCES.includes(e.intro.source);
+    const keepRecap = !!e.recap && KEPT_SOURCES.includes(e.recap.source);
+    if (!keepIntro || !keepRecap) {
       const ch = introFromChapters(e.chapters);
-      set.intro = ch ? { start: round(ch.start), end: round(ch.end), source: 'chapter' } : introFromPrints(eps, i, prints);
+      const chRecap = recapFromChapters(e.chapters);
+      const fromPrints = ch && chRecap ? null : markersFromPrints(eps, i, prints);
+      if (!keepIntro) set.intro = ch ? { start: round(ch.start), end: round(ch.end), source: 'chapter' } : (fromPrints?.intro ?? null);
+      if (!keepRecap) {
+        // A print recap goes with the print intro it was found beside; chapters stand on their own.
+        const recap = chRecap ? { start: round(chRecap.start), end: round(chRecap.end), source: 'chapter' as const } : !ch && !keepIntro ? (fromPrints?.recap ?? null) : null;
+        // Never overlapping the intro the episode ends up with.
+        const intro = set.intro !== undefined ? set.intro : e.intro;
+        set.recap = recap && intro && recap.end > intro.start && recap.start < intro.end ? null : recap;
+      }
     }
     if (hasIntroAfter(set, e)) found++;
     if (!e.creditsSource || !KEPT_SOURCES.includes(e.creditsSource)) {

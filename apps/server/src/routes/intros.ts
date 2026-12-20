@@ -28,6 +28,7 @@ interface EpisodeRow {
   title: string;
   duration: number;
   intro: string | null;
+  recap: string | null;
   credits: string | null;
   checkedAt: string | null;
   printed: number;
@@ -38,7 +39,7 @@ function episodeRows(ctx: Ctx, where: 'show' | 'file', id: number): EpisodeRow[]
   return ctx.db.$client
     .prepare(
       `SELECT f.id AS fileId, e.id AS itemId, e.show_id AS showId, e.parent_id AS seasonId, e.season_number AS season,
-              e.episode_number AS episode, e.title, f.duration, f.intro, f.credits, f.intro_checked_at AS checkedAt,
+              e.episode_number AS episode, e.title, f.duration, f.intro, f.recap, f.credits, f.intro_checked_at AS checkedAt,
               EXISTS (SELECT 1 FROM episode_prints p WHERE p.file_id = f.id AND p.part = 'head' AND (p.audio IS NOT NULL OR p.video IS NOT NULL)) AS printed,
               (SELECT p.start_s FROM episode_prints p WHERE p.file_id = f.id AND p.part = 'head') AS headStart
          FROM media_files f JOIN items e ON e.id = f.item_id
@@ -50,6 +51,7 @@ function episodeRows(ctx: Ctx, where: 'show' | 'file', id: number): EpisodeRow[]
 
 function toEpisode(r: EpisodeRow): IntroEpisode {
   const intro = r.intro ? (JSON.parse(r.intro) as IntroEpisode['intro']) : null;
+  const recap = r.recap ? (JSON.parse(r.recap) as NonNullable<IntroEpisode['recap']>) : null;
   const credits = r.credits ? (JSON.parse(r.credits) as { start: number; source: MarkerSource }) : null;
   return {
     fileId: r.fileId,
@@ -59,6 +61,7 @@ function toEpisode(r: EpisodeRow): IntroEpisode {
     title: r.title,
     durationS: r.duration,
     intro,
+    recap: recap && recap.end > recap.start ? recap : null,
     credits: credits ? { start: credits.start, source: credits.source } : null,
     checked: r.checkedAt !== null,
     printed: !!r.printed,
@@ -130,6 +133,10 @@ export async function introRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
       set.intro = body.intro ? { start: round(body.intro.start), end: round(body.intro.end), source: 'manual' } : { start: 0, end: 0, source: 'manual' };
       set.introCheckedAt = now;
     }
+    if (body.recap !== undefined) {
+      if (body.recap && body.recap.end > r.duration) throw new HttpError(400, 'out_of_range', 'The recap ends after the episode does');
+      set.recap = body.recap ? { start: round(body.recap.start), end: round(body.recap.end), source: 'manual' } : { start: 0, end: 0, source: 'manual' };
+    }
     if (body.credits !== undefined) {
       if (body.credits && body.credits.start >= r.duration) throw new HttpError(400, 'out_of_range', 'The credits start after the episode ends');
       // "No credits", by hand: credits that start at the very end.
@@ -138,6 +145,7 @@ export async function introRoutes(app: FastifyInstance, ctx: Ctx): Promise<void>
     }
     // "Automatic" again: forget the hand-set marker and let detection decide.
     if (body.reset?.includes('intro')) set.intro = null;
+    if (body.reset?.includes('recap')) set.recap = null;
     if (body.reset?.includes('credits')) set.credits = null;
     ctx.db.update(mediaFiles).set(set).where(eq(mediaFiles.id, fileId)).run();
     if (body.reset?.length) redetectShow(ctx, r.showId);

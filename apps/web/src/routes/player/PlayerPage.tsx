@@ -721,6 +721,7 @@ function Player({
       durationS: duration,
       ended,
       intro: session?.intro,
+      recap: session?.recap,
       credits: session?.credits,
       creditsStartS: session?.creditsStartS ?? null,
       next: nextItem ?? null,
@@ -1289,7 +1290,7 @@ function Player({
       {flow.intro ? (
         <Button
           variant="glass"
-          data-testid={`${flow.intro.kind}-intro`}
+          data-testid={`${flow.intro.kind}-${flow.intro.part}`}
           onClick={(e) => {
             e.stopPropagation();
             flow.pressIntro();
@@ -1298,11 +1299,11 @@ function Player({
         >
           {flow.intro.kind === 'watch' ? (
             <>
-              <RotateCcw className="size-4" /> Watch intro
+              <RotateCcw className="size-4" /> Watch {flow.intro.part}
             </>
           ) : (
             <>
-              Skip intro <SkipForward className="size-4" />
+              Skip {flow.intro.part} <SkipForward className="size-4" />
             </>
           )}
         </Button>

@@ -599,6 +599,7 @@ export class PlaybackManager {
       videoFps: s.streams.find((x) => x.type === 'video')?.fps ?? null,
       subtitleTimings: timingsFor(this.ctx, s.file.id, s.streams),
       intro: s.file.intro && s.file.intro.end > s.file.intro.start ? { start: s.file.intro.start, end: s.file.intro.end } : null,
+      recap: s.file.recap && s.file.recap.end > s.file.recap.start ? { start: s.file.recap.start, end: s.file.recap.end } : null,
       item: summaries.get(s.itemId) ?? this.fallbackSummary(s.itemId),
       next: nextSummary,
     };

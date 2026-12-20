@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findTemplate, groupCandidates, pickCredits, pickIntro, sharedWith, splitFrames, templateFrom, videoStretches, type Candidate } from '../src/library/printMatch';
+import { findTemplate, groupCandidates, pickCredits, pickIntro, pickRecapAndIntro, sharedWith, splitFrames, templateFrom, videoStretches, type Candidate } from '../src/library/printMatch';
 import { frameHashes, partSpan, POINT_S, VIDEO_STEP_S, type Prints } from '../src/library/prints';
 
 function rng(seed: number) {
@@ -119,6 +119,28 @@ describe('deciding', () => {
     const found = groupCandidates([cand(300, 330, 'audio', 1), cand(60, 66, 'video', 1), cand(60, 66, 'video', 2), cand(60, 66, 'video', 3)]);
     expect(pickIntro(found)!.start).toBe(60);
     expect(pickCredits(groupCandidates([cand(2650, 2700, 'audio', 1), cand(2600, 2640, 'audio', 1)]))!.start).toBe(2600);
+  });
+
+  it('splits a montage at the top from a later title sequence: recap, then intro (D9)', () => {
+    // Under the Dome S3 E5: the same 30 s at 0 in every episode (sound and picture), then the 8 s title card after the cold open.
+    const found = groupCandidates([
+      cand(0, 23, 'audio', 1), cand(2, 30, 'video', 1), cand(0, 29, 'audio', 2), cand(2, 30, 'video', 2), cand(0, 17, 'audio', 3),
+      cand(164, 172, 'video', 2), cand(164.5, 172, 'video', 3), cand(164.5, 172, 'video', 4),
+    ]);
+    const r = pickRecapAndIntro(found);
+    expect(r.recap).toMatchObject({ start: 0, end: 30 });
+    expect(r.intro!.start).toBeCloseTo(164.5, 0);
+  });
+
+  it('finds no recap when the intro is the only shared stretch, or sits later', () => {
+    const theme = groupCandidates([cand(0, 40, 'audio', 1), cand(0, 40, 'video', 1), cand(0, 40, 'audio', 2)]);
+    expect(pickRecapAndIntro(theme)).toMatchObject({ recap: null, intro: { start: 0 } });
+    // Cold open first, then the theme, then a recurring card: the theme is the intro, no recap.
+    const later = groupCandidates([cand(90, 130, 'audio', 1), cand(90, 130, 'video', 1), cand(200, 208, 'video', 1), cand(200, 208, 'video', 2)]);
+    expect(pickRecapAndIntro(later)).toMatchObject({ recap: null, intro: { start: 90 } });
+    // A second shared stretch right after the first (no cold open between) isn't a title sequence.
+    const close = groupCandidates([cand(0, 30, 'audio', 1), cand(0, 30, 'video', 1), cand(35, 43, 'video', 1), cand(35, 43, 'video', 2)]);
+    expect(pickRecapAndIntro(close).recap).toBeNull();
   });
 });
 

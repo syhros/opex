@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
-import { fingerprint, introFromChapters, POINT_S, sharedSegment } from '../src/library/intro';
+import { fingerprint, introFromChapters, POINT_S, recapFromChapters, sharedSegment } from '../src/library/intro';
 
 const cfg = loadConfig();
 const hasChromaprint = (() => {
@@ -30,6 +30,15 @@ describe('introFromChapters', () => {
     expect(introFromChapters([{ start: 1500, end: 1530, title: 'Intro' }])).toBeNull();
     expect(introFromChapters([{ start: 0, end: 900, title: 'Intro' }])).toBeNull();
     expect(introFromChapters(null)).toBeNull();
+  });
+});
+
+describe('recapFromChapters', () => {
+  it('uses a Recap or Previously on chapter near the start', () => {
+    expect(recapFromChapters([{ start: 0, end: 45, title: 'Previously on Lost' }, { start: 45, end: 90, title: 'Intro' }])).toEqual({ start: 0, end: 45 });
+    expect(recapFromChapters([{ start: 0, end: 30, title: 'Recap' }])).toEqual({ start: 0, end: 30 });
+    expect(recapFromChapters([{ start: 0, end: 30, title: 'Intro' }])).toBeNull();
+    expect(recapFromChapters([{ start: 2000, end: 2030, title: 'Recap' }])).toBeNull();
   });
 });
 

@@ -990,6 +990,8 @@ export interface PlaybackSession {
   pictureArea: { top: number; bottom: number; left: number; right: number } | null;
   /** Opening titles to offer "Skip intro" for (chapters or audio fingerprints), else null. */
   intro: { start: number; end: number } | null;
+  /** A "previously on" before the intro (chapters, or a shared stretch at the top of each episode), else null. */
+  recap?: { start: number; end: number } | null;
   /** JSON list of font URLs embedded in the file (MKV attachments), for styled ASS. */
   fontsUrl: string;
   /** The video's frame rate, for "Subtitles timed for" (null: unknown). */
@@ -1315,6 +1317,7 @@ export interface IntroEpisode {
   title: string;
   durationS: number;
   intro: { start: number; end: number; source: MarkerSource } | null;
+  recap?: { start: number; end: number; source: MarkerSource } | null;
   credits: { start: number; source: MarkerSource } | null;
   checked: boolean;
   /** Its prints are stored (so it can be compared without reading the file). */
@@ -1334,8 +1337,9 @@ const markerRange = z.object({ start: z.number().min(0), end: z.number().min(0) 
 /** PUT /api/admin/intros/files/:fileId: set markers by hand (null: none), or hand them back to detection. */
 export const introMarkerSchema = z.object({
   intro: markerRange.nullable().optional(),
+  recap: markerRange.nullable().optional(),
   credits: z.object({ start: z.number().min(0) }).nullable().optional(),
-  reset: z.array(z.enum(['intro', 'credits'])).optional(),
+  reset: z.array(z.enum(['intro', 'recap', 'credits'])).optional(),
 });
 export type IntroMarkerInput = z.infer<typeof introMarkerSchema>;
 

@@ -19,6 +19,8 @@ export interface FlowFacts {
   durationS: number;
   ended: boolean;
   intro: Range | null | undefined;
+  /** A "previously on" before the intro, with its own Skip (D9). */
+  recap?: Range | null;
   credits: Credits;
   creditsStartS: number | null;
   /** What plays next (an episode, the playlist's next entry, the next film of a collection). */
@@ -34,8 +36,10 @@ export interface FlowFacts {
 export interface FlowState {
   /** The intro was skipped by itself (once per title). */
   autoSkipped: boolean;
-  /** After an automatic skip: "Watch intro" goes back to `to`, until `untilMs`. */
-  introSkipped: { to: number; untilMs: number } | null;
+  /** The recap was skipped by itself (once per title). */
+  recapAutoSkipped?: boolean;
+  /** After an automatic skip: "Watch intro" (or recap) goes back to `to`, until `untilMs`. */
+  introSkipped: { to: number; untilMs: number; part?: Part } | null;
   upNextDismissed: boolean;
   /** When the Up Next countdown runs out. */
   countdownEndsAt: number | null;
@@ -45,11 +49,13 @@ export interface FlowState {
 
 export const initialFlow: FlowState = { autoSkipped: false, introSkipped: null, upNextDismissed: false, countdownEndsAt: null, advanced: false };
 
+type Part = 'intro' | 'recap';
+
 export type FlowAction = { type: 'seek'; to: number } | { type: 'next' };
 
 export interface FlowView {
-  /** The intro button: skip it now, or go back to it after an automatic skip. */
-  intro: { kind: 'skip' | 'watch'; to: number } | null;
+  /** The intro (or recap) button: skip it now, or go back to it after an automatic skip. */
+  intro: { kind: 'skip' | 'watch'; to: number; part: Part } | null;
   /** The credits button and where it seeks to. */
   credits: { label: string; to: number } | null;
   /** Up Next, with seconds left before it plays by itself (null: it waits to be chosen). */
@@ -74,9 +80,12 @@ export function stepFlow(state: FlowState, f: FlowFacts): { state: FlowState; ac
   const actions: FlowAction[] = [];
   const set = (patch: Partial<FlowState>) => (s = { ...s, ...patch });
 
-  // "Skip automatically": only when playing on, so a sitting starts with the intro.
-  if (f.intro && f.skipIntro === 'auto' && !s.autoSkipped && f.continued && showSkipIntro(f.intro, f.t)) {
-    set({ autoSkipped: true, introSkipped: { to: f.intro.start, untilMs: f.nowMs + INTRO_UNDO_MS } });
+  // "Skip automatically": only when playing on, so a sitting starts with the intro. A recap goes the same way.
+  if (f.recap && f.skipIntro === 'auto' && !s.recapAutoSkipped && f.continued && showSkipIntro(f.recap, f.t)) {
+    set({ recapAutoSkipped: true, introSkipped: { to: f.recap.start, untilMs: f.nowMs + INTRO_UNDO_MS, part: 'recap' } });
+    actions.push({ type: 'seek', to: f.recap.end });
+  } else if (f.intro && f.skipIntro === 'auto' && !s.autoSkipped && f.continued && showSkipIntro(f.intro, f.t)) {
+    set({ autoSkipped: true, introSkipped: { to: f.intro.start, untilMs: f.nowMs + INTRO_UNDO_MS, part: 'intro' } });
     actions.push({ type: 'seek', to: f.intro.end });
   }
   if (s.introSkipped && f.nowMs >= s.introSkipped.untilMs) set({ introSkipped: null });
@@ -99,8 +108,9 @@ export function flowView(s: FlowState, f: FlowFacts): FlowView {
   const upNext = upNextShows(s, f);
   let intro: FlowView['intro'] = null;
   if (!upNext) {
-    if (s.introSkipped) intro = { kind: 'watch', to: s.introSkipped.to };
-    else if (f.intro && f.skipIntro !== 'off' && showSkipIntro(f.intro, f.t)) intro = { kind: 'skip', to: f.intro.end };
+    if (s.introSkipped) intro = { kind: 'watch', to: s.introSkipped.to, part: s.introSkipped.part ?? 'intro' };
+    else if (f.recap && f.skipIntro !== 'off' && showSkipIntro(f.recap, f.t)) intro = { kind: 'skip', to: f.recap.end, part: 'recap' };
+    else if (f.intro && f.skipIntro !== 'off' && showSkipIntro(f.intro, f.t)) intro = { kind: 'skip', to: f.intro.end, part: 'intro' };
   }
   const cs = creditsSkip(f.credits, f.t, f.durationS);
   // "Skip credits" with nothing after them is moot when something plays next.

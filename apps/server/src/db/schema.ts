@@ -185,6 +185,8 @@ export const mediaFiles = sqliteTable(
     addedAt: text('added_at').notNull().default(now),
     /** Intro (opening titles) range in seconds, from chapters or audio fingerprints. */
     intro: text('intro', { mode: 'json' }).$type<IntroMarker>(),
+    /** A "previously on" before the intro (D9), found with it. */
+    recap: text('recap', { mode: 'json' }).$type<IntroMarker>(),
     introCheckedAt: text('intro_checked_at'),
     /** End credits: where they start, and any scenes during/after them (mid- and post-credits). */
     credits: text('credits', { mode: 'json' }).$type<{ start: number; scenes: { start: number; end: number }[]; source: CreditsSource }>(),

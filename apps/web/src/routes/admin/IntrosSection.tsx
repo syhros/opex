@@ -41,6 +41,7 @@ function introBacklog(toRead: number, unchecked: number, queued: number): string
 }
 
 const hasIntro = (e: IntroEpisode) => !!e.intro && e.intro.end > e.intro.start;
+const hasRecap = (e: IntroEpisode) => !!e.recap && e.recap.end > e.recap.start;
 const hasCredits = (e: IntroEpisode) => !!e.credits && e.credits.start < e.durationS - 1;
 
 export function IntrosSection() {
@@ -215,7 +216,7 @@ function ShowDetail({ showId, onBack }: { showId: number; onBack: () => void }) 
   );
 }
 
-function markerText(e: IntroEpisode): { intro: string; credits: string } {
+function markerText(e: IntroEpisode): { intro: string; recap: string; credits: string } {
   const intro = hasIntro(e)
     ? `${formatClock(e.intro!.start)}–${formatClock(e.intro!.end)} · ${SOURCE_LABEL[e.intro!.source]}`
     : e.intro?.source === 'manual'
@@ -224,7 +225,8 @@ function markerText(e: IntroEpisode): { intro: string; credits: string } {
         ? 'None found'
         : 'Not checked yet';
   const credits = hasCredits(e) ? `${formatClock(e.credits!.start)} · ${SOURCE_LABEL[e.credits!.source]}` : e.credits?.source === 'manual' ? 'None (set by hand)' : '—';
-  return { intro, credits };
+  const recap = hasRecap(e) ? `${formatClock(e.recap!.start)}–${formatClock(e.recap!.end)} · ${SOURCE_LABEL[e.recap!.source]}` : e.recap?.source === 'manual' ? 'None (set by hand)' : 'None';
+  return { intro, recap, credits };
 }
 
 function EpisodeRow({ e, onOpen }: { e: IntroEpisode; onOpen: () => void }) {
@@ -236,6 +238,11 @@ function EpisodeRow({ e, onOpen }: { e: IntroEpisode; onOpen: () => void }) {
       <span className={cn('col-start-2 text-xs sm:col-start-auto sm:text-sm', hasIntro(e) ? 'text-fg-1' : 'text-fg-3')}>
         <span className="sm:hidden">Intro: </span>
         {t.intro}
+        {hasRecap(e) ? (
+          <span className="block text-xs text-fg-2" data-testid="intros-recap">
+            Recap {formatClock(e.recap!.start)}–{formatClock(e.recap!.end)}
+          </span>
+        ) : null}
       </span>
       <span className="col-start-2 text-xs text-fg-2 sm:col-start-auto sm:text-sm">
         <span className="sm:hidden">Credits: </span>
@@ -248,9 +255,11 @@ function EpisodeRow({ e, onOpen }: { e: IntroEpisode; onOpen: () => void }) {
 // ── Preview and set by hand ──────────────────────────────────────────────
 
 function MarkerDialog({ episode: e, onClose, onChanged }: { episode: IntroEpisode; onClose: () => void; onChanged: () => void }) {
-  const [part, setPart] = useState<'intro' | 'credits'>('intro');
+  const [part, setPart] = useState<'recap' | 'intro' | 'credits'>('intro');
   const [start, setStart] = useState(() => (hasIntro(e) ? e.intro!.start : 0));
   const [end, setEnd] = useState(() => (hasIntro(e) ? e.intro!.end : 0));
+  const [recapStart, setRecapStart] = useState(() => (hasRecap(e) ? e.recap!.start : 0));
+  const [recapEnd, setRecapEnd] = useState(() => (hasRecap(e) ? e.recap!.end : 0));
   const [creditsAt, setCreditsAt] = useState(() => (hasCredits(e) ? e.credits!.start : Math.max(0, e.durationS - 120)));
   const player = useRef<MiniPlayerHandle | null>(null);
 
@@ -262,13 +271,17 @@ function MarkerDialog({ episode: e, onClose, onChanged }: { episode: IntroEpisod
         setEnd(r.intro!.end);
       }
       if (hasCredits(r)) setCreditsAt(r.credits!.start);
+      if (hasRecap(r)) {
+        setRecapStart(r.recap!.start);
+        setRecapEnd(r.recap!.end);
+      }
       onChanged();
       toast({ title: 'Saved', variant: 'success' });
     },
     onError: (err) => toast({ title: 'Couldn’t save it', description: errorMessage(err), variant: 'error' }),
   });
   const apply = useMutation({
-    mutationFn: (scope: 'season' | 'show') => api.post<IntroApplyResult>(`/api/admin/intros/files/${e.fileId}/apply`, { part, scope }),
+    mutationFn: (scope: 'season' | 'show') => api.post<IntroApplyResult>(`/api/admin/intros/files/${e.fileId}/apply`, { part: part === 'credits' ? 'credits' : 'intro', scope }),
     onSuccess: (r) => {
       onChanged();
       toast({
@@ -280,20 +293,27 @@ function MarkerDialog({ episode: e, onClose, onChanged }: { episode: IntroEpisod
     onError: (err) => toast({ title: 'Couldn’t look for it', description: errorMessage(err), variant: 'error' }),
   });
 
-  const valid = part === 'intro' ? end > start : creditsAt < e.durationS;
+  const valid = part === 'intro' ? end > start : part === 'recap' ? recapEnd > recapStart : creditsAt < e.durationS;
   const saved = part === 'intro' ? hasIntro(e) && (e.intro!.source === 'manual' || e.intro!.source === 'template') : hasCredits(e) && (e.credits!.source === 'manual' || e.credits!.source === 'template');
-  const changed = part === 'intro' ? !hasIntro(e) || e.intro!.start !== start || e.intro!.end !== end : !hasCredits(e) || e.credits!.start !== creditsAt;
+  const changed =
+    part === 'intro'
+      ? !hasIntro(e) || e.intro!.start !== start || e.intro!.end !== end
+      : part === 'recap'
+        ? !hasRecap(e) || e.recap!.start !== recapStart || e.recap!.end !== recapEnd
+        : !hasCredits(e) || e.credits!.start !== creditsAt;
   const t = markerText(e);
-  const from = part === 'intro' ? start : creditsAt;
-  const to = part === 'intro' ? end : Math.min(e.durationS, creditsAt + 15);
+  const from = part === 'intro' ? start : part === 'recap' ? recapStart : creditsAt;
+  const to = part === 'intro' ? end : part === 'recap' ? recapEnd : Math.min(e.durationS, creditsAt + 15);
+  const label = { recap: 'Recap', intro: 'Intro', credits: 'Credits' }[part];
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={`${e.episode != null ? `E${e.episode} · ` : ''}${e.title}`} description={part === 'intro' ? `Intro: ${t.intro}` : `Credits: ${t.credits}`} width="lg" testId="intro-dialog">
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={`${e.episode != null ? `E${e.episode} · ` : ''}${e.title}`} description={`${label}: ${t[part]}`} width="lg" testId="intro-dialog">
       <div className="space-y-4">
         <Segmented
           value={part}
           onChange={(v) => setPart(v)}
           options={[
+            { value: 'recap', label: 'Recap' },
             { value: 'intro', label: 'Intro' },
             { value: 'credits', label: 'Credits' },
           ]}
@@ -305,20 +325,26 @@ function MarkerDialog({ episode: e, onClose, onChanged }: { episode: IntroEpisod
             <TimeField label="Starts" value={start} onChange={setStart} max={e.durationS} onSetHere={() => player.current && setStart(round(player.current.time()))} onSeek={() => player.current?.seek(start)} />
             <TimeField label="Ends" value={end} onChange={setEnd} max={e.durationS} onSetHere={() => player.current && setEnd(round(player.current.time()))} onSeek={() => player.current?.seek(end)} />
           </div>
+        ) : part === 'recap' ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <TimeField label="Starts" value={recapStart} onChange={setRecapStart} max={e.durationS} onSetHere={() => player.current && setRecapStart(round(player.current.time()))} onSeek={() => player.current?.seek(recapStart)} />
+            <TimeField label="Ends" value={recapEnd} onChange={setRecapEnd} max={e.durationS} onSetHere={() => player.current && setRecapEnd(round(player.current.time()))} onSeek={() => player.current?.seek(recapEnd)} />
+          </div>
         ) : (
           <TimeField label="Credits start" value={creditsAt} onChange={setCreditsAt} max={e.durationS} onSetHere={() => player.current && setCreditsAt(round(player.current.time()))} onSeek={() => player.current?.seek(creditsAt)} />
         )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" disabled={!valid || !changed} loading={save.isPending} onClick={() => save.mutate(part === 'intro' ? { intro: { start, end } } : { credits: { start: creditsAt } })}>
+          <Button variant="primary" size="sm" disabled={!valid || !changed} loading={save.isPending} onClick={() => save.mutate(part === 'intro' ? { intro: { start, end } } : part === 'recap' ? { recap: { start: recapStart, end: recapEnd } } : { credits: { start: creditsAt } })}>
             Save
           </Button>
-          <Button size="sm" onClick={() => save.mutate(part === 'intro' ? { intro: null } : { credits: null })}>
-            {part === 'intro' ? 'No intro' : 'No credits'}
+          <Button size="sm" onClick={() => save.mutate({ [part]: null })}>
+            No {part}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => save.mutate({ reset: [part] })}>
             Back to automatic
           </Button>
         </div>
+        {part === 'recap' ? null : (
         <div className="rounded-lg border border-line-2 p-3">
           <p className="text-sm font-medium">Find this in the other episodes</p>
           <p className="mt-0.5 text-xs text-fg-2">
@@ -334,6 +360,7 @@ function MarkerDialog({ episode: e, onClose, onChanged }: { episode: IntroEpisod
             </Button>
           </div>
         </div>
+        )}
       </div>
     </Dialog>
   );

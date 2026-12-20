@@ -32,7 +32,7 @@ function run(steps: Partial<FlowFacts>[], base = episode, start: FlowState = ini
 
 describe('the intro', () => {
   it('offers Skip intro during it, unless switched off', () => {
-    expect(run([{ t: 70 }]).view.intro).toEqual({ kind: 'skip', to: 120 });
+    expect(run([{ t: 70 }]).view.intro).toEqual({ kind: 'skip', to: 120, part: 'intro' });
     expect(run([{ t: 30 }]).view.intro).toBeNull();
     expect(run([{ t: 70, skipIntro: 'off' }]).view.intro).toBeNull();
   });
@@ -41,13 +41,30 @@ describe('the intro', () => {
     expect(run([{ t: 70, skipIntro: 'auto' }]).actions).toEqual([]); // opened fresh: watch it
     const r = run([{ t: 70, skipIntro: 'auto', continued: true, nowMs: 1000 }]);
     expect(r.actions).toEqual([{ type: 'seek', to: 120 }]);
-    expect(r.view.intro).toEqual({ kind: 'watch', to: 60 });
+    expect(r.view.intro).toEqual({ kind: 'watch', to: 60, part: 'intro' });
     const back = watchIntro(r.state);
     expect(back.actions).toEqual([{ type: 'seek', to: 60 }]);
     // Back at the intro after "Watch intro": no second automatic skip.
     expect(stepFlow(back.state, { ...episode, t: 70, skipIntro: 'auto', continued: true, nowMs: 2000 }).actions).toEqual([]);
     const later = run([{ t: 70, skipIntro: 'auto', continued: true, nowMs: 1000 }, { t: 125, nowMs: 9000 }]);
     expect(later.view.intro).toBeNull();
+  });
+
+  it('offers Skip recap during a recap, then Skip intro at the intro (D9)', () => {
+    const withRecap = { ...episode, recap: { start: 0, end: 30 }, intro: { start: 170, end: 178 } };
+    expect(run([{ t: 10 }], withRecap).view.intro).toEqual({ kind: 'skip', to: 30, part: 'recap' });
+    expect(run([{ t: 172 }], withRecap).view.intro).toEqual({ kind: 'skip', to: 178, part: 'intro' });
+    expect(run([{ t: 60 }], withRecap).view.intro).toBeNull();
+  });
+
+  it('skips a recap by itself when playing on, with a way back to it', () => {
+    const withRecap = { ...episode, recap: { start: 0, end: 30 }, intro: { start: 170, end: 178 } };
+    const r = run([{ t: 1, skipIntro: 'auto', continued: true, nowMs: 1000 }], withRecap);
+    expect(r.actions).toEqual([{ type: 'seek', to: 30 }]);
+    expect(r.view.intro).toEqual({ kind: 'watch', to: 0, part: 'recap' });
+    // The intro later is still skipped by itself too.
+    const on = run([{ t: 1, skipIntro: 'auto', continued: true, nowMs: 1000 }, { t: 171, nowMs: 200_000 }], withRecap);
+    expect(on.actions).toEqual([{ type: 'seek', to: 30 }, { type: 'seek', to: 178 }]);
   });
 });
 

@@ -267,6 +267,25 @@ export function pickIntro(found: Found[]): Found | null {
   return found.reduce<Found | null>((best, f) => (!best || score(f) > score(best) ? f : best), null);
 }
 
+/**
+ * The intro, and a recap before it when the head has two separate shared stretches (D9): one
+ * from the very start (a "previously on" montage, the same every week) and, after a cold open,
+ * a second one shared with two or more neighbours (the title sequence). The first is the recap,
+ * the second the intro. Otherwise it's pickIntro's choice and no recap.
+ */
+export function pickRecapAndIntro(found: Found[]): { recap: Found | null; intro: Found | null } {
+  const best = pickIntro(found);
+  if (!best || best.start > RECAP_STARTS_BY_S) return { recap: null, intro: best };
+  const title = found
+    .filter((f) => f !== best && f.support >= 2 && f.start >= best.end + RECAP_GAP_S)
+    .sort((a, b) => a.start - b.start)[0];
+  return title ? { recap: best, intro: title } : { recap: null, intro: best };
+}
+/** A recap starts at the top of the episode (allowing a second or two of black or a logo). */
+const RECAP_STARTS_BY_S = 5;
+/** …and a cold open of at least this long sits between it and the title sequence. */
+const RECAP_GAP_S = 20;
+
 /** Where the credits start: the earliest believable shared stretch of the tail. */
 export function pickCredits(found: Found[]): Found | null {
   return found.reduce<Found | null>((best, f) => (!best || f.start < best.start ? f : best), null);
