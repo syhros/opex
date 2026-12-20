@@ -130,3 +130,25 @@ describe.skipIf(!hasFfmpeg)('transcoder subtitle side output (one read for video
     }
   });
 });
+
+describe.skipIf(!hasFfmpeg)('a subtitle file in a Windows code page (ffmpeg)', () => {
+  let env: TestEnv;
+  afterAll(() => env?.close());
+
+  it('keeps every line, accents and all, and leaves the file as it was', async () => {
+    env = await createTestEnv();
+    // Real: National Treasure's .en.srt is Spanish in Windows-1252; ffmpeg dropped 398 of 646 lines.
+    const text = ['1', '00:00:01,000 --> 00:00:02,000', '\u00bfPor qu\u00e9?', '', '2', '00:00:03,000 --> 00:00:04,000', 'plain', '', '3', '00:00:05,000 --> 00:00:06,000', 'se\u00f1or', ''].join('\r\n');
+    const srt = path.join(env.dir, 'film.en.srt');
+    const bytes = Buffer.from([...text].map((c) => c.charCodeAt(0)));
+    fs.writeFileSync(srt, bytes);
+    const lib = env.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [env.dir] }).returning().get();
+    const file = env.ctx.db.insert(mediaFiles).values({ libraryId: lib.id, path: path.join(env.dir, 'film.mkv'), size: 1, mtime: 1, probeState: 'done', duration: 60 }).returning().get();
+    const st = env.ctx.db.insert(mediaStreams).values({ fileId: file.id, idx: -1, type: 'subtitle', codec: 'subrip', language: 'eng', externalPath: srt }).returning().get();
+    const vtt = await ensureVttChunk(env.ctx, st, 0, 60);
+    expect(vtt).toContain('¿Por qué?');
+    expect(vtt).toContain('señor');
+    expect(vtt.match(/-->/g)).toHaveLength(3);
+    expect(fs.readFileSync(srt).equals(bytes)).toBe(true);
+  });
+});

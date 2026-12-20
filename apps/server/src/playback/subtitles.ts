@@ -9,6 +9,7 @@ import { isAssCodec, isTextSubtitle } from '@opex/shared';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { mediaFiles, mediaStreams, type MediaStream } from '../db/schema';
+import { subtitleCharset } from '../library/subtitleCharset';
 import { buildSidecarConvertCommand, buildSubtitleExtractCommand } from './ffmpeg';
 import { guardedInput, MediaToolError, runMediaTool } from './mediaTool';
 
@@ -20,6 +21,21 @@ function cacheDir(ctx: Ctx, fileId: number): string {
 
 export function vttPath(ctx: Ctx, fileId: number, streamId: number): string {
   return path.join(cacheDir(ctx, fileId), `${streamId}.vtt`);
+}
+
+/**
+ * A subtitle file next to the video, as UTF-8: the file itself when it already is, else a copy
+ * decoded from its code page (ffmpeg and the ASS renderer drop lines that aren't UTF-8).
+ */
+export function utf8Sidecar(ctx: Ctx, stream: MediaStream): string {
+  const src = stream.externalPath!;
+  const buf = fs.readFileSync(src);
+  const charset = subtitleCharset(buf, stream.language);
+  if (!charset) return src;
+  const out = path.join(cacheDir(ctx, stream.fileId), `${stream.id}.utf8${path.extname(src).toLowerCase()}`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, new TextDecoder(charset).decode(buf));
+  return out;
 }
 
 async function runFfmpeg(ctx: Ctx, argv: string[], timeoutMs: number): Promise<void> {
@@ -46,7 +62,7 @@ export async function ensureVtt(ctx: Ctx, stream: MediaStream): Promise<string> 
     let p = inflight.get(key);
     if (!p) {
       const tmp = `${out}.tmp.vtt`;
-      p = runFfmpeg(ctx, buildSidecarConvertCommand(stream.externalPath, tmp).argv(), 60_000)
+      p = runFfmpeg(ctx, buildSidecarConvertCommand(utf8Sidecar(ctx, stream), tmp).argv(), 60_000)
         .then(() => fs.renameSync(tmp, out))
         .finally(() => inflight.delete(key));
       inflight.set(key, p);
@@ -219,7 +235,7 @@ export async function ensureVttChunk(ctx: Ctx, stream: MediaStream, n: number, d
 /** The original ASS/SSA script for a stream: sidecar as-is, embedded copied out once. */
 export async function ensureAss(ctx: Ctx, stream: MediaStream): Promise<string> {
   if (!isAssCodec(stream.codec)) throw new Error(`not an ASS subtitle: ${stream.codec}`);
-  if (stream.externalPath) return stream.externalPath;
+  if (stream.externalPath) return utf8Sidecar(ctx, stream);
   const out = path.join(cacheDir(ctx, stream.fileId), `${stream.id}.ass`);
   if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
   const file = ctx.db.select().from(mediaFiles).where(eq(mediaFiles.id, stream.fileId)).get();

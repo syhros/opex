@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { decodeSubtitle } from './subtitleCharset';
 
 /**
  * Guess the language of a text subtitle whose file name doesn't say ("Movie.srt"). Without one,
@@ -73,7 +74,7 @@ export function guessSidecarLanguage(file: string, codec: string): string | null
     fd = fs.openSync(file, 'r');
     const buf = Buffer.alloc(64 * 1024);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    let raw = buf.subarray(0, n).toString('utf8');
+    let raw = decodeSubtitle(buf.subarray(0, n), null);
     // UTF-16 subtitles (some Windows tools write them): every other byte is zero.
     if (n > 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || buf.subarray(0, Math.min(n, 200)).filter((b) => b === 0).length > 40)) {
       raw = buf.subarray(0, n - (n % 2)).toString('utf16le');
