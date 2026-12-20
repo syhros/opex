@@ -289,6 +289,33 @@ describe('a friend’s server that says nothing', () => {
   });
 });
 
+describe('a friend who shares less', () => {
+  it('keeps what they still share, and their list catches up', async () => {
+    await link([s.libs.films, s.libs.tv]);
+    const links = (await call<SharingOverview>(a, 'GET', '/api/sharing')).body.links;
+    await call(a, 'PATCH', `/api/sharing/links/${links[0]!.id}`, { libraryIds: [s.libs.films] });
+
+    const films = b.ctx.db.insert(libraries).values({ name: 'Films', type: 'movies', paths: [b.dir] }).returning().get();
+    const shows = b.ctx.db.insert(libraries).values({ name: 'TV', type: 'shows', paths: [b.dir] }).returning().get();
+    const get = (url: string) => b.app.inject({ method: 'GET', url, headers: { cookie: b.cookie } });
+    // Their TV is gone (404 there): that isn't them being unreachable.
+    expect((await get(`/api/joined/libraries/${shows.id}/items?limit=50`)).statusCode).toBe(200);
+    const list = (await get(`/api/joined/libraries/${films.id}/items?limit=50`)).json() as { items: { remote?: unknown }[] };
+    expect(list.items.some((i) => i.remote)).toBe(true);
+    await expect.poll(() => b.ctx.db.select().from(remoteServers).get()!.libraries.map((l) => l.type)).toEqual(['movies']);
+    expect(b.ctx.db.select().from(remoteServers).get()!.lastError).toBeNull();
+  });
+
+  it('a library they share later shows up without pressing Refresh', async () => {
+    await link([s.libs.films]);
+    const links = (await call<SharingOverview>(a, 'GET', '/api/sharing')).body.links;
+    await call(a, 'PATCH', `/api/sharing/links/${links[0]!.id}`, { libraryIds: [s.libs.films, s.libs.tv] });
+    // Listing friends asks them again in the background (at most every half hour).
+    await call(b, 'GET', '/api/friends/servers');
+    await expect.poll(() => b.ctx.db.select().from(remoteServers).get()!.libraries.map((l) => l.type).sort()).toEqual(['movies', 'shows']);
+  });
+});
+
 describe('why a friend can’t be reached, in plain words', () => {
   it('names the usual network failures', () => {
     const net = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });

@@ -15,7 +15,7 @@ import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { libraries, type RemoteServer } from '../db/schema';
-import { friendResting, noteRemoteResult, remotesFor, unreachable } from '../federation/service';
+import { friendResting, FriendAnswered, noteFriendFailure, noteRemoteResult, remotesFor } from '../federation/service';
 import { fetchForRemote } from '../federation/remoteFetch';
 import { getHome, listLibraryItems } from './browse';
 import { fetchRemoteJson, markRemoteWatchlist } from './remoteWatchlist';
@@ -58,7 +58,7 @@ async function remoteLibrary(ctx: Ctx, user: AuthUser, remote: RemoteServer, lib
       headers: { authorization: `Bearer ${remote.token}`, 'x-opex-remote-user-id': String(user.id), 'x-opex-remote-user-name': encodeURIComponent(user.username), accept: 'application/json' },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) throw new Error(`answered ${res.status}`);
+    if (!res.ok) throw new FriendAnswered(res.status);
     const page = (await res.json()) as LibraryItemsResponse;
     items.push(...page.items.map((i) => ({ ...i, remote: { serverId: remote.id, serverName: remote.name } })));
     genres = page.genres ?? genres;
@@ -163,7 +163,7 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
             return out;
           } catch (err) {
             ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend library left out of the joined list');
-            noteRemoteResult(ctx, r.id, unreachable(err));
+            noteFriendFailure(ctx, r.id, err);
             return null;
           }
         }),
@@ -290,7 +290,7 @@ export async function getJoinedHome(ctx: Ctx, user: AuthUser, fetchImpl: Fetcher
           return { remote, home: markRemoteWatchlist(ctx, user.id, remote.id, structuredClone(home)) };
         } catch (err) {
           ctx.log.warn({ server: remote.name, err: (err as Error).message }, 'friend left out of the joined Home');
-          noteRemoteResult(ctx, remote.id, unreachable(err));
+          noteFriendFailure(ctx, remote.id, err);
           return null;
         }
       }),
@@ -341,7 +341,7 @@ export async function findTitleSources(ctx: Ctx, user: AuthUser, want: TitleLike
         return items.filter((i) => sameTitle(i, want));
       } catch (err) {
         ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend left out of a title’s copies');
-        noteRemoteResult(ctx, r.id, unreachable(err));
+        noteFriendFailure(ctx, r.id, err);
         return [];
       }
     }),

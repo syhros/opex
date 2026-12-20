@@ -240,6 +240,7 @@ export async function addRemoteServer(ctx: Ctx, invite: string, ourName: string,
     .returning()
     .get();
   ctx.log.info({ server: accepted.name, url: parsed.url }, 'linked to a friend’s server');
+  resting.delete(row.id);
   return remoteDto(row);
 }
 
@@ -247,6 +248,7 @@ export async function addRemoteServer(ctx: Ctx, invite: string, ourName: string,
 export async function removeRemoteServer(ctx: Ctx, id: number, fetchImpl: typeof fetch = fetch): Promise<void> {
   const r = getRemote(ctx, id);
   ctx.db.delete(remoteServers).where(eq(remoteServers.id, id)).run();
+  resting.delete(id);
   await fetchForRemote(r, fetchImpl)(`${r.url}/api/federation/leave`, { method: 'POST', headers: { authorization: `Bearer ${r.token}` }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
 }
 
@@ -266,6 +268,25 @@ export function unreachable(err: unknown): string {
   else if (/certificate|cert/i.test(`${code} ${e?.message ?? ''} ${e?.cause?.message ?? ''}`)) why = 'their server’s certificate has changed';
   else why = e?.cause?.message ?? e?.message ?? 'unknown error';
   return `Unreachable: ${why}`;
+}
+
+/** A friend's server answered, but not with what was asked for (its status). */
+export class FriendAnswered extends Error {
+  constructor(readonly status: number) {
+    super(`Their server answered ${status}`);
+  }
+}
+
+/**
+ * Note a failed request to a friend's server. One that answered is reachable: only a refusal
+ * (their admin removed the link) is worth showing, and a library they no longer share means
+ * their list changed, so it is asked for again. One that didn't answer rests (see friendResting).
+ */
+export function noteFriendFailure(ctx: Ctx, id: number, err: unknown): void {
+  if (!(err instanceof FriendAnswered)) return noteRemoteResult(ctx, id, unreachable(err));
+  if (err.status === 401 || err.status === 403) return noteRemoteResult(ctx, id, 'Your access was removed by their server');
+  noteRemoteResult(ctx, id, null);
+  if (err.status === 404) void refreshRemote(ctx, id).catch(() => undefined);
 }
 
 /** Friends that just failed to answer, until when: lists leave them out meanwhile. */

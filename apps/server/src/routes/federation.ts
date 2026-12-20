@@ -112,13 +112,18 @@ export async function federationRoutes(app: FastifyInstance, ctx: Ctx, fetchImpl
   });
 
   // ── Friends' servers this one can watch ──────────────────────────────────
-  // Links made before servers reported their version: ask each once, in the background.
-  const askedVersion = new Set<number>();
+  // What each friend shares (and their version) is asked for again, in the background, when the
+  // list is wanted and the last ask is half an hour old: a library they add then shows up here
+  // without anyone pressing Refresh. The answer reaches the next listing.
+  const asked = new Map<number, number>();
+  const ASK_EVERY_MS = 30 * 60_000;
   app.get('/friends/servers', async (req): Promise<RemoteServerInfo[]> => {
     const rows = remotesFor(ctx, requireUser(req).id);
+    const now = Date.now();
     for (const r of rows) {
-      if (r.version || askedVersion.has(r.id)) continue;
-      askedVersion.add(r.id);
+      const last = asked.get(r.id);
+      if (last !== undefined && now - last < ASK_EVERY_MS) continue;
+      asked.set(r.id, now);
       void refreshRemote(ctx, r.id, fetchImpl).catch(() => undefined);
     }
     return rows.map(remoteDto);

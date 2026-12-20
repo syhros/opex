@@ -11,7 +11,7 @@ import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
 import { nowIso, rows, run } from '../dto/queries';
 import { fetchForRemote } from '../federation/remoteFetch';
-import { friendsAllowed, getRemoteFor, noteRemoteResult, unreachable } from '../federation/service';
+import { FriendAnswered, friendsAllowed, getRemoteFor, noteFriendFailure, noteRemoteResult } from '../federation/service';
 import type { RemoteServer } from '../db/schema';
 
 type RwCtx = Pick<Ctx, 'db'>;
@@ -79,7 +79,7 @@ export async function fetchRemoteJson<T>(remote: RemoteServer, user: AuthUser, p
     },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(`answered ${res.status}`);
+  if (!res.ok) throw new FriendAnswered(res.status);
   return (await res.json()) as T;
 }
 
@@ -91,7 +91,8 @@ export async function addRemoteToWatchlist(ctx: Ctx, user: AuthUser, serverId: n
     item = await fetchRemoteJson<Record<string, unknown>>(remote, user, `/api/items/${itemId}`, fetchImpl);
     noteRemoteResult(ctx, serverId, null);
   } catch (err) {
-    noteRemoteResult(ctx, serverId, unreachable(err));
+    noteFriendFailure(ctx, serverId, err);
+    if (err instanceof FriendAnswered && err.status === 404) throw new HttpError(404, 'not_found', `That title is no longer on ${remote.name}`);
     throw new HttpError(502, 'friend_unreachable', `${remote.name} isn’t reachable right now`);
   }
   if (item.kind !== 'movie' && item.kind !== 'show') throw new HttpError(400, 'bad_kind', 'Only films and shows can be added to the watchlist');
