@@ -1,5 +1,5 @@
 /**
- * Watch trailer: a film's trailer from TMDB, shown in an opex window over the page. The video is
+ * Watch trailer: a film's or show's trailer from TMDB, shown in an opex window over the page. The video is
  * YouTube's own embedded player (youtube-nocookie, loaded only when you open it): YouTube's terms
  * don't allow playing its streams in another player or covering its controls.
  */
@@ -12,10 +12,10 @@ import { api } from '@/lib/api';
 import { Button, IconButton } from '@/components/ui/Button';
 import { ActionButton } from '@/routes/detail/ActionButton';
 
-export function useTrailer(tmdbId: number | null | undefined) {
+export function useTrailer(tmdbId: number | null | undefined, kind: 'movie' | 'show' = 'movie') {
   return useQuery({
-    queryKey: ['trailer', tmdbId],
-    queryFn: () => api.get<Trailer>(`/api/discover/trailer/movie/${tmdbId}`),
+    queryKey: ['trailer', kind, tmdbId],
+    queryFn: () => api.get<Trailer>(`/api/discover/trailer/${kind}/${tmdbId}`),
     enabled: !!tmdbId,
     staleTime: 60 * 60_000,
     retry: false,

@@ -224,20 +224,21 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     return { enabled: true, mapped, other: other.slice(0, 8) };
   });
 
-  // A film's trailer (Watch trailer on its page). Kept a day: trailers rarely change.
-  app.get('/discover/trailer/movie/:tmdbId', async (req): Promise<Trailer> => {
+  // A film's or show's trailer (Watch trailer on its page). Kept a day: trailers rarely change.
+  app.get('/discover/trailer/:kind/:tmdbId', async (req): Promise<Trailer> => {
     requireUser(req);
-    const { tmdbId } = z.object({ tmdbId: z.coerce.number().int().positive() }).parse(req.params);
+    const { kind, tmdbId } = z.object({ kind: z.enum(['movie', 'show']), tmdbId: z.coerce.number().int().positive() }).parse(req.params);
     const tmdb = getTmdb(ctx);
     if (!tmdb.hasKey()) return { key: null, name: null };
     const lang = ctx.settings.get().metadataLanguage;
     const cache = trailerCache(ctx);
-    const hit = cache.get(`${lang}:${tmdbId}`);
+    const ck = `${lang}:${kind}:${tmdbId}`;
+    const hit = cache.get(ck);
     if (hit && Date.now() - hit.at < 86_400_000) return hit.trailer;
     try {
-      const trailer = pickTrailer((await tmdb.movieVideos(tmdbId)).results, lang);
+      const trailer = pickTrailer((await tmdb.videos(kind === 'show' ? 'tv' : 'movie', tmdbId)).results, lang);
       if (cache.size > 2000) cache.clear();
-      cache.set(`${lang}:${tmdbId}`, { at: Date.now(), trailer });
+      cache.set(ck, { at: Date.now(), trailer });
       return trailer;
     } catch (err) {
       throw tmdbHttpError(err);

@@ -83,6 +83,14 @@ describe('discover (TMDB search) and wanted titles', () => {
     await inject('GET', '/api/discover/trailer/movie/900003');
     expect(tmdb.requests.filter((r) => r.startsWith('/movie/900003/videos')).length).toBe(before);
   });
+  it('finds a show’s trailer from its TV videos', async () => {
+    const res = await inject('GET', '/api/discover/trailer/show/900003');
+    expect(res.statusCode, res.body).toBe(200);
+    // Not the film with the same number, and not the opening credits.
+    expect(res.json()).toMatchObject({ key: 'show900003' });
+    expect(tmdb.requests.some((r) => r.startsWith('/tv/900003/videos'))).toBe(true);
+    expect((await inject('GET', '/api/discover/trailer/person/1')).statusCode).toBe(400);
+  });
   it('lists what’s trending, popular and top rated on TMDB, marking what you have, and asks TMDB once in a while', async () => {
     const get = async (list: string, kind: string) => {
       const res = await inject('GET', `/api/discover/lists/${list}?kind=${kind}`);
@@ -95,8 +103,9 @@ describe('discover (TMDB search) and wanted titles', () => {
     expect(trending[0]).toMatchObject({ kind: 'movie', tmdbId: 990001, year: 2026, inLibraryItemId: null, wanted: false, rating: 7.5 });
     expect((await get('popular', 'movie'))[0]!.title).toBe('Orbit');
     expect((await get('top_rated', 'show')).map((r) => [r.kind, r.title])).toEqual([['show', 'Night Ferry'], ['show', 'Signal Lost'], ['show', 'Harbour Lights']]);
-    // Top rated asks for the best-rated titles with enough votes, not TMDB's raw list.
-    expect(tmdb.requests.some((r) => r.startsWith('/discover/tv?') && r.includes('sort_by=vote_average.desc') && r.includes('vote_count.gte=1500'))).toBe(true);
+    // Top rated is TMDB's own list, with no vote floor (D10).
+    expect(tmdb.requests.some((r) => r.startsWith('/tv/top_rated?'))).toBe(true);
+    expect(tmdb.requests.some((r) => r.startsWith('/discover/'))).toBe(false);
     const asked = tmdb.lists.length;
     await get('trending', 'movie');
     expect(tmdb.lists.length).toBe(asked);
