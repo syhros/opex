@@ -1,10 +1,10 @@
 /**
  * A TMDB list (trending this week, popular, top rated) as a poster row. Titles you have open
  * their page here and say "In library"; the rest open their info page, with a quick Watchlist
- * button on the poster.
+ * button on the poster. With joined libraries, a title only a friend has says whose server it's on.
  */
 import { Link } from '@tanstack/react-router';
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus, Users } from 'lucide-react';
 import type { DiscoverList, DiscoverResult } from '@opex/shared';
 import { cn } from '@/lib/cn';
 import { toast } from '@/lib/toast';
@@ -44,6 +44,7 @@ export function DiscoverRow({ list, kind, inset = 'gutter' }: { list: DiscoverLi
 function DiscoverCard({ d }: { d: DiscoverResult }) {
   const toggle = useToggleWanted();
   const label = [d.title, d.year].filter(Boolean).join(', ');
+  const onFriend = d.inLibraryItemId === null && d.friends?.length ? (d.friends.length === 1 ? `On ${d.friends[0]}` : 'On friends’ servers') : null;
   const poster = (
     <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-bg-3 shadow-card ring-line-2 group-hover:ring-1">
       {d.posterUrl ? (
@@ -54,6 +55,13 @@ function DiscoverCard({ d }: { d: DiscoverResult }) {
       {d.inLibraryItemId !== null ? (
         <span className="glass absolute top-2 left-2 inline-flex items-center gap-1 rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold tracking-wide uppercase">
           <Check className="size-3" aria-hidden /> In library
+        </span>
+      ) : onFriend ? (
+        <span
+          data-testid="discover-card-friend"
+          className="glass absolute top-2 left-2 inline-flex max-w-[calc(100%-1rem)] items-center gap-1 rounded-xs border border-line-2 px-1.5 py-0.5 text-2xs font-semibold tracking-wide uppercase"
+        >
+          <Users className="size-3 shrink-0" aria-hidden /> <span className="truncate">{onFriend}</span>
         </span>
       ) : null}
     </div>
@@ -71,7 +79,7 @@ function DiscoverCard({ d }: { d: DiscoverResult }) {
             {poster}
           </Link>
         ) : (
-          <Link to="/title/$kind/$tmdbId" params={{ kind: d.kind, tmdbId: String(d.tmdbId) }} aria-label={`${label}, not in your library`} className="block rounded-md">
+          <Link to="/title/$kind/$tmdbId" params={{ kind: d.kind, tmdbId: String(d.tmdbId) }} aria-label={onFriend ? `${label}, ${onFriend.replace('On', 'on')}` : `${label}, not in your library`} className="block rounded-md">
             {poster}
           </Link>
         )}

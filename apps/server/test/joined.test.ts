@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { items, libraries, mediaFiles, remoteServers, users } from '../src/db/schema';
-import { mergeJoined } from '../src/services/joined';
+import { friendsWith, mergeJoined } from '../src/services/joined';
 import { normTitle, sameTitle } from '../src/services/sameTitle';
 import { addUser } from './browse-seed';
 import { createTestEnv, type TestEnv } from './helpers';
@@ -89,6 +89,7 @@ describe('joined library listing', () => {
   let friend: http.Server;
   let auth: string | undefined;
   let filmsId: number;
+  let libraryRequests = 0;
 
   beforeAll(async () => {
     const friendItems = [item(100, 'Anchor', { tmdbId: 20 }), item(101, 'Zephyr', { tmdbId: 21 }), item(102, 'Mine Too', { tmdbId: 30, resolution: '4K' })];
@@ -112,6 +113,7 @@ describe('joined library listing', () => {
         res.writeHead(404);
         return res.end();
       }
+      libraryRequests++;
       const body: LibraryItemsResponse = { items: friendItems, total: friendItems.length, nextCursor: null, genres: ['Drama'], decades: [2020], letters: {} };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -181,6 +183,21 @@ describe('joined library listing', () => {
       [null, null],
       ['Sam', '4K'],
     ]);
+  });
+
+  it('says which friends have titles you don’t (the mark on a Trending card), fetching their list once', async () => {
+    const viewer = addUser(env, 'trending-joined');
+    const user = { id: viewer.id, username: 'trending-joined', isAdmin: false };
+    const before = libraryRequests;
+    const want = (title: string, tmdbId: number) => ({ kind: 'movie' as const, title, sortTitle: title, year: 2020, tmdbId });
+    // Rows asking at once share one fetch of Sam's Films.
+    const [a, b] = await Promise.all([friendsWith(env.ctx, user, 'movie', [want('Anchor', 20), want('Unknown', 99)]), friendsWith(env.ctx, user, 'movie', [want('Zephyr', 21)])]);
+    expect([...a]).toEqual([[20, ['Sam']]]);
+    expect([...b]).toEqual([[21, ['Sam']]]);
+    expect(libraryRequests - before).toBe(1);
+    // Then it's kept for a minute.
+    await friendsWith(env.ctx, user, 'movie', [want('Anchor', 20)]);
+    expect(libraryRequests - before).toBe(1);
   });
 
   it('measures friends’ speed once and keeps it', async () => {

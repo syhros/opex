@@ -1114,6 +1114,8 @@ export interface DiscoverResult {
   inLibraryItemId: number | null;
   /** On your watchlist as a wanted title. */
   wanted: boolean;
+  /** Joined libraries (lists only): the friends' servers that have it, when you don't. */
+  friends?: string[];
   /** Found through AniList (the search named it by another title, such as its romaji name). */
   via?: 'anilist';
 }
