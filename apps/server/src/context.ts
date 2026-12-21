@@ -14,7 +14,6 @@ import type { SharingService } from './federation/sharing';
 import type { PlexService } from './services/plex';
 import type { ImportService } from './services/imports';
 import type { UpdateService } from './services/updates';
-import type { PartyService } from './services/party';
 import type { OfflineService } from './offline/service';
 import type { BackupService } from './services/backups';
 import type { UsageService } from './services/usage';
@@ -38,7 +37,6 @@ export interface Ctx {
   plex: PlexService;
   imports: ImportService;
   updates: UpdateService;
-  party: PartyService;
   backups: BackupService;
   /** Resource usage samples (Settings → Server → Usage); prunes its own history. */
   usage: UsageService;

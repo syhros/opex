@@ -856,55 +856,6 @@ export interface SubtitleSyncResult {
   reason?: 'no_speech' | 'no_cues' | 'unclear';
 }
 
-/** Watch together: a room on this server where everyone's player follows the same play, pause and seek. */
-export interface PartyMember {
-  userId: number;
-  name: string;
-  isHost: boolean;
-  /** Where their player is (s), as last reported. */
-  positionS: number;
-  /** Loading: with "wait for everyone" on, the room pauses until they catch up. */
-  buffering: boolean;
-}
-
-export interface PartyState {
-  code: string;
-  itemId: number;
-  title: string;
-  hostId: number;
-  playing: boolean;
-  /** Position at `at` (server clock, ms); while playing it moves on in real time from there. */
-  positionS: number;
-  at: number;
-  /** Goes up with every play, pause or seek. */
-  rev: number;
-  /** Pause everyone while someone's player is loading. */
-  waitForAll: boolean;
-  /** The room is paused for these people to catch up. */
-  waitingFor: string[];
-  members: PartyMember[];
-  /** Server clock when this was sent (ms), to line clocks up. */
-  now: number;
-}
-
-/** A room's link for other people: null when nobody off this network could open it. */
-export interface PartyLink {
-  url: string | null;
-  /** 'tailnet': only people on your Tailscale network can open it. */
-  reach: 'public' | 'tailnet' | null;
-}
-
-export const partyCreateSchema = z.object({ itemId: z.number().int().positive() });
-export const partyControlSchema = z.object({
-  action: z.enum(['play', 'pause', 'seek']),
-  positionS: z.number().min(0).max(1e6),
-});
-export const partyReportSchema = z.object({
-  positionS: z.number().min(0).max(1e6),
-  buffering: z.boolean(),
-});
-export const partySettingsSchema = z.object({ waitForAll: z.boolean() });
-
 /** A subtitle's stored timing on one file: shown at `cue time × speed + offsetS`. */
 export interface SubtitleTiming {
   offsetS: number;

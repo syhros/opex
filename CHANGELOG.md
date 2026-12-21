@@ -4,6 +4,11 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Removed
+- Watch together, for now. Its links only opened for people on your Tailscale network, and it is
+  meant to be a link anyone can open. The "Your own address" setting, which only those links used,
+  goes with it.
+
 ## [1.0.18]
 
 Watch together, updates, large libraries and Home, each checked live.

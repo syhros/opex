@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressReach, partyInviteUrl } from './reach';
+import { addressReach } from './reach';
 
 describe('addressReach', () => {
   it('keeps this computer and its network local', () => {
@@ -32,30 +32,5 @@ describe('addressReach', () => {
     expect(addressReach('')).toBeNull();
     expect(addressReach('opex.example.com')).toBeNull();
     expect(addressReach('ftp://opex.example.com')).toBeNull();
-  });
-});
-
-describe('partyInviteUrl', () => {
-  it('uses your own address when it reaches past this network', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: 'https://opex.example.com/', tailnetUrl: 'https://box.tailnet.ts.net' })).toEqual({
-      url: 'https://opex.example.com/party/ABC234',
-      reach: 'public',
-    });
-  });
-
-  it('falls back to the Tailscale address', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: '', tailnetUrl: 'https://box.tailnet.ts.net' })).toEqual({
-      url: 'https://box.tailnet.ts.net/party/ABC234',
-      reach: 'tailnet',
-    });
-  });
-
-  it('gives no link with no remote address', () => {
-    expect(partyInviteUrl('ABC234', {})).toEqual({ url: null, reach: null });
-  });
-
-  it('gives no link when the only address is this computer or its network', () => {
-    expect(partyInviteUrl('ABC234', { publicUrl: 'http://127.0.0.1:6739' })).toEqual({ url: null, reach: null });
-    expect(partyInviteUrl('ABC234', { publicUrl: 'http://192.168.1.20:6739', tailnetUrl: null })).toEqual({ url: null, reach: null });
   });
 });
