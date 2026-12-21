@@ -4,6 +4,14 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+## [1.0.19]
+
+Watch together is removed for now, and Trending shows which friend has a title.
+
+### Added
+- With joined libraries, a Trending, Popular or Top rated card on Home for a title only a friend
+  has says which friend's server it's on, as its info page does.
+
 ### Removed
 - Watch together, for now. Its links only opened for people on your Tailscale network, and it is
   meant to be a link anyone can open. The "Your own address" setting, which only those links used,
