@@ -25,7 +25,6 @@ import {
   RotateCw,
   ScreenShare,
   SkipForward,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -48,8 +47,6 @@ import { openAddToPlaylist } from '@/components/media/addToPlaylist';
 import { Button, Spinner } from '@/components/ui/Button';
 import { DropdownContent, DropdownLabel, DropdownMenu, DropdownRadioGroup, DropdownRadioItem, DropdownTrigger } from '@/components/ui/Menu';
 import { QueueSheet, StatsPanel, TracksPopover, TracksSheet, UpNextCard } from './Panels';
-import { useParty } from './useParty';
-import { WatchTogetherSheet } from './WatchTogether';
 import { markContinued, wasContinued } from '@/lib/intro';
 import { cropTransform, PICTURE_MODES, pictureModeLabel, readPictureMode, storePictureMode, type PictureMode } from '@/lib/picture';
 import { LiveClock, LiveScrubber } from './LiveTime';
@@ -226,10 +223,6 @@ function Player({
   const [quickTracksOpen, setQuickTracksOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  // Watch together: this server's player in the browser (the desktop app's mpv isn't driven).
-  const partyAllowed = !native && ownServer;
-  const party = useParty(videoRef, search.party, partyAllowed);
-  const [partyOpen, setPartyOpen] = useState(false);
   const [streamOpen, setStreamOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
@@ -549,7 +542,7 @@ function Player({
   }, []);
 
   // ── controls auto-hide ──
-  const anyPanel = tracksOpen || quickTracksOpen || queueOpen || streamOpen || menuOpen || scrubbing || partyOpen;
+  const anyPanel = tracksOpen || quickTracksOpen || queueOpen || streamOpen || menuOpen || scrubbing;
   const poke = useCallback(() => {
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -1067,19 +1060,6 @@ function Player({
               <ListPlus />
             </button>
           ) : null}
-          {partyAllowed && item ? (
-            <button
-              type="button"
-              data-testid="player-party"
-              className={cn(ctl, 'relative', party.state && 'bg-white/20')}
-              onClick={() => setPartyOpen(true)}
-              aria-label={party.state ? `Watch together: ${party.state.members.length} watching` : 'Watch together'}
-              title="Watch together"
-            >
-              <Users />
-              {party.state ? <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-accent text-[10px] font-semibold text-white">{party.state.members.length}</span> : null}
-            </button>
-          ) : null}
           <button type="button" data-testid="player-stats-toggle" className={cn(ctl, statsOpen && 'bg-white/20')} onClick={() => setStatsOpen((s) => !s)} aria-label="Stats for nerds" title="Stats for nerds (I)" aria-pressed={statsOpen}>
             <Info />
           </button>
@@ -1339,20 +1319,6 @@ function Player({
 
       {flow.upNext && nextItem ? <UpNextCard next={nextItem} countdown={flow.upNext.countdown} onPlay={goNext} onCancel={flow.dismissUpNext} /> : null}
 
-      <WatchTogetherSheet
-        open={partyOpen}
-        onOpenChange={setPartyOpen}
-        container={rootEl}
-        party={party.state}
-        meId={me.data?.id ?? null}
-        isAdmin={me.data?.isAdmin ?? false}
-        onStart={() => party.start(itemId)}
-        onLeave={() => {
-          party.leave();
-          setPartyOpen(false);
-        }}
-        onWaitForAll={party.setWaitForAll}
-      />
       {session ? (
         <TracksSheet
           open={tracksOpen}

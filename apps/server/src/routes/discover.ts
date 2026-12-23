@@ -16,6 +16,7 @@ import { certificationFromMovie, certificationFromTv, pickImage, titleSimilarity
 import { getTmdb, tmdbHttpError, type TmdbCredits, type TmdbSearchMovie, type TmdbSearchTv } from '../metadata/tmdb';
 import { animeIds, discoverAnilist } from '../metadata/anime';
 import { requireViewer, viewerOf } from '../access/viewer';
+import { friendsWith } from '../services/joined';
 
 const yearOf = (d: string | null | undefined): number | null => {
   const y = d ? Number(d.slice(0, 4)) : NaN;
@@ -124,7 +125,8 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
   app.get('/discover/lists/:list', async (req): Promise<DiscoverResult[]> => {
     const user = requireUser(req);
     const { list } = z.object({ list: discoverListSchema }).parse(req.params);
-    const { kind } = z.object({ kind: z.enum(['movie', 'show']) }).parse(req.query);
+    // joined=1 (joined libraries): also say which friends have the titles you don't.
+    const { kind, joined } = z.object({ kind: z.enum(['movie', 'show']), joined: z.enum(['0', '1']).optional() }).parse(req.query);
     const tmdb = getTmdb(ctx);
     if (!tmdb.hasKey()) throw new HttpError(409, 'no_tmdb_key', 'TMDB isn’t set up on this server');
     const key = `${list}:${kind}:${ctx.settings.get().metadataLanguage}`;
@@ -144,9 +146,15 @@ export async function discoverRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     const inLib = libraryIds(ctx, user.id, kind, hit.found.map((x) => x.tmdbId));
     const mine = wantedKeys(ctx, user.id);
     const limited = requireViewer(ctx, req).hasAgeLimit;
-    return hit.found
-      .filter((x) => !limited || inLib.has(x.tmdbId))
-      .map(({ popularity: _p, ...x }) => ({ ...x, inLibraryItemId: inLib.get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) }));
+    const shown = hit.found.filter((x) => !limited || inLib.has(x.tmdbId));
+    const notHere = shown.filter((x) => !inLib.has(x.tmdbId)).map((x) => ({ kind, title: x.title, sortTitle: x.title, year: x.year, tmdbId: x.tmdbId }));
+    const friends = joined === '1' && !req.federationLink && !limited ? await friendsWith(ctx, user, kind, notHere) : null;
+    return shown.map(({ popularity: _p, ...x }) => {
+      const out: DiscoverResult = { ...x, inLibraryItemId: inLib.get(x.tmdbId) ?? null, wanted: mine.has(`${x.kind}:${x.tmdbId}`) };
+      const names = friends?.get(x.tmdbId);
+      if (names?.length) out.friends = names;
+      return out;
+    });
   });
 
   // AniList's answer to the same search, when "Anime from AniList" is on: anime TMDB knows by

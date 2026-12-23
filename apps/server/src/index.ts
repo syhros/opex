@@ -19,7 +19,6 @@ import { DISK_HEAVY_JOBS, JobQueue } from './services/jobs';
 import { registerSubtitleCheck } from './services/subtitleCheck';
 import { registerFileCheck } from './services/fileCheck';
 import { registerSubtitleSync } from './services/seriesSubtitleSync';
-import { PartyService } from './services/party';
 import { SettingsService } from './services/settings';
 import { adoptWantedTitles } from './services/watchlist';
 import { DownloadService } from './downloads/service';
@@ -59,7 +58,6 @@ export async function createContext(overrides: Parameters<typeof loadConfig>[0] 
   partial.plex = new PlexService(partial);
   partial.imports = new ImportService(partial);
   partial.updates = new UpdateService(partial);
-  partial.party = new PartyService(partial);
   partial.backups = new BackupService(partial);
   partial.usage = new UsageService(partial);
   partial.offline = new OfflineService(partial);
@@ -110,7 +108,6 @@ export async function start(): Promise<void> {
     await ctx.playback.stop();
     ctx.offline.stop();
     ctx.updates.stop();
-    ctx.party.stop();
     await ctx.sharing.stop().catch(() => undefined);
     ctx.downloads.stop();
     await ctx.library.stop();

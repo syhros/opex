@@ -5,7 +5,9 @@
  * The phone plays the file from its own storage, so it has to be something every phone plays
  * from a file: H.264 and stereo AAC in MP4 with the index at the front. A source that already
  * is that is handed over as it is; one with the right codecs in another container is
- * repackaged (seconds); anything else is converted, one copy at a time.
+ * repackaged (seconds); anything else is converted, one copy at a time. "Original video" keeps
+ * the picture for a device that says it plays it (HEVC, usually), converting only the sound if
+ * it must. Repackaging doesn't wait behind a conversion.
  */
 import crypto from 'node:crypto';
 import { execFile, type ChildProcess } from 'node:child_process';
@@ -16,13 +18,22 @@ import {
   chooseAudioTrack,
   decidePlayback,
   isTextSubtitle,
+  ORIGINAL_FALLBACK,
+  ORIGINAL_MAX_BITRATE,
+  originalProfile,
+  pickAudioStream,
+  pickVideoStream,
   normalizeLang,
   offlineProfile,
   offlineQuality,
   type Decision,
+  type OfflineDevice,
   type OfflineJob,
+  type OfflinePlan,
   type OfflineQuality,
+  type OfflineStepId,
   type OfflineSubtitle,
+  type OriginalWhy,
   type ProbedFile,
 } from '@opex/shared';
 import { HttpError, type AuthUser } from '../auth/auth';
@@ -41,10 +52,14 @@ import { viewerOf } from '../access/viewer';
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_SUBTITLES = 6;
 
+/** Copies that convert the picture run one at a time; the quick ones have their own line. */
+type Lane = 'convert' | 'repackage';
+
 interface Job {
   key: string;
   itemId: number;
   quality: OfflineQuality;
+  madeAs: OfflineQuality;
   file: MediaFile;
   streams: MediaStream[];
   decision: Decision;
@@ -83,7 +98,7 @@ export function shortCopy(sourceS: number, copyS: number | null): string | null 
 export class OfflineService {
   private jobs = new Map<string, Job>();
   private queue: string[] = [];
-  private running: string | null = null;
+  private running: Record<Lane, string | null> = { convert: null, repackage: null };
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly ctx: Ctx) {}
@@ -108,43 +123,74 @@ export class OfflineService {
     for (const j of this.jobs.values()) j.proc?.kill('SIGKILL');
   }
 
-  /** Make (or find) the copy for an item. Returns straight away; poll `get` for progress. */
-  async prepare(user: AuthUser, itemId: number, quality: OfflineQuality): Promise<OfflineJob> {
+  /** An item's file and the sound to keep, for this person. */
+  private source(user: AuthUser, itemId: number) {
     const item = this.ctx.db.select().from(items).where(eq(items.id, itemId)).get();
     if (!item || !viewerOf(this.ctx, user.id).canSee({ item: item.id })) throw new HttpError(404, 'not_found', 'Item not found');
     if (item.kind !== 'movie' && item.kind !== 'episode') throw new HttpError(400, 'not_playable', 'Pick a film or an episode');
     const file = this.ctx.playback.pickFile(item);
     this.ctx.playback.assertInLibrary(file);
-    if (!fs.existsSync(file.path)) throw new HttpError(410, 'file_missing', 'The media file is missing on disk');
-    if (this.ctx.downloads?.isPartial(file.path)) throw new HttpError(409, 'still_downloading', 'This can be saved once its download finishes');
-
     const streams = this.ctx.db.select().from(mediaStreams).where(eq(mediaStreams.fileId, file.id)).all();
     const probedStreams = streams.map(streamToProbed);
     const probed: ProbedFile = {
       id: file.id,
       container: file.container ?? '',
       durationS: file.duration ?? 0,
-      bitrate: file.bitrate,
+      bitrate: file.bitrate ?? (file.size && file.duration ? Math.round((file.size * 8) / file.duration) : null),
       streams: probedStreams,
       hasKeyframeIndex: true,
       path: file.path,
     };
     const prefs = prefsForItem(this.ctx, user.id, item.kind === 'episode' ? item.showId : null);
     const audio = chooseAudioTrack(probedStreams, prefs.audioLanguage);
+    return { item, file, streams, probed, prefs, audio };
+  }
+
+  /** What each quality would make of these titles (those this person can see). Starts nothing. */
+  async plan(user: AuthUser, itemIds: number[], device: OfflineDevice): Promise<OfflinePlan[]> {
+    await this.ctx.hw.ready();
+    const hw = { hw: this.ctx.hw.caps(), hwEnabled: this.ctx.settings.get().hardwareAcceleration };
+    const out: OfflinePlan[] = [];
+    for (const itemId of new Set(itemIds)) {
+      let src: ReturnType<OfflineService['source']>;
+      try {
+        src = this.source(user, itemId);
+      } catch {
+        continue; // hidden, or its file isn't known yet: Download says why
+      }
+      const { probed, audio, file } = src;
+      const size = (d: Decision) => copySize(probed, d, file.size);
+      const original = planOriginal(probed, audio?.id ?? null, hw, device);
+      const step = (q: OfflineStepId) => size(planCopy(probed, q, audio?.id ?? null, hw));
+      out.push({
+        itemId,
+        sizes: { original: size(original.decision), high: step('high'), standard: step('standard'), saver: step('saver') },
+        original: { kept: original.why === null, convertsAudio: original.decision.audio?.action === 'transcode', why: original.why, bitrate: original.bitrate },
+      });
+    }
+    return out;
+  }
+
+  /** Make (or find) the copy for an item. Returns straight away; poll `get` for progress. */
+  async prepare(user: AuthUser, itemId: number, quality: OfflineQuality, device?: OfflineDevice): Promise<OfflineJob> {
+    const { item, file, streams, probed, prefs, audio } = this.source(user, itemId);
+    if (!fs.existsSync(file.path)) throw new HttpError(410, 'file_missing', 'The media file is missing on disk');
+    if (this.ctx.downloads?.isPartial(file.path)) throw new HttpError(409, 'still_downloading', 'This can be saved once its download finishes');
     await this.ctx.hw.ready();
     const settings = this.ctx.settings.get();
-    const decision = planCopy(probed, quality, audio?.id ?? null, {
-      hw: this.ctx.hw.caps(),
-      hwEnabled: settings.hardwareAcceleration,
-    });
+    const hw = { hw: this.ctx.hw.caps(), hwEnabled: settings.hardwareAcceleration };
+    const original = quality === 'original' ? planOriginal(probed, audio?.id ?? null, hw, device ?? ANY_PHONE) : null;
+    const decision = original?.decision ?? planCopy(probed, quality as OfflineStepId, audio?.id ?? null, hw);
     // A phone resumes a half-fetched copy from its byte count, even after this server made the
     // copy again (it keeps copies 3 days). So the key names everything that shapes the bytes:
     // made another way (the encoder, its preset, tone mapping, another ffmpeg with an update),
     // the copy gets a new key and the phone starts it over, instead of joining two encodes into
-    // one broken file without a word (finding #55).
+    // one broken file without a word (finding #55). "Original video" depends on the device as
+    // well (one keeps the E-AC-3, another needs AAC), so what's kept and converted is in there too.
     const encodes = decision.video?.action === 'transcode';
     const maker =
-      decision.mode === 'direct' ? '' : `:${this.ctx.config.version}${encodes ? `:${decision.summary}:${settings.encoderPreset}:${settings.toneMapping}` : ''}`;
+      (decision.mode === 'direct' ? '' : `:${this.ctx.config.version}${encodes ? `:${decision.summary}:${settings.encoderPreset}:${settings.toneMapping}` : ''}`) +
+      (original ? `:${decision.mode}:${decision.video?.action}:${decision.audio?.action}:${decision.audio?.codec}` : '');
     const key = crypto.createHash('sha1').update(`${file.id}:${file.mtime}:${file.size}:${quality}:${audio?.id ?? 0}${maker}`).digest('hex').slice(0, 20);
 
     const existing = this.jobs.get(key);
@@ -156,6 +202,7 @@ export class OfflineService {
       key,
       itemId: item.id,
       quality,
+      madeAs: original?.why ? ORIGINAL_FALLBACK : quality,
       file,
       streams,
       decision,
@@ -179,6 +226,17 @@ export class OfflineService {
 
   get(user: AuthUser, key: string): OfflineJob {
     return this.describe(this.jobFor(user, key));
+  }
+
+  /** Several at once; ones this server doesn't know (it restarted) are left out. */
+  list(user: AuthUser, keys: string[]): OfflineJob[] {
+    return keys.flatMap((key) => {
+      try {
+        return [this.get(user, key)];
+      } catch {
+        return [];
+      }
+    });
   }
 
   /** The finished MP4 to send (the source itself when it needed no changes). */
@@ -250,6 +308,7 @@ export class OfflineService {
       key: job.key,
       itemId: job.itemId,
       quality: job.quality,
+      madeAs: job.madeAs,
       state: job.state,
       progress: ready ? 1 : job.progress,
       size,
@@ -262,16 +321,18 @@ export class OfflineService {
   }
 
   private pump(): void {
-    if (this.running) return;
-    const key = this.queue.shift();
-    if (!key) return;
-    const job = this.jobs.get(key);
-    if (!job) return this.pump();
-    this.running = key;
-    void this.make(job, false).finally(() => {
-      this.running = null;
-      this.pump();
-    });
+    this.queue = this.queue.filter((k) => this.jobs.has(k));
+    for (const lane of ['repackage', 'convert'] as const) {
+      if (this.running[lane]) continue;
+      const job = this.queue.map((k) => this.jobs.get(k)!).find((j) => laneOf(j.decision) === lane);
+      if (!job) continue;
+      this.queue = this.queue.filter((k) => k !== job.key);
+      this.running[lane] = job.key;
+      void this.make(job, false).finally(() => {
+        this.running[lane] = null;
+        this.pump();
+      });
+    }
   }
 
   private async make(job: Job, forceCpu: boolean): Promise<void> {
@@ -421,16 +482,75 @@ export class OfflineService {
   }
 }
 
+type Hw = { hw: Parameters<typeof decidePlayback>[2]['hw']; hwEnabled: boolean };
+
+const laneOf = (d: Decision): Lane => (d.video?.action === 'transcode' ? 'convert' : 'repackage');
+
+/** What every phone plays, for a request that doesn't say what the device can do. */
+const ANY_PHONE: OfflineDevice = { hevc: false, hevcTenBit: false, av1: false, hdr: false, fourK: false, audio: ['aac'] };
+
+const ORIGINAL_AAC = 192_000;
+
+/** Bits per second of the picture alone. Without a figure for it, the file's less its sound. */
+function videoBitrate(file: ProbedFile): number | null {
+  const v = pickVideoStream(file);
+  const total = file.bitrate || null;
+  if (v?.bitrate) return total ? Math.min(v.bitrate, total) : v.bitrate;
+  if (!total) return null;
+  const sound = file.streams.reduce((t, s) => t + (s.type === 'audio' && !s.external ? (s.bitrate ?? 0) : 0), 0);
+  return Math.max(total - sound, total * 0.2);
+}
+
+/** Bits per second a copy will have; null when the file says too little to tell. */
+export function copyBitrate(file: ProbedFile, d: Decision): number | null {
+  if (d.mode === 'direct') return file.bitrate || null;
+  const video = d.video?.action === 'copy' ? videoBitrate(file) : (d.video?.bitrate ?? null);
+  return video === null ? null : video + (d.audio?.bitrate ?? 0);
+}
+
+/** Estimated size of a copy, bytes (the file's own size when it's handed over as it is). */
+export function copySize(file: ProbedFile, d: Decision, fileSize: number): number {
+  if (d.mode === 'direct') return fileSize;
+  return Math.round(((copyBitrate(file, d) ?? 0) / 8) * file.durationS);
+}
+
+/** The picture needs work on any device, so it's not this one's fault that it's converted. */
+const FORMAT_REASONS = new Set(['video_interlaced', 'dolby_vision', 'no_video']);
+
+/**
+ * The plan for "Original video": the picture is copied when the device plays it and the copy
+ * stays under ORIGINAL_MAX_BITRATE; the sound is copied too when the device plays it from an MP4,
+ * else converted to stereo AAC. Otherwise the title is converted as ORIGINAL_FALLBACK, and
+ * `why` says what stood in the way.
+ */
+export function planOriginal(probed: ProbedFile, audioStreamId: number | null, hw: Hw, device: OfflineDevice): { decision: Decision; why: OriginalWhy | null; bitrate: number | null } {
+  const file = { ...probed, hasKeyframeIndex: true };
+  let d = decidePlayback(file, originalProfile(device), { maxBitrate: null, audioStreamId, subtitleStreamId: null, hw: hw.hw, hwEnabled: hw.hwEnabled });
+  if (d.audio?.action === 'transcode') d = { ...d, audio: { ...d.audio, codec: 'aac', channels: 2, bitrate: ORIGINAL_AAC }, summary: 'Video kept, audio → AAC' };
+  const converted = (why: OriginalWhy, bitrate: number | null) => ({ decision: planCopy(probed, ORIGINAL_FALLBACK, audioStreamId, hw), why, bitrate });
+  if (d.video?.action !== 'copy') {
+    const kept = pickAudioStream(file, audioStreamId)?.bitrate ?? 0;
+    const video = videoBitrate(file);
+    const blocking = d.reasons.filter((r) => r.affects === 'video');
+    return converted(blocking.every((r) => FORMAT_REASONS.has(r.code)) ? 'format' : 'device', video === null ? null : video + kept);
+  }
+  // Handed over as it is only when that's right for the device: HEVC must be tagged hvc1 (Apple
+  // plays nothing else from a file), and other sound tracks mustn't push it over the limit.
+  const v = pickVideoStream(file)!;
+  const mustTag = v.codec === 'hevc' && (v.codecTag ?? '').toLowerCase() !== 'hvc1';
+  if (d.mode === 'direct' && (mustTag || (file.bitrate ?? 0) > ORIGINAL_MAX_BITRATE)) {
+    d = { ...d, mode: 'remux', container: 'fmp4-hls', video: { ...d.video, tagHvc1: v.codec === 'hevc' }, summary: 'Direct stream (repackaged)' };
+  }
+  const bitrate = copyBitrate(file, d);
+  if (bitrate !== null && bitrate > ORIGINAL_MAX_BITRATE) return converted('size', bitrate);
+  return { decision: d, why: null, bitrate };
+}
+
 /**
  * The plan for a copy. Video is copied when it already fits (H.264 within the quality's bitrate);
  * otherwise it's converted to the quality's height and bitrate.
  */
-export function planCopy(
-  probed: ProbedFile,
-  quality: OfflineQuality,
-  audioStreamId: number | null,
-  hw: { hw: Parameters<typeof decidePlayback>[2]['hw']; hwEnabled: boolean },
-): Decision {
+export function planCopy(probed: ProbedFile, quality: OfflineStepId, audioStreamId: number | null, hw: Hw): Decision {
   const step = offlineQuality(quality);
   // One file, so no segment plan: the keyframe index doesn't matter.
   const file = { ...probed, hasKeyframeIndex: true };
@@ -459,7 +579,7 @@ export function planCopy(
 }
 
 /** Streaming ladder bitrates whose height cap matches each quality (1080p, 720p, 480p). */
-const LADDER_FOR_HEIGHT: Record<OfflineQuality, number> = { high: 8_000_000, standard: 4_000_000, saver: 2_000_000 };
+const LADDER_FOR_HEIGHT: Record<OfflineStepId, number> = { high: 8_000_000, standard: 4_000_000, saver: 2_000_000 };
 
 function even(n: number): number {
   const r = Math.round(n);

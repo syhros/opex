@@ -1,4 +1,4 @@
-import type { PartyState, ScanStatus } from './api';
+import type { ScanStatus } from './api';
 import type { DownloadInfo } from './downloads';
 
 /** Server-Sent Events on GET /api/events (event name = `type`). */
@@ -24,8 +24,6 @@ export type ServerEvent =
   | { type: 'download'; download: DownloadInfo }
   | { type: 'download-removed'; id: number }
   | { type: 'update'; state: 'downloading' | 'ready' | 'installing' | 'error'; version: string }
-  /** Watch together: the room changed (null: it closed). */
-  | { type: 'party'; code: string; state: PartyState | null }
   | { type: 'hello'; serverTime: string };
 
 export type ServerEventType = ServerEvent['type'];

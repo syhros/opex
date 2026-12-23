@@ -3,14 +3,15 @@
  * "Download season". Each opens one dialog: pick a quality, or see how the download is doing.
  */
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowDownToLine, Check, CircleCheck, Pause, Play, RotateCw, Trash2 } from 'lucide-react';
-import { OFFLINE_QUALITIES, offlineSizeEstimate, type ItemSummary, type OfflineQuality } from '@opex/shared';
+import { OFFLINE_QUALITIES, ORIGINAL_FALLBACK, offlineQuality, offlineQualityLabel, offlineSizeEstimate, type ItemSummary, type OfflinePlan, type OfflineQuality } from '@opex/shared';
 import { cn } from '@/lib/cn';
 import { formatBytes, plural } from '@/lib/format';
 import { runningFromHomeScreen } from '@/lib/install';
-import { isIOSUserAgent } from '@/lib/capabilities';
-import { errorMessage } from '@/lib/api';
+import { getOfflineDevice, isIOSUserAgent } from '@/lib/capabilities';
+import { api, asArray, errorMessage } from '@/lib/api';
 import {
   offlineSupported,
   pauseOffline,
@@ -44,12 +45,37 @@ export function entryStatus(e: OfflineEntry): string {
     case 'preparing':
       return e.prepared > 0 ? `Getting it ready · ${pct}` : 'Waiting for the server';
     case 'downloading':
+      if (e.received === 0) return `Waiting to download${e.size ? ` · ${formatBytes(e.size)}` : ''}`;
       return `Downloading · ${pct}${e.size ? ` of ${formatBytes(e.size)}` : ''}`;
     case 'paused':
       return `Paused · ${pct}`;
     case 'failed':
       return e.error ?? 'Download failed';
   }
+}
+
+/**
+ * How "Original video" is offered for these titles, or null when this device could keep none of
+ * them. A title that's too big (or whose picture needs work on any device) is still offered, and
+ * says it will be converted.
+ */
+export function originalChoice(plans: OfflinePlan[]): { note: string; warn: boolean } | null {
+  const kept = plans.filter((p) => p.original.kept);
+  const converted = plans.filter((p) => !p.original.kept);
+  if (converted.length > 0 && kept.length === 0 && converted.every((p) => p.original.why === 'device')) return null;
+  if (plans.length === 0) return null;
+  const fallback = offlineQuality(ORIGINAL_FALLBACK).note;
+  if (plans.length === 1) {
+    const o = plans[0]!.original;
+    if (o.kept) return { note: o.convertsAudio ? 'The picture as it is, the sound converted. Ready soonest.' : 'As it is, nothing converted. Ready soonest.', warn: false };
+    const why = o.why === 'size' ? `Too big to keep as it is${o.bitrate ? ` (${Math.round(o.bitrate / 1e6)} Mbps)` : ''}` : 'This picture can’t be kept as it is';
+    return { note: `${why}: it will be converted to ${fallback}, like ${offlineQualityLabel(ORIGINAL_FALLBACK)}.`, warn: true };
+  }
+  if (converted.length === 0) return { note: 'The picture as it is. Ready soonest.', warn: false };
+  const reasons = new Set(converted.map((p) => p.original.why));
+  const why = reasons.size > 1 ? '' : reasons.has('size') ? ' (too big to keep)' : reasons.has('device') ? ' (this device can’t play them as they are)' : '';
+  if (kept.length === 0) return { note: `All ${converted.length} will be converted to ${fallback}${why}.`, warn: true };
+  return { note: `${kept.length} of ${plans.length} as they are. ${converted.length} will be converted to ${fallback}${why}.`, warn: true };
 }
 
 // Not friends' titles: their server makes the copies, and it refuses linked servers this.
@@ -189,6 +215,24 @@ function OfflineDialog({
   const [quality, setQuality] = useState<OfflineQuality>(preferredQuality);
   const [busy, setBusy] = useState(false);
   const durationS = items.reduce((t, i) => t + (i.runtimeMin ?? 0) * 60, 0);
+  // What each choice would make, from the files themselves.
+  const ids = items.map((i) => i.id);
+  const plan = useQuery({
+    queryKey: ['offline-plan', ids],
+    queryFn: async () => asArray<OfflinePlan>(await api.post<unknown>('/api/offline/plan', { itemIds: ids, device: getOfflineDevice() })),
+    enabled: open && !entry && ids.length > 0,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const plans = plan.data ?? [];
+  const original = originalChoice(plans);
+  // Kept from last time, but not on offer for this title.
+  const chosen: OfflineQuality = quality === 'original' && plan.isFetched && !original ? ORIGINAL_FALLBACK : quality;
+  const sizeOf = (q: OfflineQuality) => (plans.length > 0 ? plans.reduce((t, p) => t + p.sizes[q], 0) : q === 'original' ? 0 : offlineSizeEstimate(durationS, q));
+  const choices: { id: OfflineQuality; label: string; note: string; warn?: boolean }[] = [
+    ...(original ? [{ id: 'original' as const, label: offlineQualityLabel('original'), ...original }] : []),
+    ...OFFLINE_QUALITIES,
+  ];
   const iosBrowser = typeof navigator !== 'undefined' && isIOSUserAgent(navigator.userAgent, navigator.maxTouchPoints ?? 0) && !runningFromHomeScreen();
 
   if (entry) {
@@ -254,7 +298,7 @@ function OfflineDialog({
   const start = async () => {
     setBusy(true);
     try {
-      await saveOffline(items, quality);
+      await saveOffline(items, chosen);
       onOpenChange(false);
       toast({ title: 'Downloading', description: groupLabel ?? items[0]?.title ?? '' });
     } catch (err) {
@@ -272,7 +316,7 @@ function OfflineDialog({
       description={
         groupLabel
           ? `${plural(items.length, 'episode')} to watch without a connection.`
-          : 'Watch it without a connection. The server makes a copy for phones first, which takes a while for big files.'
+          : 'Watch it without a connection. Converting it to High, Standard or Data saver takes a while for big files.'
       }
       testId="offline-dialog"
       footer={
@@ -282,26 +326,27 @@ function OfflineDialog({
       }
     >
       <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-2">
-        {OFFLINE_QUALITIES.map((q) => (
+        {choices.map((q) => (
           <button
             key={q.id}
             type="button"
             role="radio"
-            aria-checked={quality === q.id}
+            aria-checked={chosen === q.id}
+            data-testid={`offline-quality-${q.id}`}
             onClick={() => setQuality(q.id)}
             className={cn(
               'flex items-center gap-3 rounded-md border px-4 py-3 text-left transition-colors',
-              quality === q.id ? 'border-accent bg-accent-soft' : 'border-line-2 hover:bg-bg-2',
+              chosen === q.id ? 'border-accent bg-accent-soft' : 'border-line-2 hover:bg-bg-2',
             )}
           >
-            <span className={cn('grid size-5 shrink-0 place-items-center rounded-full border-2', quality === q.id ? 'border-accent' : 'border-line-2')}>
-              {quality === q.id ? <span className="size-2.5 rounded-full bg-accent" /> : null}
+            <span className={cn('grid size-5 shrink-0 place-items-center rounded-full border-2', chosen === q.id ? 'border-accent' : 'border-line-2')}>
+              {chosen === q.id ? <span className="size-2.5 rounded-full bg-accent" /> : null}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold">{q.label}</span>
-              <span className="block text-xs text-fg-2">{q.note}</span>
+              <span className={cn('block text-xs', q.warn ? 'text-fg-1' : 'text-fg-2')}>{q.note}</span>
             </span>
-            {durationS > 0 ? <span className="tabular text-xs text-fg-2">about {formatBytes(offlineSizeEstimate(durationS, q.id))}</span> : null}
+            {sizeOf(q.id) > 0 ? <span className="tabular shrink-0 text-xs text-fg-2">about {formatBytes(sizeOf(q.id))}</span> : null}
           </button>
         ))}
       </div>

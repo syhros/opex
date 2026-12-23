@@ -1,8 +1,7 @@
 /**
  * Who can open an address: anyone ('public'), devices on your Tailscale network ('tailnet'), or
  * only this computer and the network it's on ('local': localhost, 192.168.x.x, a bare machine
- * name). Links you hand to other people (Watch together rooms) are only built from addresses
- * that reach past 'local'.
+ * name).
  */
 export type Reach = 'public' | 'tailnet' | 'local';
 
@@ -43,21 +42,3 @@ export function addressReach(address: string): Reach | null {
   return 'public';
 }
 
-/**
- * The address to put in links for other people: your own address when it's set and reaches past
- * this network, else the Tailscale one (Remote access). Null when there's neither.
- */
-export function shareableBase(opts: { publicUrl?: string | null; tailnetUrl?: string | null }): { base: string; reach: 'public' | 'tailnet' } | null {
-  for (const candidate of [opts.publicUrl, opts.tailnetUrl]) {
-    if (!candidate) continue;
-    const reach = addressReach(candidate);
-    if (reach === 'public' || reach === 'tailnet') return { base: candidate.trim().replace(/\/+$/, ''), reach };
-  }
-  return null;
-}
-
-/** A Watch together room's link, or nulls when nobody off this network could open it. */
-export function partyInviteUrl(code: string, opts: { publicUrl?: string | null; tailnetUrl?: string | null }): { url: string | null; reach: 'public' | 'tailnet' | null } {
-  const b = shareableBase(opts);
-  return b ? { url: `${b.base}/party/${encodeURIComponent(code)}`, reach: b.reach } : { url: null, reach: null };
-}

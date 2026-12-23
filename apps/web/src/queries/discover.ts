@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AnimeDiscoverResponse, DiscoverList, DiscoverResult, TmdbTitle, WantedEntry, WantedInput } from '@opex/shared';
 import { api, asArray } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
+import { usePrefs } from '@/queries/auth';
 
 /** TMDB search (films + shows), with library and watchlist status. */
 export function useDiscover(q: string, enabled: boolean) {
@@ -67,9 +68,11 @@ export function useTmdbTitle(kind: 'movie' | 'show', tmdbId: number) {
 
 /** A TMDB list to browse (trending this week, popular, top rated), with library and watchlist status. */
 export function useDiscoverList(list: DiscoverList, kind: 'movie' | 'show', enabled = true) {
+  // Joined libraries: the server also says which friends have the titles you don't.
+  const joined = usePrefs().joinedLibraries;
   return useQuery({
-    queryKey: qk.discoverList(list, kind),
-    queryFn: async () => asArray<DiscoverResult>(await api.get<unknown>(`/api/discover/lists/${list}`, { query: { kind } })),
+    queryKey: qk.discoverList(list, kind, joined),
+    queryFn: async () => asArray<DiscoverResult>(await api.get<unknown>(`/api/discover/lists/${list}`, { query: joined ? { kind, joined: '1' } : { kind } })),
     enabled,
     staleTime: 30 * 60_000,
     retry: false,

@@ -8,8 +8,9 @@
  * localStorage; progress made offline is sent to the server once it can be reached.
  */
 import { useSyncExternalStore } from 'react';
-import type { ItemSummary, OfflineJob, OfflineQuality } from '@opex/shared';
-import { api, isApiError } from './api';
+import { offlineQualitySchema, type ItemSummary, type OfflineDevice, type OfflineJob, type OfflineQuality } from '@opex/shared';
+import { api, asArray, isApiError } from './api';
+import { getOfflineDevice } from './capabilities';
 import { getDeviceId } from './device';
 import { imageUrl } from './images';
 import { formatBytes } from './format';
@@ -31,6 +32,10 @@ export interface OfflineEntry {
   key: string;
   itemId: number;
   quality: OfflineQuality;
+  /** What the server made of it ("Original video" can fall back to a converted copy). */
+  madeAs?: OfflineQuality;
+  /** For "Original video": what this device said it plays, so asking again gets the same copy. */
+  device?: OfflineDevice;
   /** What the list, the player and Media Session show (a snapshot from when it was saved). */
   item: ItemSummary;
   state: 'preparing' | 'downloading' | 'paused' | 'done' | 'failed';
@@ -102,7 +107,7 @@ export function hasPlayableDownloads(): boolean {
 
 /** A download is running: a page reload would interrupt it. */
 export function offlineBusy(): boolean {
-  return running && entries.some((e) => e.state === 'preparing' || e.state === 'downloading');
+  return (fetching || watching) && entries.some((e) => e.state === 'preparing' || e.state === 'downloading');
 }
 
 /** This browser can keep and play downloads (not the desktop app, which has the server). */
@@ -111,8 +116,8 @@ export function offlineSupported(): boolean {
 }
 
 export function preferredQuality(): OfflineQuality {
-  const q = typeof localStorage !== 'undefined' ? localStorage.getItem(QUALITY_KEY) : null;
-  return q === 'high' || q === 'saver' || q === 'standard' ? q : 'standard';
+  const q = offlineQualitySchema.safeParse(typeof localStorage !== 'undefined' ? localStorage.getItem(QUALITY_KEY) : null);
+  return q.success ? q.data : 'standard';
 }
 
 export const mediaPath = (key: string) => `/offline-media/${key}`;
@@ -130,15 +135,19 @@ export async function saveOffline(list: ItemSummary[], quality: OfflineQuality):
   }
   // Ask the browser not to clear these when space runs low (iOS grants it to Home Screen apps).
   void navigator.storage?.persist?.().catch(() => false);
+  const device = quality === 'original' ? getOfflineDevice() : undefined;
   for (const item of list) {
     if (entries.some((e) => e.itemId === item.id)) continue;
-    const job = await api.post<OfflineJob>('/api/offline', { itemId: item.id, quality });
+    const job = await api.post<OfflineJob>('/api/offline', { itemId: item.id, quality, device });
     const entry: OfflineEntry = {
       key: job.key,
       itemId: item.id,
       quality,
+      madeAs: job.madeAs,
+      device,
       item,
-      state: job.state === 'ready' ? 'downloading' : 'preparing',
+      // Even a copy that's ready goes through 'preparing' once, which brings its subtitles.
+      state: 'preparing',
       prepared: job.progress,
       size: job.size,
       received: 0,
@@ -151,8 +160,8 @@ export async function saveOffline(list: ItemSummary[], quality: OfflineQuality):
       error: null,
     };
     commit([...entries.filter((e) => e.key !== job.key), entry]);
+    kick();
   }
-  kick();
 }
 
 export function pauseOffline(key: string): void {
@@ -242,11 +251,16 @@ export async function flushProgress(): Promise<void> {
   }
 }
 
-// ── the download loop (one title at a time) ──────────────────────────────
-let running = false;
+// ── two loops: one watches the copies being made, one fetches finished ones ──
+/** One title is fetched at a time; how the rest are getting on is asked meanwhile. */
+let fetching = false;
+let watching = false;
 let controller: AbortController | null = null;
 let currentKey: string | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+const WATCH_EVERY_MS = 2_000;
+/** Copies asked about at once (the list's address has a length limit). */
+const WATCH_AT_ONCE = 100;
 
 function abortCurrent(key: string): void {
   if (currentKey === key) controller?.abort();
@@ -254,28 +268,46 @@ function abortCurrent(key: string): void {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Start the loop if anything is waiting (safe to call any time). */
+/** Start whatever is waiting (safe to call any time). */
 export function kick(): void {
-  if (running || !offlineSupported()) return;
+  if (!offlineSupported()) return;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
-  running = true;
-  void loop().finally(() => {
-    running = false;
-    listeners.forEach((l) => l());
-  });
+  if (!watching && entries.some((e) => e.state === 'preparing')) {
+    watching = true;
+    void watchLoop().finally(() => {
+      watching = false;
+      listeners.forEach((l) => l());
+    });
+  }
+  if (!fetching && entries.some((e) => e.state === 'downloading')) {
+    fetching = true;
+    void fetchLoop().finally(() => {
+      fetching = false;
+      listeners.forEach((l) => l());
+    });
+  }
 }
 
-async function loop(): Promise<void> {
+/** Lost the connection, or iOS paused the app: try again shortly. */
+function retrySoon(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(kick, 5_000);
+}
+
+/** The server said no, and asking again won't change that. */
+const isFatal = (err: unknown) => isApiError(err) && err.status >= 400 && err.status < 500 && err.status !== 404 && err.status !== 409;
+
+async function fetchLoop(): Promise<void> {
   for (;;) {
-    const next = entries.find((e) => e.state === 'preparing' || e.state === 'downloading');
+    const next = entries.find((e) => e.state === 'downloading');
     if (!next) return;
     if (navigator.onLine === false) return; // the 'online' event starts it again
     currentKey = next.key;
     controller = new AbortController();
     try {
-      if (next.state === 'preparing') await prepare(next, controller.signal);
-      else await download(next, controller.signal);
+      await download(next, controller.signal);
+      kick(); // the server's copy may have expired: it's being made again
     } catch (err) {
       if (controller.signal.aborted) continue; // paused or removed
       // The phone is full: trying again every few seconds would fetch the same piece for ever.
@@ -283,14 +315,11 @@ async function loop(): Promise<void> {
         patch(next.key, { state: 'failed', error: notEnoughSpace(null) });
         continue;
       }
-      const fatal = isApiError(err) && err.status >= 400 && err.status < 500 && err.status !== 404 && err.status !== 409;
-      if (fatal) {
+      if (isFatal(err)) {
         patch(next.key, { state: 'failed', error: err instanceof Error ? err.message : 'Download failed' });
         continue;
       }
-      // Lost the connection, or iOS paused the app: try again shortly.
-      retryTimer = setTimeout(kick, 5_000);
-      return;
+      return retrySoon();
     } finally {
       currentKey = null;
       controller = null;
@@ -298,38 +327,62 @@ async function loop(): Promise<void> {
   }
 }
 
-async function prepare(e: OfflineEntry, signal: AbortSignal): Promise<void> {
+async function watchLoop(): Promise<void> {
   for (;;) {
-    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-    let job: OfflineJob;
+    const waiting = entries.filter((e) => e.state === 'preparing').slice(0, WATCH_AT_ONCE);
+    if (waiting.length === 0) return;
+    if (navigator.onLine === false) return;
     try {
-      job = await api.get<OfflineJob>(`/api/offline/${e.key}`, { signal });
+      const jobs = asArray<OfflineJob>(await api.get<unknown>('/api/offline', { query: { keys: waiting.map((e) => e.key).join(',') } }));
+      for (const e of waiting) await follow(e, jobs.find((j) => j.key === e.key) ?? null);
+    } catch {
+      return retrySoon();
+    }
+    kick(); // one may be ready to fetch
+    await sleep(WATCH_EVERY_MS);
+  }
+}
+
+/** Bring one waiting title up to date with its copy on the server (null: the server has forgotten it). */
+async function follow(e: OfflineEntry, known: OfflineJob | null): Promise<void> {
+  // Paused or removed while the answer was on its way.
+  const waiting = (key: string) => offlineEntry(key)?.state === 'preparing';
+  if (!waiting(e.key)) return;
+  let job = known;
+  if (!job) {
+    // The server restarted: ask again (it finds the finished file if it's kept).
+    try {
+      job = await api.post<OfflineJob>('/api/offline', { itemId: e.itemId, quality: e.quality, device: e.device });
     } catch (err) {
-      // The server restarted and forgot it: ask again (it finds the finished file if it's kept).
-      if (!isApiError(err) || err.status !== 404) throw err;
-      job = await api.post<OfflineJob>('/api/offline', { itemId: e.itemId, quality: e.quality }, { signal });
-      if (job.key !== e.key) {
-        await clearPieces(e.key);
-        commit(entries.map((x) => (x.key === e.key ? { ...x, key: job.key, received: 0 } : x)));
-        e = offlineEntry(job.key)!;
-      }
-    }
-    if (job.state === 'failed') {
-      patch(e.key, { state: 'failed', error: job.error ?? 'The server couldn’t make this copy' });
+      if (!isApiError(err) || err.status >= 500) throw err;
+      if (isFatal(err) || err.status === 404) patch(e.key, { state: 'failed', error: err.message });
       return;
     }
-    if (job.state === 'ready') {
-      patch(e.key, {
-        state: 'downloading',
-        prepared: 1,
-        size: job.size,
-        durationS: job.durationS,
-        subtitles: job.subtitles.map((s) => ({ streamId: s.streamId, label: s.label, language: s.language, forced: s.forced })),
-      });
+    if (!offlineEntry(e.key)) {
+      void api.del(`/api/offline/${job.key}`).catch(() => undefined); // removed meanwhile
       return;
     }
-    patch(e.key, { prepared: job.progress });
-    await sleep(2_000);
+    if (job.key !== e.key) {
+      // Made another way now, so not a byte of the old copy fits.
+      const key = job.key;
+      await clearPieces(e.key);
+      commit(entries.map((x) => (x.key === e.key ? { ...x, key, received: 0 } : x)));
+    }
+    if (!waiting(job.key)) return;
+  }
+  if (job.state === 'failed') {
+    patch(job.key, { state: 'failed', error: job.error ?? 'The server couldn’t make this copy' });
+  } else if (job.state === 'ready') {
+    patch(job.key, {
+      state: 'downloading',
+      prepared: 1,
+      size: job.size,
+      madeAs: job.madeAs,
+      durationS: job.durationS,
+      subtitles: job.subtitles.map((s) => ({ streamId: s.streamId, label: s.label, language: s.language, forced: s.forced })),
+    });
+  } else {
+    patch(job.key, { prepared: job.progress });
   }
 }
 

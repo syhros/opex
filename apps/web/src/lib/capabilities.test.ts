@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CODEC_PROBES, detectCapabilities, isIOSUserAgent, type ProbeEnv } from './capabilities';
+import { CODEC_PROBES, detectCapabilities, detectOfflineDevice, isIOSUserAgent, type ProbeEnv } from './capabilities';
 
 const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -20,6 +20,24 @@ function env(opts: { native?: string[]; mse?: string[] | null; hdr?: boolean; ua
 }
 
 const P = CODEC_PROBES;
+
+describe('what a device plays from a saved file', () => {
+  it('asks about HEVC, 10-bit and HDR one at a time', () => {
+    const ipad = { ua: IPAD_DESKTOP_UA, touch: 5 };
+    const base = [P.h264, P.aac, P.ac3, P.eac3, P.alac];
+    expect(detectOfflineDevice(env({ ...ipad, native: [...base, P.hevc, P.hevcMain10], hdr: true }))).toEqual({
+      hevc: true, hevcTenBit: true, av1: false, hdr: true, fourK: true, audio: ['aac', 'ac3', 'eac3', 'alac'],
+    });
+    expect(detectOfflineDevice(env({ ...ipad, native: [...base, P.hevc, P.hevcMain10] }))).toMatchObject({ hevcTenBit: true, hdr: false });
+    expect(detectOfflineDevice(env({ ...ipad, native: [...base, P.hevc], hdr: true }))).toMatchObject({ hevc: true, hevcTenBit: false, hdr: false });
+    expect(detectOfflineDevice(env({ native: [P.h264, P.aac, P.hevcMain10], hdr: true }))).toMatchObject({ hevc: false, hevcTenBit: false, hdr: false });
+  });
+
+  it('doesn’t take what MediaSource decodes for what plays from a file', () => {
+    const d = detectOfflineDevice(env({ native: [P.h264], mse: [P.hevc, P.hevcMain10, P.av1Main10, P.eac3] }));
+    expect(d).toEqual({ hevc: false, hevcTenBit: false, av1: false, hdr: false, fourK: false, audio: ['aac'] });
+  });
+});
 
 describe('detectCapabilities', () => {
   it('builds a Chrome-like profile from MSE probes (hls.js path)', () => {

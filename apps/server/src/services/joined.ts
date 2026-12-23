@@ -10,7 +10,7 @@
  * the list for now.
  */
 import { eq } from 'drizzle-orm';
-import type { HomeResponse, HomeRow, HomeRowKind, ItemSummary, LibraryItemsQuery, LibraryItemsResponse, SearchResponse, TitleSource } from '@opex/shared';
+import { libraryItemsQuerySchema, type HomeResponse, type HomeRow, type HomeRowKind, type ItemSummary, type LibraryItemsQuery, type LibraryItemsResponse, type SearchResponse, type TitleSource } from '@opex/shared';
 import type { AuthUser } from '../auth/auth';
 import { HttpError } from '../auth/auth';
 import type { Ctx } from '../context';
@@ -29,6 +29,8 @@ const RES_RANK: Record<string, number> = { '4K': 4, '2160p': 4, '1080p': 3, '720
 
 type Fetcher = typeof fetch;
 const cache = new Map<string, { at: number; items: ItemSummary[]; genres: string[]; decades: number[] }>();
+/** Fetches under way, so rows asking at once share one. */
+const inflight = new Map<string, Promise<{ at: number; items: ItemSummary[]; genres: string[]; decades: number[] }>>();
 
 function filterQuery(q: LibraryItemsQuery): URLSearchParams {
   const qs = new URLSearchParams();
@@ -45,6 +47,19 @@ async function remoteLibrary(ctx: Ctx, user: AuthUser, remote: RemoteServer, lib
   const key = `${user.id}:${remote.id}:${libId}:${filters}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit;
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const run = fetchRemoteLibrary(user, remote, libId, filters, fetchImpl)
+    .then((out) => {
+      cache.set(key, out);
+      return out;
+    })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, run);
+  return run;
+}
+
+async function fetchRemoteLibrary(user: AuthUser, remote: RemoteServer, libId: number, filters: URLSearchParams, fetchImpl: Fetcher) {
   const items: ItemSummary[] = [];
   let genres: string[] = [];
   let decades: number[] = [];
@@ -65,9 +80,7 @@ async function remoteLibrary(ctx: Ctx, user: AuthUser, remote: RemoteServer, lib
     decades = page.decades ?? decades;
     cursor = page.nextCursor;
   } while (cursor && items.length < 20_000);
-  const out = { at: Date.now(), items, genres, decades };
-  cache.set(key, out);
-  return out;
+  return { at: Date.now(), items, genres, decades };
 }
 
 const rank = (i: Pick<ItemSummary, 'resolution'>) => RES_RANK[i.resolution ?? ''] ?? 0;
@@ -190,6 +203,37 @@ export async function listJoinedItems(ctx: Ctx, user: AuthUser, libraryId: numbe
     decades: [...new Set([...local.decades, ...ok.flatMap((f) => f.decades)])].sort((a, b) => a - b),
     letters,
   };
+}
+
+/**
+ * Which friends have each of these titles (keyed by TMDB id): the mark on a Trending card.
+ * Uses each friend's whole Films or TV list, as the joined library does (cached for a minute).
+ */
+export async function friendsWith(ctx: Ctx, user: AuthUser, kind: 'movie' | 'show', titles: TitleLike[], fetchImpl: Fetcher = fetch): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  const libType = kind === 'movie' ? 'movies' : 'shows';
+  const remotes = remotesFor(ctx, user.id).filter((r) => !friendResting(r.id) && r.libraries.some((l) => l.type === libType));
+  if (!remotes.length || !titles.length) return out;
+  const q = libraryItemsQuerySchema.parse({});
+  await Promise.all(
+    remotes.map(async (r) => {
+      try {
+        const lists = await Promise.all(r.libraries.filter((l) => l.type === libType).map((l) => remoteLibrary(ctx, user, r, l.id, q, fetchImpl)));
+        noteRemoteResult(ctx, r.id, null);
+        const theirs = new TitleIndex<TitleLike>(lists.flatMap((l) => l.items));
+        for (const t of titles) {
+          if (!t.tmdbId || !theirs.find(t)) continue;
+          const names = out.get(t.tmdbId) ?? [];
+          if (!names.includes(r.name)) names.push(r.name);
+          out.set(t.tmdbId, names);
+        }
+      } catch (err) {
+        ctx.log.warn({ server: r.name, err: (err as Error).message }, 'friend left out of a list’s copies');
+        noteFriendFailure(ctx, r.id, err);
+      }
+    }),
+  );
+  return out;
 }
 
 // ── Joined Home ──────────────────────────────────────────────────────────

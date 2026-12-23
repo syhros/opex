@@ -14,7 +14,7 @@ with anyone, and nothing leaves your network unless you choose to share it.
 - **Playback**: a decision engine picks **direct play**, **direct stream** (video copied into HLS) or **transcode** (NVIDIA NVENC/NVDEC with HDR→SDR tone mapping, or the CPU). Seek anywhere; "Stats for nerds" explains every decision.
 - **Subtitles**: text subtitles work everywhere, including iPhone fullscreen; PGS/VobSub are burnt in; ASS/SSA can render fully styled. Missing subtitles can come from **OpenSubtitles** (free key).
 - **Skip intro and credits**, Up Next, trickplay thumbnails, picture modes, keyboard shortcuts and lock-screen controls.
-- **Watch offline**: download a film, an episode or a season to your phone (or any browser) in 1080p, 720p or 480p, and watch it with no connection. Where you stop syncs back when you're online.
+- **Watch offline**: download a film, an episode or a season to your phone (or any browser) in 1080p, 720p or 480p, or as the original video when your device plays it (much quicker, since the picture isn’t converted), and watch it with no connection. Where you stop syncs back when you're online.
 - **Watch state** that follows you across devices, Continue Watching, a watchlist (including titles you don't own yet) and playlists of films and episodes.
 - **Optional download client**: off until you connect your own search provider (Prowlarr or Jackett) and torrent client in Settings. opex ships with no sources of its own.
 - **Several users** with their own libraries and history, and **sharing with friends'** opex servers.
@@ -146,7 +146,6 @@ your sign-in page on the public internet. (Friend sharing uses its own, separate
 - **Intros & credits** (**Settings → Intros & credits**): which episodes of each series have their intro and end credits found. Preview any episode in a small player, nudge or set the intro by hand (or mark it as having none), then **Find this in the other episodes** to look for the same sound and picture across the season or series. Intros are found by matching sound and picture between episodes, so a silent title card counts too. **Skip intros** in Settings → Playback can skip them automatically when you play on from the episode before.
 - **Subtitles out of time**: opex checks subtitle files against the speech in the background, and Needs attention lists the ones that are off, with the fix ready to apply.
 - **Up next** after a film offers the next one in its collection when you have it.
-- **Watch together**: start a room from the player and share the link; everyone's player plays, pauses and skips together. See [docs/watch-together.md](docs/watch-together.md).
 - **Playlists**: mix films and single episodes, and split a season into its episodes to interleave series in your own watch order.
 - **Import watch history** (**Settings → Library & storage → Import watch history**, or the setup step): bring over what you've watched and where you left off from Plex (sign in, pick a server by name), Jellyfin or Emby (address, user name and password), Kodi (its web server's address), or a JSON/CSV file. You see what will be imported before anything changes, and nothing is ever marked unwatched. Titles not in your library yet are kept and matched as scans find them.
   The JSON shape is the one `POST /api/admin/import/history` takes, so a Plex database can still be exported by hand:

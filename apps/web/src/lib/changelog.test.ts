@@ -18,7 +18,7 @@ Intro.
 ## [1.0.4]
 
 ### Fixed
-- Watch together links.
+- Subtitle timing on friends' servers.
 
 ## [1.0.3]
 
@@ -29,7 +29,7 @@ describe('changelog', () => {
   it('reads released versions, newest first, without Unreleased', () => {
     const e = parseChangelog(MD);
     expect(e.map((x) => x.version)).toEqual(['1.0.5', '1.0.4', '1.0.3']);
-    expect(e[1]!.body).toBe('### Fixed\n- Watch together links.');
+    expect(e[1]!.body).toBe('### Fixed\n- Subtitle timing on friends\' servers.');
   });
 
   it('picks what changed since the version you last saw', () => {

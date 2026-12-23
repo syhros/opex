@@ -189,12 +189,6 @@ const searchSearch = (s: Record<string, unknown>): { q?: string; type?: SearchTy
   type: oneOf(s.type, ['all', 'films', 'tv', 'episodes', 'people'] as const),
 });
 const searchPage = lazyRouteComponent(() => import('@/routes/SearchPage'), 'SearchPage');
-// Watch together links: find the room, then open the player in it.
-const partyRoute = createRoute({
-  getParentRoute: () => shellRoute,
-  path: '/party/$code',
-  component: lazyRouteComponent(() => import('@/routes/PartyJoinPage'), 'PartyJoinPage'),
-});
 const searchRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/search',
@@ -254,8 +248,6 @@ export interface WatchSearch {
   index?: number;
   t?: number;
   shuffle?: number;
-  /** Watch together: join this room. */
-  party?: string;
 }
 const watchSearch = (s: Record<string, unknown>): WatchSearch => ({
   playlist: num(s.playlist),
@@ -263,7 +255,6 @@ const watchSearch = (s: Record<string, unknown>): WatchSearch => ({
   // A start before 0 (a hand-edited or stale link) plays from the beginning, not an error.
   t: ((t) => (t === undefined ? undefined : Math.max(0, t)))(num(s.t)),
   shuffle: num(s.shuffle),
-  party: str(s.party),
 });
 const playerPage = lazyRouteComponent(() => import('@/routes/player/PlayerPage'), 'PlayerPage');
 // This server's player is drawn by PlayerHost in the signed-in layout (so it can shrink into
@@ -322,7 +313,6 @@ const routeTree = rootRoute.addChildren([
       titleRoute,
       personRoute,
       searchRoute,
-      partyRoute,
       listsRoute,
       playlistRoute,
       settingsRoute,

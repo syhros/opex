@@ -3,7 +3,7 @@
  * subscriber registry, and `applyServerEvent`, the pure-ish cache reducer (unit-tested).
  */
 import type { QueryClient } from '@tanstack/react-query';
-import type { DashboardResponse, DownloadInfo, Library, PartyState, ScanStatus, ServerEvent, ServerEventType } from '@opex/shared';
+import type { DashboardResponse, DownloadInfo, Library, ScanStatus, ServerEvent, ServerEventType } from '@opex/shared';
 import { itemInQueries, patchItemsInCache, progressPatch, watchedPatch, withState } from './cachePatch';
 import { qk } from './queryKeys';
 
@@ -21,7 +21,6 @@ export const EVENT_TYPES: ServerEventType[] = [
   'download',
   'download-removed',
   'update',
-  'party',
   'hello',
 ];
 
@@ -127,13 +126,6 @@ export function applyServerEvent(qc: QueryClient, event: ServerEvent, ownDeviceI
     case 'update':
       void qc.invalidateQueries({ queryKey: ['admin', 'update'] });
       return;
-    case 'party': {
-      // Only a room this page is in (the player's useParty keeps it).
-      const key = ['party', event.code];
-      if (!qc.getQueryState(key)) return;
-      qc.setQueryData<PartyState | null>(key, (prev) => (event.state === null ? null : !prev || event.state.rev >= prev.rev ? event.state : { ...prev, members: event.state.members }));
-      return;
-    }
     case 'hello':
       return;
   }
