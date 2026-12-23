@@ -2,7 +2,10 @@
 
 All notable changes to opex are listed here. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.0.19]
+
+Downloads can keep the original video, so they are ready much sooner. Watch together is removed for
+now, and Trending shows which friend has a title.
 
 ### Added
 - "Original video" when downloading to a device: the picture is kept as it is instead of being
@@ -11,6 +14,8 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
   device says it plays that picture (HEVC, 10-bit and HDR are checked separately). A title over
   16 Mbps, such as a 4K disc remux, is still converted to 1080p, and the picker says so first.
 - The download picker shows sizes worked out from the files themselves.
+- With joined libraries, a Trending, Popular or Top rated card on Home for a title only a friend
+  has says which friend's server it's on, as its info page does.
 
 ### Changed
 - A copy that only needs repackaging no longer waits behind one being converted.
@@ -18,14 +23,6 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 ### Fixed
 - Downloads waiting for the server keep their percentages up to date while another one downloads.
 - A download whose copy was already made on the server could be saved without its subtitles.
-
-## [1.0.19]
-
-Watch together is removed for now, and Trending shows which friend has a title.
-
-### Added
-- With joined libraries, a Trending, Popular or Top rated card on Home for a title only a friend
-  has says which friend's server it's on, as its info page does.
 
 ### Removed
 - Watch together, for now. Its links only opened for people on your Tailscale network, and it is
