@@ -19,7 +19,7 @@ import {
   useOfflineEntries,
   type OfflineEntry,
 } from '@/lib/offline';
-import { OFFLINE_QUALITIES } from '@opex/shared';
+import { offlineQualityLabel } from '@opex/shared';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Sheet';
 import { EmptyState } from '@/components/ui/States';
@@ -134,7 +134,6 @@ function OfflineRow({ entry: e, onRemove }: { entry: OfflineEntry; onRemove: () 
   const navigate = useNavigate();
   const done = e.state === 'done';
   const isEp = e.item.kind === 'episode';
-  const quality = OFFLINE_QUALITIES.find((q) => q.id === e.quality);
   const play = () => void navigate({ to: '/offline/watch/$key', params: { key: e.key } });
   const watchedPart = done && e.durationS > 0 && e.positionS > 0 ? e.positionS / e.durationS : 0;
   return (
@@ -165,7 +164,7 @@ function OfflineRow({ entry: e, onRemove }: { entry: OfflineEntry; onRemove: () 
         <p className="truncate text-sm font-semibold">{e.item.title}</p>
         <p className={cn('mt-0.5 text-xs', e.state === 'failed' ? 'line-clamp-3 text-danger' : 'truncate text-fg-2')}>
           {done
-            ? [quality?.label, formatBytes(e.size), formatRuntime(e.item.runtimeMin)].filter(Boolean).join(' · ')
+            ? [offlineQualityLabel(e.madeAs ?? e.quality), formatBytes(e.size), formatRuntime(e.item.runtimeMin)].filter(Boolean).join(' · ')
             : entryStatus(e)}
         </p>
         {!done && e.state !== 'failed' ? <ProgressBar value={entryProgress(e)} label="Download progress" className="mt-2 h-1" /> : null}

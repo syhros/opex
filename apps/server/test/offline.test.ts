@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { OfflineJob, ProbedFile, ProbedStream } from '@opex/shared';
+import { ORIGINAL_MAX_BITRATE, type OfflineDevice, type OfflineJob, type OfflinePlan, type ProbedFile, type ProbedStream } from '@opex/shared';
 import { loadConfig } from '../src/config';
 import { hashPassword } from '../src/auth/auth';
 import { mediaFiles, mediaStreams, users } from '../src/db/schema';
 import { setTiming } from '../src/services/subtitleTiming';
 import { retimeVtt } from '../src/playback/subtitles';
-import { planCopy, shortCopy } from '../src/offline/service';
+import { copySize, planCopy, planOriginal, shortCopy } from '../src/offline/service';
 import { startFakeTmdb, type FakeTmdb } from './fake-tmdb';
 import { createTestEnv, type TestEnv } from './helpers';
 
@@ -91,12 +91,76 @@ describe('planCopy', () => {
   });
 });
 
+/** An iPad with an HDR screen, as its <video> element answers. */
+const IPAD: OfflineDevice = { hevc: true, hevcTenBit: true, av1: false, hdr: true, fourK: true, audio: ['aac', 'mp3', 'ac3', 'eac3', 'alac'] };
+
+describe('planOriginal', () => {
+  const hevc = (over: Partial<ProbedStream> = {}): Partial<ProbedStream> => ({ type: 'video', codec: 'hevc', width: 1920, height: 1080, profile: 'Main 10', bitDepth: 10, bitrate: 3_000_000, ...over });
+  const eac3: Partial<ProbedStream> = { type: 'audio', codec: 'eac3', channels: 6, bitrate: 640_000 };
+  const plan = (f: ProbedFile, device: Partial<OfflineDevice> = {}) => planOriginal(f, null, NO_HW, { ...IPAD, ...device });
+
+  it('copies HEVC (tagged hvc1) and the sound the device plays', () => {
+    const p = plan(file([hevc(), eac3], 'mkv', 3_700_000));
+    expect(p.why).toBeNull();
+    expect(p.decision.video).toMatchObject({ action: 'copy', codec: 'hevc', tagHvc1: true });
+    expect(p.decision.audio).toMatchObject({ action: 'copy', codec: 'eac3' });
+    expect(copySize(file([hevc(), eac3]), p.decision, 1)).toBe((3_640_000 / 8) * 600);
+  });
+
+  it('converts only the sound when the device can’t play it', () => {
+    for (const p of [plan(file([hevc(), eac3]), { audio: ['aac'] }), plan(file([hevc(), { type: 'audio', codec: 'truehd', channels: 8, bitrate: 4_000_000 }], 'mkv', 7_100_000))]) {
+      expect(p.why).toBeNull();
+      expect(p.decision.video?.action).toBe('copy');
+      expect(p.decision.audio).toMatchObject({ action: 'transcode', codec: 'aac', channels: 2 });
+    }
+  });
+
+  it('asks about HEVC, 10-bit and HDR separately', () => {
+    const eight = file([hevc({ profile: 'Main', bitDepth: 8 }), eac3]);
+    const ten = file([hevc(), eac3]);
+    const hdr = file([hevc({ hdr: 'hdr10' }), eac3]);
+    const why = (f: ProbedFile, d: Partial<OfflineDevice>) => plan(f, d).why;
+    expect([eight, ten, hdr].map((f) => why(f, {}))).toEqual([null, null, null]);
+    expect([eight, ten, hdr].map((f) => why(f, { hdr: false }))).toEqual([null, null, 'device']);
+    expect([eight, ten, hdr].map((f) => why(f, { hdr: false, hevcTenBit: false }))).toEqual([null, 'device', 'device']);
+    expect([eight, ten, hdr].map((f) => why(f, { hdr: false, hevcTenBit: false, hevc: false }))).toEqual(['device', 'device', 'device']);
+    expect(plan(ten, { hevc: false }).decision.video).toMatchObject({ action: 'transcode', codec: 'h264', height: 1080 });
+  });
+
+  it('converts what’s over the limit, judging the kept sound and not every track', () => {
+    const remux = plan(file([hevc({ width: 3840, height: 2160, hdr: 'hdr10', bitrate: 60_000_000 }), eac3], 'mkv', 70_000_000));
+    expect(remux).toMatchObject({ why: 'size', bitrate: 60_640_000 });
+    expect(remux.decision.video).toMatchObject({ action: 'transcode', codec: 'h264', height: 1080, toneMap: true });
+    // 13.6 Mbps of picture and kept sound, in a file that's 18 with its other tracks.
+    const tracks = file([hevc({ bitrate: 13_000_000 }), eac3, { type: 'audio', codec: 'truehd', channels: 8, bitrate: 4_400_000 }], 'mkv', 18_040_000);
+    expect(plan(tracks).why).toBeNull();
+    // No figure for the picture: the file's, less its sound.
+    expect(plan(file([hevc({ bitrate: null }), eac3], 'mkv', ORIGINAL_MAX_BITRATE + 500_000)).why).toBe('size');
+    expect(plan(file([hevc({ bitrate: null }), eac3], 'mkv', ORIGINAL_MAX_BITRATE - 500_000)).why).toBeNull();
+  });
+
+  it('says when no device could keep the picture', () => {
+    expect(plan(file([hevc({ hdr: 'dv', dvProfile: 5, dvBlCompat: 0 }), eac3])).why).toBe('format');
+    expect(plan(file([{ type: 'video', codec: 'h264', width: 1920, height: 1080, bitDepth: 8, interlaced: true }, eac3])).why).toBe('format');
+  });
+
+  it('hands over an MP4 as it is only when HEVC is tagged hvc1', () => {
+    const aac: Partial<ProbedStream> = { type: 'audio', codec: 'aac', channels: 2, bitrate: 128_000 };
+    expect(plan(file([hevc({ codecTag: 'hvc1' }), aac], 'mp4')).decision.mode).toBe('direct');
+    for (const codecTag of ['hev1', 'dvh1', null]) {
+      expect(plan(file([hevc({ codecTag }), aac], 'mp4')).decision).toMatchObject({ mode: 'remux', video: { action: 'copy', tagHvc1: true } });
+    }
+  });
+});
+
 describe.skipIf(!hasFfmpeg)('offline copies', () => {
   let env: TestEnv;
   let tmdb: FakeTmdb;
   let itemId: number;
   let convertId: number;
   let damagedId: number;
+  let hevcId: number;
+  let hevcPath: string;
   let otherCookie: string;
 
   beforeAll(async () => {
@@ -147,6 +211,16 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
     const damaged = path.join(env.dir, 'media', 'Movies', 'Damaged Test (2022)', 'Damaged Test (2022).mkv');
     fs.mkdirSync(path.dirname(damaged), { recursive: true });
     fs.writeFileSync(damaged, bytes);
+    // 10-bit HEVC and E-AC-3 5.1, as many episodes are.
+    hevcPath = path.join(env.dir, 'media', 'Movies', 'Hevc Test (2023)', 'Hevc Test (2023).mkv');
+    fs.mkdirSync(path.dirname(hevcPath), { recursive: true });
+    const r4 = spawnSync(cfg.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=6',
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=5.1:d=6',
+      '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-x265-params', 'log-level=error', '-c:a', 'eac3', '-b:a', '384k', '-t', '6', hevcPath,
+    ]);
+    expect(r4.status, r4.stderr?.toString()).toBe(0);
     const lib = await env.app.inject({ method: 'POST', url: '/api/libraries', headers: { cookie: env.cookie }, payload: { name: 'Films', type: 'movies', paths: [path.dirname(dir)] } });
     expect(lib.statusCode, lib.body).toBe(201);
     const t0 = Date.now();
@@ -155,10 +229,12 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
       const offline = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Offline Test%')).get();
       const convert = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Convert Test%')).get();
       const broken = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Damaged Test%')).get();
-      if (offline?.itemId && convert?.itemId && broken?.itemId && offline.probeState === 'done' && convert.probeState === 'done' && broken.probeState === 'done' && c.queued === 0 && c.running === 0) {
+      const hevc = env.ctx.db.select().from(mediaFiles).where(like(mediaFiles.path, '%Hevc Test%')).get();
+      if (hevc?.itemId && hevc.probeState === 'done' && offline?.itemId && convert?.itemId && broken?.itemId && offline.probeState === 'done' && convert.probeState === 'done' && broken.probeState === 'done' && c.queued === 0 && c.running === 0) {
         itemId = offline.itemId;
         convertId = convert.itemId;
         damagedId = broken.itemId;
+        hevcId = hevc.itemId;
         break;
       }
       if (Date.now() - t0 > 60_000) throw new Error('scan did not finish');
@@ -242,10 +318,13 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
   it('won’t hand over a copy that stops early because the file is damaged', async () => {
     const res = await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload: { itemId: damagedId, quality: 'saver' } });
     expect(res.statusCode, res.body).toBe(200);
-    const job = await waitReady(res.json<OfflineJob>().key);
-    expect(job.state).toBe('failed');
-    expect(job.error).toMatch(/^Only the first \d of 3 minutes could be copied/);
-    expect(fs.readdirSync(env.ctx.offline.dir()).filter((f) => f.startsWith(job.key))).toEqual([]);
+    // The same goes for Original video, which only repackages it.
+    for (const { key } of [res.json<OfflineJob>(), await post({ itemId: damagedId, quality: 'original', device: IPAD })]) {
+      const job = await waitReady(key);
+      expect(job.state).toBe('failed');
+      expect(job.error).toMatch(/^Only the first \d of 3 minutes could be copied/);
+      expect(fs.readdirSync(env.ctx.offline.dir()).filter((f) => f.startsWith(key))).toEqual([]);
+    }
   }, 90_000);
 
   it('a finished copy the phone has goes within the hour, not after three days', async () => {
@@ -284,6 +363,72 @@ describe.skipIf(!hasFfmpeg)('offline copies', () => {
       expect(plainAgain === plain).toBe(true);
     } finally {
       env.ctx.settings.update({ encoderPreset: before });
+    }
+  }, 90_000);
+
+  const post = async (payload: object) => (await env.app.inject({ method: 'POST', url: '/api/offline', headers: { cookie: env.cookie }, payload })).json<OfflineJob>();
+  const probeStreams = (p: string) =>
+    (JSON.parse(spawnSync(cfg.ffprobePath, ['-v', 'error', '-show_entries', 'stream=codec_name,codec_tag_string,channels', '-of', 'json', p]).stdout.toString()) as { streams: { codec_name: string; codec_tag_string: string; channels?: number }[] }).streams;
+  const pictureHash = (p: string) => spawnSync(cfg.ffmpegPath, ['-v', 'error', '-i', p, '-map', '0:v:0', '-f', 'framemd5', '-']).stdout.toString().split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').pop()!.trim());
+
+  it('Original video keeps the picture bit for bit, tagged hvc1, and the sound if the device plays it', async () => {
+    const job = await waitReady((await post({ itemId: hevcId, quality: 'original', device: IPAD })).key);
+    expect(job).toMatchObject({ state: 'ready', madeAs: 'original', summary: 'Repackaged' });
+    const out = path.join(env.ctx.offline.dir(), `${job.key}.mp4`);
+    expect(probeStreams(out)).toEqual([expect.objectContaining({ codec_name: 'hevc', codec_tag_string: 'hvc1' }), expect.objectContaining({ codec_name: 'eac3', channels: 6 })]);
+    const frames = pictureHash(out);
+    expect(frames).toHaveLength(144);
+    expect(frames).toEqual(pictureHash(hevcPath));
+
+    // A device without E-AC-3 gets another copy, under another key: same picture, AAC sound.
+    const other = await waitReady((await post({ itemId: hevcId, quality: 'original', device: { ...IPAD, audio: ['aac'] } })).key);
+    expect(other.key).not.toBe(job.key);
+    const out2 = path.join(env.ctx.offline.dir(), `${other.key}.mp4`);
+    expect(probeStreams(out2)).toEqual([expect.objectContaining({ codec_name: 'hevc', codec_tag_string: 'hvc1' }), expect.objectContaining({ codec_name: 'aac', channels: 2 })]);
+
+    // One that can't play it (or doesn't say) gets the converted copy, and the job says so.
+    const none = await waitReady((await post({ itemId: hevcId, quality: 'original' })).key);
+    expect(none.madeAs).toBe('high');
+    expect(new Set([job.key, other.key, none.key]).size).toBe(3);
+    expect(probeStreams(path.join(env.ctx.offline.dir(), `${none.key}.mp4`)).map((s) => s.codec_name)).toEqual(['h264', 'aac']);
+  }, 90_000);
+
+  it('tells the picker what each quality would make, close to the real size, and starts nothing', async () => {
+    const before = fs.readdirSync(env.ctx.offline.dir()).length;
+    const ask = async (device: OfflineDevice, cookie = env.cookie) =>
+      (await env.app.inject({ method: 'POST', url: '/api/offline/plan', headers: { cookie }, payload: { itemIds: [hevcId, 99_999], device } })).json<OfflinePlan[]>();
+    const [p, ...rest] = await ask(IPAD);
+    expect(rest).toEqual([]); // the unknown one is left out
+    expect(p).toMatchObject({ itemId: hevcId, original: { kept: true, convertsAudio: false, why: null } });
+    const made = await waitReady((await post({ itemId: hevcId, quality: 'original', device: IPAD })).key);
+    expect(Math.abs(p!.sizes.original - made.size!) / made.size!).toBeLessThan(0.1);
+    expect((await ask({ ...IPAD, hevcTenBit: false }))[0]!.original).toMatchObject({ kept: false, why: 'device' });
+    expect(await ask(IPAD, otherCookie)).toEqual([]);
+    expect(fs.readdirSync(env.ctx.offline.dir()).length).toBe(before);
+  }, 90_000);
+
+  it('answers for several copies at once, leaving out ones it doesn’t know', async () => {
+    const a = await post({ itemId: hevcId, quality: 'original', device: IPAD });
+    const b = await post({ itemId, quality: 'standard' });
+    const list = async (cookie: string) => (await env.app.inject({ method: 'GET', url: `/api/offline?keys=${a.key},${'0'.repeat(20)},${b.key},nonsense`, headers: { cookie } })).json<OfflineJob[]>().map((j) => j.key);
+    expect(await list(env.cookie)).toEqual([a.key, b.key]);
+    expect(await list(otherCookie)).toEqual([]);
+  }, 90_000);
+
+  it('a copy that only needs repackaging doesn’t wait behind a conversion', async () => {
+    // As if a long conversion were running.
+    const offline = env.ctx.offline as unknown as { running: Record<'convert' | 'repackage', string | null>; pump(): void };
+    offline.running.convert = 'busy';
+    try {
+      const queued = await post({ itemId: convertId, quality: 'high' });
+      const quick = await post({ itemId: hevcId, quality: 'original', device: { ...IPAD, audio: ['mp3'] } });
+      expect((await waitReady(quick.key)).state).toBe('ready');
+      expect(env.ctx.offline.list({ id: env.adminId } as never, [queued.key])[0]!.state).toBe('queued');
+      offline.running.convert = null;
+      offline.pump();
+      expect((await waitReady(queued.key)).state).toBe('ready');
+    } finally {
+      offline.running.convert = null;
     }
   }, 90_000);
 

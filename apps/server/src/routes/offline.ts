@@ -1,6 +1,6 @@
 /** Offline copies for phones (see offline/service.ts). */
 import fs from 'node:fs';
-import { offlinePrepareSchema } from '@opex/shared';
+import { offlinePlanSchema, offlinePrepareSchema } from '@opex/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, requireUser } from '../auth/auth';
@@ -8,14 +8,25 @@ import type { Ctx } from '../context';
 import { parseRange } from '../http/range';
 
 const keyParams = z.object({ key: z.string().regex(/^[a-f0-9]{20}$/) });
+const keysQuery = z.object({ keys: z.string().max(4200).transform((s) => s.split(',').filter((k) => /^[a-f0-9]{20}$/.test(k))) });
 const subParams = keyParams.extend({ streamId: z.coerce.number().int().positive() });
 
 export async function offlineRoutes(app: FastifyInstance, ctx: Ctx): Promise<void> {
   app.post('/offline', async (req) => {
     const user = requireUser(req);
     const body = offlinePrepareSchema.parse(req.body);
-    return ctx.offline.prepare(user, body.itemId, body.quality);
+    return ctx.offline.prepare(user, body.itemId, body.quality, body.device);
   });
+
+  /** What each quality would make of these titles, for the Download picker. Nothing is started. */
+  app.post('/offline/plan', async (req) => {
+    const user = requireUser(req);
+    const body = offlinePlanSchema.parse(req.body);
+    return ctx.offline.plan(user, body.itemIds, body.device);
+  });
+
+  /** Several copies at once (?keys=a,b): how the ones being waited for are doing. Unknown ones are left out. */
+  app.get('/offline', async (req) => ctx.offline.list(requireUser(req), keysQuery.parse(req.query).keys));
 
   app.get('/offline/:key', async (req) => ctx.offline.get(requireUser(req), keyParams.parse(req.params).key));
 

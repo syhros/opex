@@ -4,6 +4,21 @@ All notable changes to opex are listed here. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+### Added
+- "Original video" when downloading to a device: the picture is kept as it is instead of being
+  converted, so the copy is ready much sooner and looks the same as the file. The sound is kept too
+  when the device plays it, and converted on its own when it doesn't. It's offered only where the
+  device says it plays that picture (HEVC, 10-bit and HDR are checked separately). A title over
+  16 Mbps, such as a 4K disc remux, is still converted to 1080p, and the picker says so first.
+- The download picker shows sizes worked out from the files themselves.
+
+### Changed
+- A copy that only needs repackaging no longer waits behind one being converted.
+
+### Fixed
+- Downloads waiting for the server keep their percentages up to date while another one downloads.
+- A download whose copy was already made on the server could be saved without its subtitles.
+
 ## [1.0.19]
 
 Watch together is removed for now, and Trending shows which friend has a title.

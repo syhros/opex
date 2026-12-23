@@ -10,6 +10,8 @@ import {
   NATIVE_MPV_PROFILE,
   type AudioCodec,
   type CapabilityProfile,
+  type OfflineAudioCodec,
+  type OfflineDevice,
   type VideoCodec,
 } from '@opex/shared';
 import { getNativeBridge } from './native';
@@ -30,6 +32,7 @@ export const CODEC_PROBES = {
   hevcHev1: 'video/mp4; codecs="hev1.1.6.L120.90"',
   hevcMain10: 'video/mp4; codecs="hvc1.2.4.L153.B0"',
   av1: 'video/mp4; codecs="av01.0.08M.08"',
+  av1Main10: 'video/mp4; codecs="av01.0.13M.10"',
   vp9: 'video/webm; codecs="vp9"',
   vp9mp4: 'video/mp4; codecs="vp09.00.10.08"',
   dolbyVision: 'video/mp4; codecs="dvh1.05.06"',
@@ -158,23 +161,64 @@ function profileName(ua: string, ios: boolean, hlsNative: boolean): string {
   return 'browser';
 }
 
+/**
+ * What this device plays from a file it has saved ("Original video" downloads). Asked of the
+ * <video> element only: what MediaSource decodes (streams, through hls.js) says nothing about
+ * files. HEVC, 10-bit and an HDR screen are separate questions: a device can have any without the next.
+ */
+export function detectOfflineDevice(env: ProbeEnv): OfflineDevice {
+  const plays = (t: string) => {
+    try {
+      return !!env.video && ['probably', 'maybe'].includes(env.video.canPlayType(t));
+    } catch {
+      return false;
+    }
+  };
+  const hevc = plays(CODEC_PROBES.hevc); // tagged hvc1, as the copies are
+  const hevcTenBit = hevc && plays(CODEC_PROBES.hevcMain10);
+  const av1 = plays(CODEC_PROBES.av1Main10);
+  const audio: [OfflineAudioCodec, string][] = [
+    ['aac', CODEC_PROBES.aac],
+    ['mp3', CODEC_PROBES.mp3mp4],
+    ['ac3', CODEC_PROBES.ac3],
+    ['eac3', CODEC_PROBES.eac3],
+    ['alac', CODEC_PROBES.alac],
+  ];
+  return {
+    hevc,
+    hevcTenBit,
+    av1,
+    hdr: (hevcTenBit || av1) && !!env.matchMedia?.('(dynamic-range: high)').matches,
+    fourK: hevcTenBit || av1 || isIOSUserAgent(env.userAgent, env.maxTouchPoints),
+    audio: audio.filter(([codec, t]) => codec === 'aac' || plays(t)).map(([codec]) => codec),
+  };
+}
+
 let cached: CapabilityProfile | null = null;
 
 /** Detect once per page load in the real browser. In the desktop app, mpv plays everything. */
 export function getCapabilities(): CapabilityProfile {
   if (cached) return cached;
   if (getNativeBridge()) return (cached = { ...NATIVE_MPV_PROFILE });
+  return (cached = detectCapabilities(browserEnv()));
+}
+
+/** Asked each time: plugging in a screen changes whether HDR shows. */
+export function getOfflineDevice(): OfflineDevice {
+  return detectOfflineDevice(browserEnv());
+}
+
+function browserEnv(): ProbeEnv {
   const w = window;
   const g = globalThis as typeof globalThis & { ManagedMediaSource?: { isTypeSupported(t: string): boolean } };
   const video = document.createElement('video');
-  cached = detectCapabilities({
+  return {
     video,
     mediaSource: (typeof g.MediaSource !== 'undefined' ? g.MediaSource : undefined) ?? g.ManagedMediaSource ?? null,
     matchMedia: typeof w.matchMedia === 'function' ? (q) => w.matchMedia(q) : null,
     userAgent: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints ?? 0,
-  });
-  return cached;
+  };
 }
 
 /** Can this browser play HLS by itself (Safari / iOS)? */
